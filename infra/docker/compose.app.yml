@@ -1,0 +1,77 @@
+name: baton-app
+
+x-service: &service
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: local
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  nginx:
+    <<: *service
+    image: nginx:stable-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
+    user: nginx
+    read_only: true
+    entrypoint: ["nginx", "-g", "daemon off;"]
+    networks: [edge]
+    # 도메인과 HTTPS 전환 전까지는 호스트 외부에 공개하지 않는다.
+    ports:
+      - "127.0.0.1:${BATON_HTTP_PORT:-18080}:8080"
+    volumes:
+      - type: bind
+        source: ../nginx/nginx.conf
+        target: /etc/nginx/nginx.conf
+        read_only: true
+        bind:
+          create_host_path: false
+    tmpfs:
+      # 고정한 공식 이미지의 nginx 계정(101)만 임시 파일을 쓴다.
+      - /tmp:uid=101,gid=101,mode=0700
+      - /var/cache/nginx:uid=101,gid=101,mode=0700
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+  frontend:
+    <<: *service
+    image: ${BATON_FRONTEND_IMAGE:?Set BATON_FRONTEND_IMAGE}
+    networks: [edge]
+    # 미리보기 세션은 컨테이너의 임시 공간에만 둔다.
+    tmpfs:
+      - /tmp
+
+  backend:
+    <<: *service
+    image: ${BATON_BACKEND_IMAGE:?Set BATON_BACKEND_IMAGE}
+    networks: [edge, data]
+    read_only: true
+    tmpfs:
+      - /tmp
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/baton
+      SPRING_DATASOURCE_USERNAME: baton
+      SPRING_DATASOURCE_PASSWORD: ${BATON_DB_PASSWORD:?Set BATON_DB_PASSWORD}
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PASSWORD: ${BATON_REDIS_PASSWORD:?Set BATON_REDIS_PASSWORD}
+      # 내부 상태 검사의 4초 제한 안에 연결 장애를 감지한다. Hikari 값은 밀리초다.
+      SPRING_DATASOURCE_HIKARI_CONNECTIONTIMEOUT: "1800"
+      SPRING_DATASOURCE_HIKARI_VALIDATIONTIMEOUT: "1000"
+      SPRING_DATA_REDIS_CONNECTTIMEOUT: 1s
+      SPRING_DATA_REDIS_TIMEOUT: 1s
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health
+      MANAGEMENT_ENDPOINTS_WEB_DISCOVERY_ENABLED: "false"
+      SERVER_SHUTDOWN: graceful
+      SPRING_LIFECYCLE_TIMEOUTPERSHUTDOWNPHASE: 25s
+    stop_grace_period: 35s
+
+networks:
+  edge: {}
+  data:
+    external: true
+    name: ${BATON_DATA_NETWORK:-baton-data-internal}

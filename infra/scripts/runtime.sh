@@ -1,0 +1,52 @@
+#!/bin/bash
+# 관리자가 준비한 경로와 실행 환경만 사용한다. 비밀값이나 배포 상태를 셸 코드로 읽지 않는다.
+
+# 두 저장소와 운영자 설치가 같은 파일을 잠근다. 프로세스 종료 시 잠금도 해제된다.
+lock_deployment() {
+    exec 9>"${home:?}/deploy.lock"
+    flock -w "$1" 9 || { echo "다른 배포가 진행 중입니다." >&2; return 1; }
+}
+
+# 서버의 역할과 데이터 EBS를 다시 확인한다. 잘못된 마운트에서 Compose를 실행하지 않는다.
+server_context() {
+    export AWS_REGION=ap-northeast-2 AWS_PAGER="" AWS_RETRY_MODE=standard
+    local account volume
+    read -r account volume < "$home/target"
+    [[ "$account" =~ ^[0-9]{12}$ && "$volume" =~ ^vol-[0-9a-f]{17}$ ]]
+    /usr/local/sbin/baton-data check "$volume"
+    registry="$account.dkr.ecr.$AWS_REGION.amazonaws.com"
+    export BATON_POSTGRES_DATA_DIR=/data/postgres
+    export BATON_DATA_NETWORK=baton-data-internal BATON_HTTP_PORT=18080
+    app_project=baton-app
+    data_project=baton-data
+    # Compose는 선택하지 않은 서비스의 필수 변수도 해석한다. 이 값으로는 앱을 시작하지 않는다.
+    export BATON_FRONTEND_IMAGE="$registry/baton-frontend:not-deployed"
+    export BATON_BACKEND_IMAGE="$registry/baton-backend:not-deployed"
+    export BATON_DB_PASSWORD=unused BATON_REDIS_PASSWORD=unused
+}
+
+# Parameter Store의 지정한 SecureString만 읽는다. 새로 생성한 무작위 32바이트의 16진 표기만 허용한다.
+read_secret() {
+    local name=$1 value
+    value=$(aws ssm get-parameter --name "/baton/prod/$name" --with-decryption --output json |
+        jq -er '.Parameter | select(.Type == "SecureString") | .Value')
+    [[ "$value" =~ ^[a-f0-9]{64}$ ]] || { echo "$name 형식을 확인하세요." >&2; return 1; }
+    export "$name=$value"
+}
+
+# 명시한 파일과 프로젝트만 대상으로 한다. 운영 호스트의 .env를 자동으로 읽지 않는다.
+app() {
+    docker compose --env-file /dev/null -p "$app_project" -f "${bundle:?}/docker/compose.app.yml" "$@"
+}
+
+# 데이터 서비스 수명은 앱과 분리한다.
+data() {
+    docker compose --env-file /dev/null -p "$data_project" -f "${bundle:?}/docker/compose.data.yml" "$@"
+}
+
+# 첫 설치에만 실행한다. 기존 PostgreSQL이나 Redis를 교체하지 않는다.
+start_base() {
+    data up -d --no-recreate --wait --wait-timeout 150
+    app up -d --no-deps --no-recreate --wait --wait-timeout 60 nginx
+    app exec -T nginx nginx -t
+}

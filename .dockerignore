@@ -1,0 +1,10 @@
+# 로컬 .env, 빌드 결과, 테스트 파일을 Docker 데몬에 전송하지 않는다.
+**
+!gradlew
+!gradle/wrapper/**
+!build.gradle
+!settings.gradle
+!src/main/**
+**/.env*
+**/*.pem
+**/*.key

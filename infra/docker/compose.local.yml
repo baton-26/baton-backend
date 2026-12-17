@@ -1,0 +1,51 @@
+name: baton-local
+
+services:
+  postgres:
+    image: postgres:18.7-trixie
+    environment:
+      POSTGRES_DB: baton
+      POSTGRES_PASSWORD: ${BATON_POSTGRES_ADMIN_PASSWORD:?Set BATON_POSTGRES_ADMIN_PASSWORD in .env}
+      BATON_DB_PASSWORD: ${BATON_DB_PASSWORD:?Set BATON_DB_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${BATON_POSTGRES_PORT:-5432}:5432"
+    volumes:
+      # PostgreSQL 18은 이 경로 아래의 버전별 디렉터리에 데이터를 저장한다.
+      - postgres-data:/var/lib/postgresql
+      - ./init-local.sql:/docker-entrypoint-initdb.d/01-baton.sql:ro
+    healthcheck:
+      # 이전 볼륨과 .env의 비밀번호가 다르면 앱 실행 전에 감지한다.
+      test:
+        - CMD-SHELL
+        - PGPASSWORD="$$BATON_DB_PASSWORD" psql -h 127.0.0.1 -U baton -d baton -tAc 'SELECT 1' | grep -qx 1
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:8.12.2-trixie
+    user: redis
+    environment:
+      REDISCLI_AUTH: ${BATON_REDIS_PASSWORD:?Set BATON_REDIS_PASSWORD in .env}
+    # 비밀번호는 실행 인자에 노출하지 않고 표준 입력으로 전달한다.
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        exec redis-server - <<EOF
+        requirepass "$$REDISCLI_AUTH"
+        save ""
+        appendonly no
+        EOF
+    ports:
+      - "127.0.0.1:${BATON_REDIS_PORT:-6379}:6379"
+    tmpfs:
+      - /data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -qx PONG"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  postgres-data:
