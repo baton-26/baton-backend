@@ -65,3 +65,39 @@ allowed_account_ids = ["<바톤 계정 번호>"]
 - systemd가 UUID로 `/data`를 마운트하고 Docker 기동 전에 [EBS 일련번호](https://docs.aws.amazon.com/ebs/latest/userguide/identify-nvme-ebs-device.html)와 마운트 경로를 확인한다. 실패하면 SSM에서 `cloud-init status --long`, `journalctl -u data.mount -u docker`와 `lsblk -o PATH,SERIAL,FSTYPE,MOUNTPOINTS`로 원인을 확인한다. 빈 디렉토리를 만들거나 임의로 포맷하지 않는다.
 - [데이터 Compose](../docker/compose.data.yml)에 `BATON_POSTGRES_DATA_DIR=/data/postgres`를 전달한다. [서버 역할](prod/iam.tf)은 `/baton/prod/` 아래 `BATON_POSTGRES_ADMIN_PASSWORD`, `BATON_DB_PASSWORD`, `BATON_REDIS_PASSWORD` 세 개만 읽는다. 운영자가 AWS 기본 SSM 키를 사용하는 표준 SecureString으로 별도 등록한다. Terraform에서 비밀번호를 생성하거나 조회하지 않는다.
 - 실제 적용 후 SSM 접속, Docker와 Compose 버전, 외부 포트 차단, 재부팅 전후 같은 디스크와 테스트 데이터 유지, 잘못된 볼륨에서 Docker 시작 차단을 확인한다. 오류 시험은 폐기할 수 있는 테스트 데이터로만 한다. EBS 보존과 데이터 백업은 별도 절차다.
+
+### 첫 부팅에서 전체 0 검사가 실패한 경우
+
+[AWS의 EBS 데이터 보호 설명](https://docs.aws.amazon.com/ebs/latest/userguide/data-protection.html)에 따르면 사용한 적이 없는 EBS에서도 0이나 암호학적 의사난수가 읽힐 수 있다. 바이트 패턴, 파일시스템 서명 부재, 현재 연결의 쓰기 횟수만으로는 새 디스크임을 증명할 수 없다. 기존 디스크의 데이터 보호를 위해 자동 부팅 검사는 그대로 둔다.
+
+**최초 생성 직후만 사용한다.** 운영자가 당시 적용한 계획과 생성·연결 이력을 보고, 해당 볼륨이 한 번도 사용되거나 재연결되지 않은 새 데이터 EBS임을 직접 확인한다. 스냅샷 복원, 서버 교체, 재부팅, 기존 데이터 수습이나 출처가 불분명한 경우에는 중단한다. 검사를 통과시키기 위해 시간, 서명, 상태 파일을 바꾸거나 새 계획을 만들지 않는다.
+
+1. 검토한 체크아웃에서 원격 상태와 로컬 `prod/review.tfplan`을 그대로 사용한다. AWS CLI v2에 운영자 임시 인증을 준비하고, `aws sts get-caller-identity`로 계정을 대조한다. 로컬에 Bash, Terraform, jq 1.6 이상, shasum이 필요하다. 별도의 EC2 역할 권한을 추가하지 않는다.
+2. 저장소 루트에서 아래 검사를 실행한다. [운영자 스크립트](prod/recover-volume.sh)는 서울 리전의 계정, 최초 생성 계획, 현재 Terraform 출력, 연결 대상과 스냅샷 유무를 확인한다. 이 절차는 **계획 생성 후 1시간 이내**로 제한한다. [서버 검사](prod/prepare-new-disk.sh)는 SSM으로 현재 부팅의 실패 로그, 초기화 스크립트 해시, NVMe 일련번호, 파티션·서명·마운트·기록 흔적을 점검한다. `check`는 디스크에 데이터를 쓰지 않는다.
+
+```sh
+bash infra/terraform/prod/recover-volume.sh check
+```
+
+3. 결과의 인스턴스와 볼륨을 생성 기록과 대조한다. **해당 볼륨의 데이터를 지울 수 있는 일회성 작업**이므로 대상과 승인을 재확인한 뒤에만 아래 두 인자를 실제 검사 결과로 바꾼다. 초기화는 같은 부팅에서만 실행한다. 모든 검사를 다시 거쳐 빈 `postgres` 디렉터리를 가진 ext4를 만들고 원래 부팅 절차를 이어간다.
+
+```sh
+bash infra/terraform/prod/recover-volume.sh initialize '<승인한 EBS ID>' '<검사한 부팅 ID>'
+```
+
+4. 응답이 늦으면 출력된 명령 ID로 SSM Run Command에서 결과를 확인한다. **초기화를 반복하지 않는다.** ext4 생성 후에는 `/var/log/baton-stage4-init.log`, `findmnt /data`, `journalctl -u data.mount -u docker`로 실패 지점을 확인해 남은 작업만 처리한다. 원본 스크립트를 수동 실행해도 첫 부팅 실패 기록은 남는다.
+5. `/usr/local/sbin/baton-data check '<EBS ID>'`, `systemctl is-active data.mount docker`, `docker compose version`을 확인한다. 앱을 배포하기 전에 재부팅해 `cloud-init status --long`, 동일한 마운트 UUID, 임시 파일 체크섬, Docker와 SSM 자동 기동을 검증한다. 확인한 임시 파일만 정리한다.
+
+#### 보조 절차 테스트
+
+[로컬 검사](prod/tests/check-recovery.sh)는 AWS와 Terraform의 응답을 대체한다. [서버 검사](prod/tests/check-new-disk.sh)는 실제 장치 접근 없이 메모리 파일에서만 난수, ext4 생성, 기존 디스크 거부를 시험한다. 앞의 디스크 테스트와 동일한 로컬 이미지를 사용한다.
+
+```sh
+bash infra/terraform/prod/tests/check-recovery.sh
+docker run --rm --pull=never --network none --cap-drop ALL \
+  --security-opt no-new-privileges --read-only --user 0:0 \
+  --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+  --mount "type=bind,source=$PWD/infra/terraform/prod/prepare-new-disk.sh,target=/check/prepare-new-disk.sh,readonly" \
+  --mount "type=bind,source=$PWD/infra/terraform/prod/tests/check-new-disk.sh,target=/check/check-new-disk.sh,readonly" \
+  --entrypoint /bin/bash baton-back:stage3 /check/check-new-disk.sh
+```
