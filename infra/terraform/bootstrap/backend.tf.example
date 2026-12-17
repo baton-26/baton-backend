@@ -1,0 +1,10 @@
+# 버킷 생성 후에만 backend.tf로 복사해 로컬 상태를 이전한다.
+terraform {
+  # 버킷과 접근을 허용할 계정은 로컬 .tfbackend 파일에 지정한다.
+  backend "s3" {
+    key          = "bootstrap/terraform.tfstate"
+    region       = "ap-northeast-2"
+    encrypt      = true
+    use_lockfile = true
+  }
+}
