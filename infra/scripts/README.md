@@ -15,18 +15,22 @@
 
 ### 비밀번호 최초 등록
 
-세 경로가 아직 없는지 확인한다. 다음 예시는 무작위 32바이트 값을 각기 다르게 만들고 기본 SSM 키로 암호화한다. 기존 값은 덮어쓰지 않는다. 일부만 성공했다면 누락된 이름만 별도로 처리한다. 기존 DB의 비밀번호 변경에는 별도 작업이 필요하다.
+세 경로가 아직 없는지 확인한다. 다음 예시는 무작위 32바이트 값을 각기 다르게 만들고 기본 SSM 키로 암호화한다. 기존 값은 덮어쓰지 않는다. 일부만 성공했다면 누락된 이름만 별도로 처리한다. 기존 DB의 비밀번호 변경에는 별도 작업이 필요하다. AWS CLI 2.36.29에서 `--cli-input-json`이 표준 입력을 두 번 읽어 실패할 수 있으므로 값만 `--value`로 한 번 전달한다.
 
 ```bash
 (
+  set +x
   set -euo pipefail
   export AWS_REGION=ap-northeast-2 AWS_PAGER=""
   test "$(aws sts get-caller-identity --query Account --output text)" = "${BATON_ACCOUNT_ID:?}"
   for name in BATON_POSTGRES_ADMIN_PASSWORD BATON_DB_PASSWORD BATON_REDIS_PASSWORD; do
-    openssl rand -hex 32 | jq -Rce --arg name "/baton/prod/$name" '
-      select(test("^[0-9a-f]{64}$")) |
-      {Name:$name, Value:., Type:"SecureString", Tier:"Standard", Overwrite:false}' |
-      aws ssm put-parameter --cli-input-json file:///dev/stdin --query Version
+    # 전송 전에 길이와 형식을 확인하고 비밀값을 명령 인자에 넣지 않는다.
+    baton_secret=$(openssl rand -hex 32)
+    [[ "$baton_secret" =~ ^[0-9a-f]{64}$ ]] || exit 1
+    printf '%s' "$baton_secret" |
+      aws ssm put-parameter --name "/baton/prod/$name" --type SecureString \
+        --tier Standard --no-overwrite --value file:///dev/stdin --query Version
+    unset baton_secret
   done
 )
 ```
