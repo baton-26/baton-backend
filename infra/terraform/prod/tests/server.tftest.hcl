@@ -140,3 +140,69 @@ run "reject_unpinned_image" {
   }
   expect_failures = [var.ubuntu_ami_id]
 }
+
+# 실계정이나 실제 OIDC 토큰 없이 앱별 신뢰 조건과 실행 대상을 검사한다.
+run "release_deployments" {
+  command = plan
+
+  override_resource {
+    override_during = plan
+    target          = aws_iam_openid_connect_provider.github
+    values          = { arn = "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com" }
+  }
+
+  override_resource {
+    override_during = plan
+    target          = aws_instance.server
+    values          = { arn = "arn:aws:ec2:ap-northeast-2:123456789012:instance/i-0123456789abcdef0" }
+  }
+
+  override_resource {
+    override_during = plan
+    target          = aws_ssm_document.deploy["backend"]
+    values          = { arn = "arn:aws:ssm:ap-northeast-2:123456789012:document/BatonDeploy-backend" }
+  }
+
+  override_resource {
+    override_during = plan
+    target          = aws_ssm_document.deploy["frontend"]
+    values          = { arn = "arn:aws:ssm:ap-northeast-2:123456789012:document/BatonDeploy-frontend" }
+  }
+
+  assert {
+    condition = alltrue([
+      for app, id in { backend = "1442095702", frontend = "1442096183" } :
+      jsondecode(aws_iam_role.deploy[app].assume_role_policy).Statement[0].Condition.StringEquals == {
+        "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
+        "token.actions.githubusercontent.com:sub" = "repo:baton-26@351170413/baton-${app}@${id}:ref:refs/heads/release"
+      }
+    ])
+    error_message = "원본 저장소 ID와 release 브랜치를 모두 대조해야 합니다."
+  }
+
+  assert {
+    condition = alltrue([
+      for app, doc in aws_ssm_document.deploy :
+      toset(keys(jsondecode(doc.content).parameters)) == toset(["CommitSha"]) &&
+      jsondecode(doc.content).parameters.CommitSha.allowedPattern == "^[0-9a-f]{40}$" &&
+      jsondecode(doc.content).parameters.CommitSha.interpolationType == "ENV_VAR" &&
+      jsondecode(doc.content).mainSteps[0].inputs.runCommand[0] == "exec /opt/baton/current/scripts/deploy.sh ${app} \"$SSM_CommitSha\""
+    ])
+    error_message = "명령과 앱 이름을 고정하고 SHA만 환경변수로 전달해야 합니다."
+  }
+
+  assert {
+    condition = alltrue([
+      for app, policy in aws_iam_role_policy.deploy :
+      length(jsondecode(policy.policy).Statement) == 4 &&
+      jsondecode(policy.policy).Statement[1].Resource == aws_ecr_repository.app[app].arn &&
+      toset(jsondecode(policy.policy).Statement[2].Resource) == toset([aws_instance.server.arn, aws_ssm_document.deploy[app].arn]) &&
+      toset(flatten(jsondecode(policy.policy).Statement[*].Action)) == toset([
+        "ecr:GetAuthorizationToken", "ecr:BatchCheckLayerAvailability", "ecr:InitiateLayerUpload",
+        "ecr:UploadLayerPart", "ecr:CompleteLayerUpload", "ecr:PutImage", "ecr:BatchGetImage",
+        "ssm:SendCommand", "ssm:GetCommandInvocation"
+      ])
+    ])
+    error_message = "배포 역할은 자기 ECR, 전용 문서와 지정한 서버에만 배포해야 합니다."
+  }
+}
