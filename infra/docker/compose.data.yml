@@ -1,0 +1,71 @@
+name: baton-data
+
+x-service: &service
+  networks: [data]
+  restart: unless-stopped
+  logging:
+    driver: local
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  postgres:
+    <<: *service
+    image: postgres:18.7-trixie@sha256:768da55bc59463b98ff61568830df30af8bd092a37cd58b96de65ce3ceb8b2a1
+    environment:
+      POSTGRES_DB: baton
+      POSTGRES_PASSWORD: ${BATON_POSTGRES_ADMIN_PASSWORD:?Set BATON_POSTGRES_ADMIN_PASSWORD}
+      BATON_DB_PASSWORD: ${BATON_DB_PASSWORD:?Set BATON_DB_PASSWORD}
+    volumes:
+      # EC2는 /data 마운트를 먼저 확인한다. 없는 경로에 빈 DB를 만들지 않는다.
+      - type: bind
+        source: ${BATON_POSTGRES_DATA_DIR:?Provide an existing PostgreSQL directory}
+        target: /var/lib/postgresql
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./init-local.sql
+        target: /docker-entrypoint-initdb.d/01-baton.sql
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      # 초기화 서버가 종료되고 앱 계정으로 TCP 접속이 가능해야 준비된 상태다.
+      test: ["CMD-SHELL", "PGPASSWORD=\"$$BATON_DB_PASSWORD\" psql -h 127.0.0.1 -U baton -d baton -tAc 'SELECT 1' | grep -qx 1"]
+      interval: 10s
+      timeout: 4s
+      retries: 5
+      start_period: 30s
+    stop_grace_period: 60s
+
+  redis:
+    <<: *service
+    image: redis:8.12.2-trixie@sha256:e490f9a6ba3361161b216cfd6f2fc4126c6e41d63b4c3611fb36dd3f14757030
+    user: redis
+    environment:
+      REDISCLI_AUTH: ${BATON_REDIS_PASSWORD:?Set BATON_REDIS_PASSWORD}
+    # 해시만 설정에 전달해 특수문자가 포함된 비밀번호도 명령행이나 설정 구문에 노출하지 않는다.
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        hash=$$(printf '%s' "$$REDISCLI_AUTH" | sha256sum | cut -d ' ' -f 1)
+        exec redis-server - <<EOF
+        user default reset on #$$hash ~* &* +@all
+        save ""
+        appendonly no
+        EOF
+    tmpfs:
+      - /data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -qx PONG"]
+      interval: 10s
+      timeout: 4s
+      retries: 3
+
+# 데이터 프로젝트가 네트워크를 만들고 앱 프로젝트의 백엔드만 합류한다.
+networks:
+  data:
+    name: ${BATON_DATA_NETWORK:-baton-data-internal}
+    internal: true

@@ -2,6 +2,8 @@
 
 바톤은 학원과 강사가 근무 조건을 먼저 확인하고, 양측이 동의하면 면접을 위해 연락처를 주고받는 서비스입니다.
 
+[배포 전 Docker 통합 검사](infra/docker/README.md)에서는 Nginx, Next.js, Spring Boot, PostgreSQL, Redis를 한 번에 실행합니다. 평소 IDE에서 개발할 때는 아래 방법으로 데이터 서비스만 실행합니다.
+
 ## 로컬에서 실행하기
 
 JDK 21과 Docker Compose가 필요합니다. VS Code와 IntelliJ에서 같은 백엔드 폴더를 열고, 모든 명령은 `gradlew`가 있는 루트에서 실행합니다.
