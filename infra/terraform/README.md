@@ -1,11 +1,11 @@
 # 서울 리전 EC2 배포 준비
 
-[Docker 통합 환경](../docker/README.md)을 Ubuntu 24.04 LTS 한 대에 올리기 위한 구성이다. 이 단계에서 서버는 외부 요청을 받지 않는다. 앱 배포, GitHub 배포 권한, DNS, 인증서와 백업은 별도 작업이다.
+[Docker 통합 환경](../docker/README.md)을 Ubuntu 24.04 LTS 한 대에 올리기 위한 구성이다. 이 단계에서 서버는 외부 요청을 받지 않는다. [GitHub 배포 권한](prod/deployment.tf)과 [서버 설치·배포 절차](../scripts/README.md)는 별도로 검토한다. DNS, 인증서와 백업은 이후에 구성한다.
 
 | 디렉토리 | 관리 대상 |
 | --- | --- |
 | [bootstrap](bootstrap/state.tf) | 비공개 S3 상태 버킷, 암호화, 버전 관리, HTTPS 강제 및 [월 사용료 알림](bootstrap/budget.tf) |
-| [prod](prod/compute.tf) | 서울 VPC, 고정 IP, EC2, 루트와 데이터 EBS, SSM 및 ECR 접근 권한, 앱별 비공개 저장소 두 개 |
+| [prod](prod/compute.tf) | 서울 VPC, 고정 IP, EC2, 루트와 데이터 EBS, SSM 및 ECR 접근 권한, 앱별 비공개 저장소, GitHub OIDC, 앱별 역할과 SSM 배포 문서 |
 
 ## AWS 계정 없이 검증하기
 
@@ -24,7 +24,7 @@
 )
 ```
 
-[상태 저장소 테스트](bootstrap/tests/state.tftest.hcl)와 [서버 테스트](prod/tests/server.tftest.hcl)는 [모의 AWS 공급자](https://developer.hashicorp.com/terraform/language/tests/mocking)로 계획만 계산한다. 실제 계정의 권한, 가용 영역의 용량, AMI 존재 여부, 예산 메일 발송과 부팅 성공은 별도 확인이 필요하다.
+[상태 저장소 테스트](bootstrap/tests/state.tftest.hcl)와 [서버·배포 권한 테스트](prod/tests/server.tftest.hcl)는 [모의 AWS 공급자](https://developer.hashicorp.com/terraform/language/tests/mocking)로 계획만 계산한다. 실제 계정의 권한, 가용 영역의 용량, AMI 존재 여부, 예산 메일 발송과 부팅 성공은 별도 확인이 필요하다.
 
 ### 데이터 디스크 보호 시험
 
@@ -45,6 +45,8 @@ docker run --rm --pull=never --network none --cap-drop ALL \
 2. [무료 플랜의 EC2 대상 목록](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-free-tier-usage.html)에는 `t3.medium`이 없다. 요금제와 비용을 확인하고 실제 생성 승인을 받은 뒤에만 적용한다. 계정 전체 월 예산은 50 USD이고 세금과 크레딧을 제외한 실제 비용이 80%, 100%를 넘으면 알린다. 알림은 지출을 자동으로 차단하지 않는다.
 3. 두 구성에 같은 `aws_account_id`를 명시한다. `bootstrap`에는 운영용 `budget_email`도 필요하다. 알림 주소가 상태에 저장되므로 상태 접근을 운영자에게만 허용한다. 로컬 설정은 각각의 `terraform.tfvars`에서 관리한다.
 4. `prod`의 `ubuntu_ami_id`는 [Canonical의 공식 이미지 조회 방법](https://documentation.ubuntu.com/aws/aws-how-to/instances/find-ubuntu-images/)에 따라 서울 리전의 `/aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id`를 확인해 고정한다. 계정 소유자, 이미지 이름과 아키텍처도 구성에서 검사한다.
+
+5. GitHub OIDC 공급자의 기존 등록 여부, 두 원본의 OIDC 주체와 역할 이름을 [배포 절차](../scripts/README.md)에서 먼저 확인한다. 서버 직접 설치와 자동 배포의 권한을 분리한다.
 
 ### 상태 저장소와 적용 순서
 

@@ -1,0 +1,98 @@
+name: Release CD
+on:
+  push:
+    branches: [release]
+
+permissions: {}
+
+# 진행 중인 배포를 끊지 않는다. 두 저장소 간 동시 실행은 EC2의 공통 잠금으로 막는다.
+concurrency:
+  group: baton-production-backend
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.repository == 'baton-26/baton-backend' && github.ref_protected && !github.event.deleted
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: ap-northeast-2
+      AWS_PAGER: ""
+      REPOSITORY: baton-backend
+      INSTANCE_ID: ${{ vars.BATON_INSTANCE_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: 배포 대상 확인
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$INSTANCE_ID" =~ ^i-[0-9a-f]{17}$ && "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+
+      - name: 원본 release 전용 임시 인증
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          aws-region: ap-northeast-2
+          role-to-assume: ${{ vars.BATON_DEPLOY_ROLE_ARN }}
+          role-session-name: baton-backend-${{ github.run_id }}
+          mask-aws-account-id: true
+
+      - name: 변경 불가능한 커밋 이미지 게시
+        shell: bash
+        run: |
+          set -euo pipefail
+          # 재실행은 이미 게시한 동일 SHA를 재사용한다. 권한·네트워크 오류는 그대로 실패시킨다.
+          result=$(aws ecr batch-get-image --repository-name "$REPOSITORY" \
+            --image-ids "imageTag=$GITHUB_SHA" --output json)
+          if jq -e '.images | length == 1' <<<"$result" >/dev/null; then
+            echo "기존 커밋 이미지를 사용합니다."
+            exit 0
+          fi
+          jq -e '.failures[0].failureCode == "ImageNotFound"' <<<"$result" >/dev/null
+          account=$(aws sts get-caller-identity --query Account --output text)
+          registry="$account.dkr.ecr.$AWS_REGION.amazonaws.com"
+          image="$registry/$REPOSITORY:$GITHUB_SHA"
+          docker build --platform linux/amd64 --tag "$image" .
+          export DOCKER_CONFIG="$RUNNER_TEMP/baton-docker"
+          mkdir -m 700 "$DOCKER_CONFIG"
+          trap 'docker logout "$registry" >/dev/null' EXIT
+          aws ecr get-login-password | docker login --username AWS --password-stdin "$registry"
+          docker push "$image"
+
+      - name: 서버 교체와 최종 결과 확인
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # 예전 실행을 다시 시도해 최신 release를 덮어쓰지 않게 한다.
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release" --jq '.object.sha')
+          [[ "$latest" == "$GITHUB_SHA" ]] || { echo "::error::이미 더 새 release가 있습니다."; exit 1; }
+          id=$(aws ssm send-command --instance-ids "$INSTANCE_ID" \
+            --document-name BatonDeploy-backend --parameters "CommitSha=$GITHUB_SHA" \
+            --timeout-seconds 60 --comment "baton-backend-$GITHUB_RUN_ID" \
+            --query Command.CommandId --output text)
+          echo "SSM command ID $id"
+          # 명령 전파 지연만 재시도한다. 서버 출력과 비밀값은 Actions 로그에 복사하지 않는다.
+          deadline=$((SECONDS + 1320))
+          while (( SECONDS < deadline )); do
+            if status=$(aws ssm get-command-invocation --instance-id "$INSTANCE_ID" \
+                --command-id "$id" --query Status --output text 2>&1); then
+              case "$status" in
+                Success) echo "배포 검증 통과 $GITHUB_SHA"; exit 0 ;;
+                Pending|InProgress|Delayed|Cancelling) ;;
+                *) echo "::error::배포 실패($status). SSM에서 복귀 결과를 확인하세요."; exit 1 ;;
+              esac
+            elif [[ "$status" != *InvocationDoesNotExist* ]]; then
+              echo "::error::SSM 실행 결과를 조회하지 못했습니다."
+              exit 1
+            fi
+            sleep 5
+          done
+          echo "::error::SSM 최종 결과 대기 시간이 초과됐습니다."
+          exit 1
