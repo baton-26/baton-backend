@@ -1,0 +1,16 @@
+spring:
+  config:
+    # IDE와 Gradle에서 같은 프로젝트 루트의 설정을 읽는다.
+    import: "file:./.env[.properties]"
+  datasource:
+    url: jdbc:postgresql://127.0.0.1:${BATON_POSTGRES_PORT:5432}/baton
+    username: baton
+    password: ${BATON_DB_PASSWORD}
+  data:
+    redis:
+      host: 127.0.0.1
+      port: ${BATON_REDIS_PORT:6379}
+      password: ${BATON_REDIS_PASSWORD}
+
+server:
+  address: 127.0.0.1
