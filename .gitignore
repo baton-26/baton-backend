@@ -1,3 +1,8 @@
+# 로컬 접속 정보는 예시 파일만 공유한다.
+.env
+.env.*
+!.env.example
+
 HELP.md
 .gradle
 build/
