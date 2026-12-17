@@ -1,0 +1,80 @@
+# 단일 서버와 데이터 EBS를 같은 가용 영역에 둔다. 기존 기본 VPC는 건드리지 않는다.
+resource "aws_vpc" "main" {
+  cidr_block           = "10.26.0.0/16"
+  enable_dns_support   = true
+  enable_dns_hostnames = true
+
+  tags = { Name = "baton-prod" }
+}
+
+resource "aws_subnet" "public" {
+  vpc_id                  = aws_vpc.main.id
+  cidr_block              = "10.26.1.0/24"
+  availability_zone       = "ap-northeast-2a"
+  map_public_ip_on_launch = false
+
+  tags = { Name = "baton-prod-public" }
+}
+
+resource "aws_internet_gateway" "main" {
+  vpc_id = aws_vpc.main.id
+
+  tags = { Name = "baton-prod" }
+}
+
+resource "aws_route_table" "public" {
+  vpc_id = aws_vpc.main.id
+
+  route {
+    cidr_block = "0.0.0.0/0"
+    gateway_id = aws_internet_gateway.main.id
+  }
+
+  tags = { Name = "baton-prod-public" }
+}
+
+resource "aws_route_table_association" "public" {
+  route_table_id = aws_route_table.public.id
+  subnet_id      = aws_subnet.public.id
+}
+
+resource "aws_security_group" "server" {
+  name        = "baton-prod-server"
+  description = "SSM management only until the HTTPS cutover"
+  vpc_id      = aws_vpc.main.id
+
+  # SSH를 포함한 모든 수신을 닫는다. 웹 공개는 도메인과 TLS를 검증하는 후속 단계다.
+  ingress = []
+
+  egress {
+    description = "SSM, ECR and HTTPS downloads"
+    from_port   = 443
+    to_port     = 443
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  egress {
+    description = "Ubuntu package mirrors"
+    from_port   = 80
+    to_port     = 80
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+}
+
+# 첫 부팅에서 패키지를 내려받을 수 있게 고정 IP를 먼저 연결한다.
+resource "aws_network_interface" "server" {
+  subnet_id       = aws_subnet.public.id
+  security_groups = [aws_security_group.server.id]
+
+  tags = { Name = "baton-prod-server" }
+}
+
+resource "aws_eip" "server" {
+  domain            = "vpc"
+  network_interface = aws_network_interface.server.id
+  depends_on        = [aws_route_table_association.public]
+
+  tags = { Name = "baton-prod-server" }
+}

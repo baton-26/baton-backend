@@ -1,0 +1,142 @@
+# AWS API 대신 서명된 공급자의 스키마와 가상 응답으로 검증한다.
+mock_provider "aws" {
+  override_during = plan
+
+  mock_data "aws_ami" {
+    defaults = { id = "ami-0123456789abcdef0" }
+  }
+
+  mock_resource "aws_ebs_volume" {
+    defaults = { id = "vol-0123456789abcdef0" }
+  }
+
+  mock_resource "aws_network_interface" {
+    defaults = { id = "eni-0123456789abcdef0" }
+  }
+
+  mock_resource "aws_security_group" {
+    defaults = { id = "sg-0123456789abcdef0" }
+  }
+}
+
+# 저장소별로 다른 ARN을 부여해 한쪽만 다운로드할 수 있는 권한 오류를 검출한다.
+override_resource {
+  target          = aws_ecr_repository.app["backend"]
+  override_during = plan
+  values          = { arn = "arn:aws:ecr:ap-northeast-2:123456789012:repository/baton-backend" }
+}
+
+override_resource {
+  target          = aws_ecr_repository.app["frontend"]
+  override_during = plan
+  values          = { arn = "arn:aws:ecr:ap-northeast-2:123456789012:repository/baton-frontend" }
+}
+
+variables {
+  aws_account_id = "123456789012"
+  ubuntu_ami_id  = "ami-0123456789abcdef0"
+}
+
+run "isolated_server" {
+  command = plan
+
+  assert {
+    condition = (
+      aws_instance.server.instance_type == "t3.medium" &&
+      aws_instance.server.ami == var.ubuntu_ami_id &&
+      aws_instance.server.metadata_options[0].http_tokens == "required" &&
+      aws_instance.server.metadata_options[0].http_put_response_hop_limit == 1
+    )
+    error_message = "EC2 사양과 IMDSv2 설정을 확인하세요."
+  }
+
+  assert {
+    condition = (
+      length(aws_security_group.server.ingress) == 0 &&
+      !aws_subnet.public.map_public_ip_on_launch &&
+      aws_eip.server.network_interface == aws_instance.server.primary_network_interface[0].network_interface_id &&
+      toset(aws_network_interface.server.security_groups) == toset([aws_security_group.server.id])
+    )
+    error_message = "수신이 닫힌 보안 그룹과 고정 IP를 같은 인터페이스에 연결하세요."
+  }
+
+  assert {
+    condition = (
+      aws_instance.server.root_block_device[0].encrypted &&
+      aws_instance.server.root_block_device[0].volume_type == "gp3" &&
+      aws_instance.server.root_block_device[0].volume_size == 20 &&
+      aws_ebs_volume.data.encrypted && aws_ebs_volume.data.type == "gp3" &&
+      aws_ebs_volume.data.size == 30 &&
+      aws_ebs_volume.data.availability_zone == aws_subnet.public.availability_zone &&
+      aws_volume_attachment.data.volume_id == aws_ebs_volume.data.id &&
+      aws_volume_attachment.data.stop_instance_before_detaching && !aws_volume_attachment.data.force_detach
+    )
+    error_message = "루트와 DB 볼륨의 크기, 암호화 및 분리 조건을 확인하세요."
+  }
+
+  assert {
+    condition = (
+      strcontains(aws_instance.server.user_data, "BindsTo=data.mount") &&
+      strcontains(aws_instance.server.user_data, "ExecStartPre=/usr/local/sbin/baton-data check vol-0123456789abcdef0") &&
+      strcontains(aws_instance.server.user_data, "/usr/local/sbin/baton-data init vol-0123456789abcdef0") &&
+      length(base64encode(aws_instance.server.user_data)) <= 21844
+    )
+    error_message = "초기화 스크립트의 볼륨 검사와 EC2 사용자 데이터 크기 제한을 확인하세요."
+  }
+}
+
+run "runtime_permissions" {
+  command = plan
+
+  assert {
+    condition = (
+      toset(keys(aws_ecr_repository.app)) == toset(["frontend", "backend"]) &&
+      alltrue([for repo in aws_ecr_repository.app : repo.image_tag_mutability == "IMMUTABLE" && !repo.force_delete]) &&
+      alltrue([for rule in aws_ecr_lifecycle_policy.app : jsondecode(rule.policy).rules[0].selection.tagStatus == "untagged"])
+    )
+    error_message = "앱별 저장소를 분리하고 태그가 붙은 복귀 이미지를 보존하세요."
+  }
+
+  assert {
+    condition = (
+      length(jsondecode(aws_iam_role_policy.server.policy).Statement) == 4 &&
+      alltrue([for s in jsondecode(aws_iam_role_policy.server.policy).Statement : s.Effect == "Allow"]) &&
+      toset(jsondecode(aws_iam_role_policy.server.policy).Statement[0].Action) == toset([
+        "ssm:UpdateInstanceInformation",
+        "ssmmessages:CreateControlChannel", "ssmmessages:CreateDataChannel",
+        "ssmmessages:OpenControlChannel", "ssmmessages:OpenDataChannel"
+      ]) &&
+      jsondecode(aws_iam_role_policy.server.policy).Statement[1].Action == "ecr:GetAuthorizationToken"
+    )
+    error_message = "전체 리소스에 허용할 작업은 SSM 채널과 ECR 인증으로 제한합니다."
+  }
+
+  assert {
+    condition = (
+      toset(jsondecode(aws_iam_role_policy.server.policy).Statement[2].Resource) == toset([for repo in aws_ecr_repository.app : repo.arn]) &&
+      toset(jsondecode(aws_iam_role_policy.server.policy).Statement[2].Action) == toset([
+        "ecr:BatchCheckLayerAvailability", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"
+      ])
+    )
+    error_message = "EC2는 두 앱의 저장소에서만 이미지를 내려받을 수 있어야 합니다."
+  }
+
+  assert {
+    condition = (
+      toset(jsondecode(aws_iam_role_policy.server.policy).Statement[3].Action) == toset(["ssm:GetParameter", "ssm:GetParameters"]) &&
+      toset(jsondecode(aws_iam_role_policy.server.policy).Statement[3].Resource) == toset([
+        for key in ["BATON_DB_PASSWORD", "BATON_POSTGRES_ADMIN_PASSWORD", "BATON_REDIS_PASSWORD"] :
+        "arn:aws:ssm:ap-northeast-2:123456789012:parameter/baton/prod/${key}"
+      ])
+    )
+    error_message = "Parameter Store 권한을 운영용 DB·Redis 비밀번호 세 개의 조회로 제한합니다."
+  }
+}
+
+run "reject_unpinned_image" {
+  command = plan
+  variables {
+    ubuntu_ami_id = "latest"
+  }
+  expect_failures = [var.ubuntu_ami_id]
+}
