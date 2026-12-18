@@ -1,0 +1,50 @@
+# 면접 단계의 조건 변경: 면접 유지 또는 취소
+
+[전체 목차](../README.md) · [현재 ERD · v3](https://www.erdcloud.com/d/Mpda2qQJioX3scryQ)
+
+양쪽이 면접을 희망해 일정을 조율하거나 면접이 확정된 단계에서 중요 조건이 바뀐 경우의 처리입니다. 상대에게 계속 진행할지 묻지 않습니다. 저장 전에 결과를 미리 보여 주고, 규칙에 따라 면접을 유지하거나 취소합니다. 구현 전 설계 초안입니다.
+
+<!-- rendered-sequence -->
+![면접 단계의 조건 변경: 면접 유지 또는 취소](./images/05-continue-check.svg)
+
+[그림 크게 보기](./images/05-continue-check.svg)
+
+1. 대상은 `INTERVIEWING` 상태이고 면접을 아직 진행하지 않은 매칭입니다. 정보 공개 동의 여부와 관계없이 같은 규칙을 씁니다. 이미 진행했거나 면접 시간이 지난 건은 건드리지 않습니다.
+2. 조건을 바꾸려는 쪽이 저장하기 전에 서버가 결과를 미리 계산해 "면접 N건 취소, M건 유지"와 각 대상을 익명 번호로 보여 줍니다. 취소 기준은 추천 기준과 같습니다. 바꾼 항목이 양쪽 모두 필수이고 서로 맞지 않을 때만 취소하고, 그 밖에는 유지합니다.
+3. 저장 요청에는 미리보기에서 확인한 대상 목록을 함께 보냅니다. 저장 시점에 다시 계산한 목록이 다르면 저장하지 않고 다시 확인받습니다. 같으면 조건 저장과 면접 처리를 한 트랜잭션에서 정해진 잠금 순서로 실행합니다.
+4. 취소되는 매칭은 면접을 `CANCELLED`로, 매칭을 `CLOSED`(`close_reason = CONDITION_CHANGED`)로 닫고 현재 공개 동의를 종료합니다(`MATCH_CLOSED`). 지난 `MATCHED` 회차는 그대로 보존합니다. 양쪽에는 "조건이 변경되어 종료되었습니다"로 알립니다. 거절이 아니므로 재추천 대기 기간을 적용하지 않습니다.
+5. 유지되는 매칭은 면접과 공개 동의를 그대로 두고 상대에게 변경 전·후를 반드시 알립니다(`CONDITION_CHANGE_NOTICE`). 상대가 고르는 버튼은 없으며, 마음이 바뀌면 [면접 직접 취소](../05-interviews/04-reschedule-cancel.md)를 씁니다.
+
+**관련 테이블:** `match_case`(`state`, `close_reason`), `interview`(`state`), `disclosure_consent`, `job_request`와 `instructor_profile`의 `condition_version`·`condition_changed_at`, `job_event`, `progress_event`(`details`에 변경 전·후), `notification`.
+
+**확정·보완:** 이전 설계의 계속 진행 여부 확인(`CONTINUE_CHECK` 회차, `CONDITION_STOPPED` 종료 사유)은 없앴습니다. 변경 전·후는 `progress_event.details`에 남깁니다. 잠금 순서는 조건의 주인(공고 또는 프로필) → 매칭 → 면접 → 공개 동의로 고정합니다. 짧은 시간에 여러 번 고칠 때 알림을 묶어 보낼지는 구현하면서 정합니다. 파일 이름(`05-continue-check.md`)은 다른 문서의 링크를 유지하려고 그대로 두었습니다.
+
+<details>
+<summary>Mermaid 원본 보기</summary>
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor changer as 바꾸는 쪽
+    participant service as 매칭 서비스
+    participant database as PostgreSQL
+    changer->>service: 바꿀 조건으로 영향 미리보기 요청
+    service->>database: 면접이 잡힌 매칭과 양쪽 조건 조회
+    database-->>service: 대상 매칭과 필수 조건
+    service-->>changer: 취소되는 면접과 유지되는 면접 목록
+    changer->>service: 확인한 목록과 함께 저장 요청
+    service->>database: 조건과 대상 매칭을 정해진 순서로 잠금 조회
+    database-->>service: 현재 대상과 필수 조건
+    service->>service: 확인한 목록과 다시 계산한 목록 비교
+    alt 목록이 같음
+        service->>database: 조건 저장과 버전 증가
+        service->>database: 취소 대상의 면접·매칭 종료와 동의 종료 저장
+        service->>database: 유지 대상의 변경 전후 이력과 상대 알림 저장
+        database-->>service: 트랜잭션 완료
+        service-->>changer: 저장 완료와 취소·유지 결과
+    else 목록이 달라짐
+        service-->>changer: 저장하지 않고 다시 확인 요청
+    end
+```
+
+</details>

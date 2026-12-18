@@ -16,9 +16,11 @@
 | 프로젝트 이름 | `baton-back` |
 
 정확한 의존성과 버전은 `build.gradle`을 기준으로 확인한다.
-PostgreSQL은 사용하기로 정한 데이터베이스이며, 드라이버와 연결 설정은 별도로 구현해야 한다.
+PostgreSQL 드라이버는 `build.gradle`에, 로컬 연결 설정은 `src/main/resources/application-local.yaml`에 있다.
 아키텍처는 DDD 기반 모듈러 모놀리식으로 설계하고, 향후 MSA 전환을 고려한다.
-JPA 도입 여부와 세부 구현 방식은 아직 확정하지 않았다. 새 기술이나 구조를 확정된 규칙으로 간주하지 않는다.
+DB 접근은 JPA를, 테이블 변경 관리는 Flyway를 쓴다. 모듈 구조와 코드 작성 규칙은 [아키텍처](./docs/architecture.md)를, API의 공통 형식은 [API 규칙](./docs/convention/api-convention.md)을 따른다. 코드를 쓰기 전에 두 문서를 읽는다.
+Docker, AWS, DNS, 배포·복구 또는 운영 환경에 영향을 주는 앱 설정을 다룰 때는 [인프라 설계와 운영 기준](./docs/infrastructure.md)도 먼저 읽는다.
+세 문서에 없는 기술이나 구조를 확정된 규칙으로 간주하지 않는다. 필요하면 사용자에게 먼저 확인한다.
 
 ## 2. 코드 변경 전 승인
 
@@ -56,6 +58,12 @@ JPA 도입 여부와 세부 구현 방식은 아직 확정하지 않았다. 새 
 
 실제 Gradle 설정에 존재하는 작업만 실행한다. 포맷 도구 등 추가 도구는 도입 여부를 확인한다.
 
+### 개발 기록
+
+- 작업을 시작할 때 [개발 기록 및 트러블슈팅 지침](./docs/convention/development-log-convention.md)을 읽고 따른다.
+- 의미 있는 설계 결정, 구현, 검증, 문제 해결은 별도 요청 없이 지정된 Notion 페이지에 기록한다. 같은 주제는 기존 기록을 보완하고 새 주제만 하위 페이지로 만든다.
+- 작업 완료 응답 전에 기록 누락을 확인한다. 저장에 성공하면 유형·제목·링크·상태를 보고하고, 실패하면 이유와 Markdown 초안을 제공한다.
+
 ## 5. GitHub 이슈와 PR 본문
 
 - 사용자에게 GitHub 이슈나 PR 본문을 제시할 때는 본문 전체를 하나의 코드 블록으로 제공한다.
@@ -67,8 +75,12 @@ JPA 도입 여부와 세부 구현 방식은 아직 확정하지 않았다. 새 
 
 | 문서 | 내용 |
 | --- | --- |
+| [아키텍처](./docs/architecture.md) | 모듈 구조, 코드를 두는 위치, 모듈 사이의 규칙, 트랜잭션과 잠금, 테스트. 코드를 쓰기 전에 읽는다 |
+| [API 규칙](./docs/convention/api-convention.md) | 주소, 로그인 정보, 응답과 오류 형식, 비공개 정보 규칙. API를 만들기 전에 읽는다 |
+| [인프라 설계와 운영 기준](./docs/infrastructure.md) | Docker와 AWS 구성, 독립 배포와 롤백, DNS 전환, 데이터 복구, 단계별 검증 기준 |
 | [커밋 컨벤션](./docs/convention/commit-convention.md) | 커밋 형식, 타입, 이슈 참조, 호환성 변경 표시 |
 | [브랜치 컨벤션](./docs/convention/branch-convention.md) | 브랜치 이름, 작업 흐름, 병합 방식, 브랜치 보존 |
 | [협업 컨벤션](./docs/convention/collaboration-convention.md) | 1인 개발의 fork·PR 절차, 브랜치 보호, CI/CD |
+| [개발 기록 및 트러블슈팅 지침](./docs/convention/development-log-convention.md) | Notion 기록 대상, 작성 양식, 저장 및 보고 절차 |
 
 이 문서에 적힌 GitHub 운영 규칙은 적용할 기준이다. 실제 저장소 설정과 워크플로 적용 상태는 작업 전에 별도로 확인한다.
