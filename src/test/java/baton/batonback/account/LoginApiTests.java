@@ -5,7 +5,14 @@ import baton.batonback.account.application.port.AccessTokens;
 import baton.batonback.account.application.port.LoginStore.Mode;
 import baton.batonback.shared.BusinessException;
 import com.jayway.jsonpath.JsonPath;
+import baton.batonback.account.application.command.LoginService;
 import java.util.UUID;
+import java.util.Objects;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -85,6 +92,51 @@ class LoginApiTests extends AuthenticatedApiSupport {
         assertThatThrownBy(() -> service.login(" " + address(id), PASSWORD, Mode.APP))
                 .isInstanceOfSatisfying(BusinessException.class,
                         ex -> assertThat(ex.errorCode().status()).isEqualTo(429));
+    }
+
+    /** 두 요청 중 하나만 교체하고, 유예 뒤 직전 토큰의 재사용은 그 기기만 종료한다. */
+    @Test
+    void concurrentRotationAndReplay() throws Exception {
+        UUID id = member("OWNER");
+        var first = service.login(address(id), PASSWORD, Mode.APP);
+        var second = service.login(address(id), PASSWORD, Mode.APP);
+        String key = "baton:login:" + tokens.parse(first.access()).sid();
+        assertThat(redis.opsForHash().entries(key).values()).doesNotContain(first.refresh());
+        var barrier = new CyclicBarrier(2);
+        Callable<LoginService.Grant> renew = () -> {
+            barrier.await(5, TimeUnit.SECONDS);
+            try {
+                return service.refresh(first.refresh(), true);
+            } catch (BusinessException ex) {
+                assertThat(ex.errorCode().status()).isEqualTo(401);
+                return null;
+            }
+        };
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            var a = pool.submit(renew);
+            var b = pool.submit(renew);
+            var successes = Stream.of(a.get(), b.get()).filter(Objects::nonNull).toList();
+            assertThat(successes).hasSize(1);
+            var current = successes.getFirst();
+            assertThat(current.refresh()).isNotEqualTo(first.refresh());
+            assertThat(service.verify(current.access(), true).id()).isEqualTo(id);
+            redis.opsForHash().put(key, "rotated", "1");
+            assertThatThrownBy(() -> service.refresh(first.refresh(), true)).isInstanceOf(BusinessException.class);
+            assertThatThrownBy(() -> service.verify(current.access(), true)).isInstanceOf(BusinessException.class);
+            assertThat(service.verify(second.access(), true).id()).isEqualTo(id);
+        }
+    }
+
+    /** 로그아웃 재시도와 이미 지운 기기에서의 갱신 거절을 확인한다. */
+    @Test
+    void logoutIsImmediateAndIdempotent() throws Exception {
+        var grant = service.login(address(member("OWNER")), PASSWORD, Mode.APP);
+        for (int i = 0; i < 2; i++) {
+            mvc.perform(post("/api/v1/app/auth/logout").header("Authorization", "Bearer " + grant.access()))
+                    .andExpect(status().isNoContent());
+        }
+        assertThatThrownBy(() -> service.refresh(grant.refresh(), true)).isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> service.verify(grant.access(), true)).isInstanceOf(BusinessException.class);
     }
 
     /** 테스트에만 쓰는 요청 본문이다. */

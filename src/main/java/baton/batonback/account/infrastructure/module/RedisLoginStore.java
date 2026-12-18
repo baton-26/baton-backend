@@ -35,6 +35,38 @@ class RedisLoginStore implements LoginStore {
 
     private final StringRedisTemplate redis;
 
+    // Redis의 단일 시계를 기준으로 중복 요청과 뒤늦은 재사용을 구분한다.
+    private static final DefaultRedisScript<Long> ROTATE = new DefaultRedisScript<>("""
+            local record = redis.call('HMGET', KEYS[1], 'digest', 'previous', 'rotated', 'deadline')
+            if not record[1] then return 0 end
+            local time = redis.call('TIME')
+            local now = time[1] * 1000 + math.floor(time[2] / 1000)
+            local ttl = math.min(tonumber(ARGV[3]) * 1000, tonumber(record[4]) * 1000 - now)
+            if ttl <= 0 then return 0 end
+            if record[1] == ARGV[1] then
+                redis.call('HSET', KEYS[1], 'digest', ARGV[2], 'previous', ARGV[1], 'rotated', now)
+                redis.call('PEXPIRE', KEYS[1], ttl)
+                return 1
+            end
+            if record[2] == ARGV[1] and now - tonumber(record[3]) > 10000 then
+                redis.call('DEL', KEYS[1])
+            end
+            return 0
+            """, Long.class);
+
+    /** {@inheritDoc} */
+    @Override
+    public boolean rotate(UUID sid, String current, String next, long seconds) {
+        return Long.valueOf(1).equals(redis.execute(ROTATE, List.of(LOGIN + sid),
+                current, next, String.valueOf(seconds)));
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void end(UUID sid) {
+        redis.delete(LOGIN + sid);
+    }
+
     /** {@inheritDoc} */
     @Override
     public void checkUnlocked(String email) {
