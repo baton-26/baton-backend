@@ -1,0 +1,69 @@
+# 04. 소셜 로그인
+
+[전체 목차](../README.md)
+
+목적: 구글·카카오·네이버의 로그인 결과를 확인하여 기존 회원을 로그인시키거나 신규 가입 단계로 안내합니다.
+
+<!-- rendered-sequence -->
+![04. 소셜 로그인](./images/04-social-login.svg)
+
+[그림 크게 보기](./images/04-social-login.svg)
+
+## 흐름 설명
+
+1. 사용자는 구글·카카오·네이버 중 하나에서 로그인하고 바톤으로 돌아옵니다. 백엔드는 복귀 요청의 유효성과 제공자의 회원 식별자를 검증합니다.
+2. 같은 제공자와 회원 식별자로 등록된 계정이 있으면 이용 상태를 확인합니다. 정지는 [보호된 기능 요청](05-session-request.md)의 정지 확인과 같은 기준으로 판단합니다. [이메일 로그인](03-email-login.md)과 같이 Redis에 로그인 기록을 저장한 뒤 토큰을 전달합니다.
+3. 등록되지 않은 제공자 계정이면 검증 결과를 Redis에 짧게 보관하고 [소셜 신규 가입 완료](04b-social-signup.md)로 이동합니다. 기존 회원이 탈퇴·제재 등으로 제한된 경우에는 신규 가입 분기로 우회시키지 않습니다.
+
+## 설계 메모
+
+- 관련 테이블: `auth_identity`, `account`. 정지 기록(`account_sanction`)은 `account`가 직접 읽지 않고 `SuspensionQuery`로 확인합니다. 인가 요청 정보, 가입 임시 정보, 로그인 기록은 Redis에 둡니다.
+- 확정 범위: 회원당 로그인 수단은 하나입니다. 제공자가 반환한 이메일이 기존 회원과 같아도 자동 연결·통합하지 않습니다.
+- 구현 제안: Spring Security OAuth2 Login을 활용하고, 제공자별 규격에 맞게 state·PKCE 및 OIDC 사용 시 nonce 등을 검증합니다. 모든 제공자가 동일한 OIDC 규격이라고 가정하지 않습니다.
+- 인가 요청 정보와 가입 임시 정보도 [Redis 메모리](../../infrastructure.md#5-데이터-보존과-복구)에 보관합니다. Redis 접근 실패 시 인증을 중단하고 `503`을 반환합니다. 재시작 등으로 일회성 정보가 사라졌으면 소셜 로그인을 다시 시작합니다.
+- 앱은 시스템 브라우저와 PKCE로 로그인하고, 바톤이 준 일회용 교환 코드를 토큰으로 바꿉니다. 토큰을 주소에 실어 보내지 않습니다.
+- 신규 가입 임시 정보는 로그인 기록과 권한을 구분하며 한 번만 씁니다. 임시 정보의 유효기간과 동일 이메일 충돌 안내 방식은 미정입니다.
+
+<details>
+<summary>Mermaid 원본 보기</summary>
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant webClient as 로그인 화면
+    participant authFlow as 바톤 인증 처리
+    participant socialProvider as 선택한 소셜 제공자
+    participant mainDb as PostgreSQL
+    participant loginStore as Redis
+    webClient->>authFlow: 소셜 로그인 시작
+    authFlow->>loginStore: 일회성 인가 요청 정보 저장
+    authFlow-->>webClient: 제공자 로그인 화면으로 이동 안내
+    webClient->>socialProvider: 제공자 로그인과 동의
+    socialProvider-->>webClient: 인가 코드가 포함된 복귀 주소
+    webClient->>authFlow: 인가 코드와 요청 확인값 전달
+    authFlow->>loginStore: 인가 요청 정보 확인과 소비
+    authFlow->>socialProvider: 코드 교환과 제공자 신원 확인
+    socialProvider-->>authFlow: 제공자 회원 식별자
+    authFlow->>mainDb: 제공자·식별자로 회원과 이용 상태 조회
+    mainDb-->>authFlow: 기존 회원 또는 미등록 결과
+    alt 기존 회원이며 로그인 허용
+        authFlow->>authFlow: 새 sid와 refresh 토큰 생성 및 해시 계산
+        authFlow->>loginStore: 해시와 기기별 로그인 기록 저장
+        alt 저장 성공
+            authFlow-->>webClient: 토큰 쿠키와 로그인 결과
+        else Redis 접근 실패
+            authFlow-->>webClient: 503 새 토큰 없이 재시도 안내
+        end
+    else 신규 가입이 필요한 제공자 계정
+        authFlow->>loginStore: 검증된 신원을 가입 임시 정보로 저장
+        alt 임시 정보 저장 성공
+            authFlow-->>webClient: 역할·약관 입력 화면 안내
+        else Redis 접근 실패
+            authFlow-->>webClient: 503 인증 중단
+        end
+    else 이용이 제한된 기존 회원
+        authFlow-->>webClient: 로그인 및 신규 가입 거절
+    end
+```
+
+</details>
