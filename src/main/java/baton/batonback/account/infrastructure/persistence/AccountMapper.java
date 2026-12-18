@@ -2,18 +2,27 @@ package baton.batonback.account.infrastructure.persistence;
 
 import baton.batonback.account.domain.account.Account;
 import baton.batonback.account.domain.account.AuthIdentity;
+import baton.batonback.account.domain.account.EmailAddress;
 import baton.batonback.account.domain.account.PasswordHash;
 
 /**
- * 회원 도메인 객체를 JPA 엔티티로 옮겨 담는다.
- *
- * <p>지금은 가입(새 줄 저장)만 있어 한 방향만 둔다. DB에서 읽어 도메인 객체로 옮기는 방향은
- * 회원을 불러와 고치는 기능을 만들 때 더한다.
+ * 회원과 로그인 수단을 도메인 객체와 JPA 엔티티 사이에서 옮겨 담는다.
  */
 final class AccountMapper {
 
     /** 인스턴스를 만들지 않는 도구 클래스다. */
     private AccountMapper() {
+    }
+
+    /** 로그인 이메일과 알림 이메일을 구분해 현재 회원을 복원한다. */
+    static Account toDomain(AccountJpaEntity account, AuthIdentityJpaEntity identity) {
+        PasswordHash password = identity.getPasswordHash() == null ? null : new PasswordHash(identity.getPasswordHash());
+        AuthIdentity login = AuthIdentity.restore(identity.getId(), identity.getProvider(), identity.getProviderSubject(),
+                password, identity.getCredentialVersion(), identity.getVerifiedAt(), identity.getCreatedAt());
+        EmailAddress email = account.getEmail() == null ? null : new EmailAddress(account.getEmail());
+        return Account.restore(account.getId(), account.getRole(), account.getStatus(), email,
+                account.getEmailVerifiedAt(), account.isNotifyNewMatch(), account.isNotifyInterviewChange(),
+                account.isNotifyEmail(), account.getInfoVersion(), account.getCreatedAt(), account.getUpdatedAt(), login);
     }
 
     /**
@@ -23,7 +32,8 @@ final class AccountMapper {
      * @return 저장할 회원 엔티티
      */
     static AccountJpaEntity toAccountEntity(Account account) {
-        return new AccountJpaEntity(account.id(), account.role(), account.status(), account.email().value(),
+        String email = account.email() == null ? null : account.email().value();
+        return new AccountJpaEntity(account.id(), account.role(), account.status(), email,
                 account.emailVerifiedAt(), account.notifyNewMatch(), account.notifyInterviewChange(),
                 account.notifyEmail(), account.infoVersion(), account.createdAt(), account.updatedAt());
     }

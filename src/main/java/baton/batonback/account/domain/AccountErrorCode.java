@@ -3,14 +3,20 @@ package baton.batonback.account.domain;
 import baton.batonback.shared.ErrorCode;
 
 /**
- * 회원 모듈의 업무 오류 코드다. 이름이 곧 응답의 {@code code}이며 {@code ACCOUNT_이유} 형태로 쓴다.
+ * 회원 모듈의 오류 코드다. 이름이 곧 응답의 {@code code}다.
  *
  * <p>한번 정한 코드의 뜻은 바꾸지 않는다. 화면이 이 값으로 분기한다.
  */
 public enum AccountErrorCode implements ErrorCode {
 
     /** 가입하려는 이메일로 이미 가입한 회원이 있다. 인증을 마치지 않은 가입도 포함한다. */
-    ACCOUNT_EMAIL_ALREADY_REGISTERED(409, "이미 가입된 이메일입니다.");
+    ACCOUNT_EMAIL_ALREADY_REGISTERED(409, "이미 가입된 이메일입니다."),
+
+    /** 링크가 틀린 이유를 구분해 인증 요청이나 회원의 상태를 드러내지 않는다. */
+    ACCOUNT_EMAIL_VERIFICATION_INVALID(400, "사용할 수 없는 인증 링크입니다. 필요하면 인증 메일을 다시 요청해 주세요."),
+
+    /** 인증에 필요한 Redis에 접근하지 못했을 때 API 공통 규칙의 503으로 답한다. */
+    SERVICE_UNAVAILABLE(503, "지금은 요청을 처리할 수 없습니다. 잠시 뒤 다시 시도해 주세요.");
 
     private final int status;
     private final String message;

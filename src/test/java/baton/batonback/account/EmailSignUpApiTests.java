@@ -371,7 +371,7 @@ class EmailSignUpApiTests {
                 .doesNotContain(token);
     }
 
-    /** 로그인 없이 열린 것은 가입(POST) 하나뿐이다. 같은 주소의 다른 요청과 하위 주소는 여전히 막힌다. */
+    /** 회원 경로에서는 가입(POST)만 열고 같은 주소의 다른 요청과 하위 주소는 막는다. */
     @Test
     void opensOnlySignUpWithoutLogin() throws Exception {
         mockMvc.perform(get(ACCOUNTS))

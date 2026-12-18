@@ -1,6 +1,6 @@
 # 바톤 기능별 시퀀스 다이어그램
 
-작성일: 2026-12-02 · 수정일: 2026-12-17(거절 즉시 종료·채용 이의 처리·Redis 운영 기준 반영) · 구현 전 설계안 · PostgreSQL / Spring Security / JWT + Redis 로그인 기록
+작성일: 2026-12-02 · 수정일: 2026-12-19(이메일 인증 완료·재발송 반영) · PostgreSQL / Spring Security / JWT + Redis 로그인 기록
 
 한 문서에 한 기능 또는 한 단계만 담았습니다. 각 문서를 열면 **다이어그램 → 짧은 흐름 설명 → 설계 메모 → 접어 둔 Mermaid 원본** 순서로 볼 수 있습니다. 그림은 SVG이므로 확대해도 글자가 선명합니다.
 
@@ -57,6 +57,7 @@
 
 - [01. 이메일 회원가입 요청](./01-auth/01-email-signup.md)
 - [02. 이메일 인증 완료](./01-auth/02-email-verification.md)
+- [02-2. 인증 메일 재발송](./01-auth/02b-email-verification-resend.md)
 - [03. 이메일 로그인](./01-auth/03-email-login.md)
 - [04. 소셜 로그인](./01-auth/04-social-login.md)
 - [04-2. 소셜 신규 가입 완료](./01-auth/04b-social-signup.md)
@@ -130,7 +131,7 @@
 - [08-01. 알림함 조회와 읽음 처리](./08-notifications/01-in-app-notifications.md)
 - [08-02. 외부 알림 발송과 재시도](./08-notifications/02-external-delivery.md)
 
-총 **53개 시퀀스 다이어그램**입니다.
+총 **54개 시퀀스 다이어그램**입니다.
 
 ## 기준 자료
 

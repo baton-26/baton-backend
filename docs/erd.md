@@ -1,6 +1,6 @@
 # 바톤 ERD v3
 
-최종 수정: 2026-12-18 · PostgreSQL · 테이블 29개, 칸 304개, 외래 키 59개
+최종 수정: 2026-12-19 · PostgreSQL · 테이블 29개, 칸 304개, 외래 키 59개
 
 이 문서는 [ERDCloud의 바톤 MVP v3](https://www.erdcloud.com/d/Mpda2qQJioX3scryQ)에서 내용을 그대로 가져와 만들었습니다. 원본은 ERDCloud이며, 둘이 다르면 ERDCloud를 기준으로 합니다. 실제 DB를 만드는 스크립트가 아니라 설계 도면입니다.
 
@@ -111,6 +111,7 @@
 
 | 방식 | 대상 | 동작 |
 | --- | --- | --- |
+| 비관적 잠금 (줄 잠금) | `auth_identity`, `auth_challenge` | 이메일 인증 완료와 재발송은 같은 로그인 수단을 먼저 잠급니다. 인증을 완료할 때는 요청도 잠그고 검사한 뒤 남은 이메일 링크를 닫습니다 |
 | 낙관적 잠금 (`row_version` 칸) | `account`, `academy`, `verification_case`, `abuse_report`, `job_request` | 저장할 때마다 값을 1씩 올리고, 읽었을 때의 값과 다르면 저장을 거절합니다. 둘 이상(본인과 운영자, 원장과 서버 등)이 함께 고치는 테이블에만 둡니다 |
 | 비관적 잠금 (줄 잠금) | `match_case`, `notification_delivery`, `instructor_profile` | 처리하는 동안 그 줄을 잠가 다른 처리가 기다리게 합니다. 매칭은 `match_case` 줄을 잠근 뒤 추천 회차·면접·정보 공개 동의를 함께 고치고, 알림 발송 작업은 보낼 줄을 잠그고 가져갑니다. 추천 저장과 학원 제외 등록은 그 강사의 `instructor_profile` 줄을 먼저 잠가 둘이 겹치지 않게 합니다 |
 
@@ -159,7 +160,7 @@ erDiagram
 | `phone` | 연락처 | TEXT |  | 선택 |  |
 | `phone_verified_at` | 연락처 인증 시각 | TIMESTAMPTZ |  | 선택 | 출시 버전에서는 문자 인증을 하지 않아 비워 둡니다. 정보 공개 자격 검사에 쓰지 않습니다. |
 | `email` | 이메일 | TEXT |  | 선택 | 외부 알림을 보내는 주소입니다. 소셜 가입은 공급자가 알려 준 주소, 이메일 가입은 로그인에 쓰는 주소를 저장합니다. |
-| `email_verified_at` | 이메일 확인 시각 | TIMESTAMPTZ |  | 선택 |  |
+| `email_verified_at` | 이메일 확인 시각 | TIMESTAMPTZ |  | 선택 | 알림 이메일을 확인한 시각입니다. 로그인 이메일을 인증할 때 두 주소가 같고 이 칸이 비어 있으면 함께 기록합니다. |
 | `notify_new_match` | 새 추천 알림 수신 | BOOLEAN |  | 필수 (기본값 true) | 알림 설정의 "새 추천 도착"입니다. |
 | `notify_interview_change` | 면접 일정 변경 알림 수신 | BOOLEAN |  | 필수 (기본값 true) | 알림 설정의 "면접 일정 변경"입니다. |
 | `notify_email` | 이메일 알림 수신 | BOOLEAN |  | 필수 (기본값 true) | 알림 설정의 받는 방법 "이메일 알림"입니다. 계정·인증 안내는 이 값과 관계없이 항상 보냅니다. |
@@ -182,7 +183,7 @@ erDiagram
 | `provider_subject` | 공급자 회원 식별자 | TEXT |  | 필수 | 이메일 로그인은 로그인 이메일을 앞뒤 공백을 지우고 소문자로 바꿔 저장합니다.<br>제약: `UNIQUE (provider, provider_subject)` |
 | `password_hash` | 비밀번호 해시 | TEXT |  | 선택 | EMAIL 로그인 수단에서는 필수입니다. 소셜 로그인에서는 NULL입니다.<br>원문 비밀번호를 저장하지 않습니다. bcrypt 해시이며 앞에 방식 표시(`{bcrypt}`)를 붙입니다. 비밀번호는 8자 이상, 72바이트 이하입니다.<br>제약: `CHECK ((provider = 'EMAIL') = (password_hash IS NOT NULL))` |
 | `credential_version` | 자격 증명 버전 | INTEGER |  | 필수 (기본값 1) | 비밀번호를 바꿀 때만 1씩 올립니다. 로그인할 때의 값을 access 토큰과 Redis 로그인 기록에 넣고, 요청마다 현재 값과 비교해 다르면 거절합니다. 그래서 비밀번호를 바꾸면 다른 기기의 로그인이 모두 끊깁니다.<br>정지·탈퇴는 이 값을 올리지 않고 회원 상태 검사로 막습니다. 정지는 account.status가 SUSPENDED일 때 account_sanction의 유효한 정지를 함께 확인합니다.<br>제약: `CHECK (credential_version >= 1)` |
-| `verified_at` | 인증 완료 시각 | TIMESTAMPTZ |  | 선택 |  |
+| `verified_at` | 인증 완료 시각 | TIMESTAMPTZ |  | 선택 | 이메일 로그인 인증의 기준입니다. 회원의 알림 주소와 별도로 관리합니다. |
 | `created_at` | 등록 시각 | TIMESTAMPTZ |  | 필수 | 가입 시 선택한 로그인 수단을 등록한 시각입니다. |
 
 #### auth_challenge (일회성 인증)
@@ -829,6 +830,7 @@ region (parent_id) — 상위 지역의 아래 단계 목록
 - Redis에는 외래 키가 없습니다. [운영 기준](infrastructure.md#5-데이터-보존과-복구)에 따라 메모리만 사용하며 AOF·RDB 및 S3 백업을 사용하지 않습니다. 접근 실패 시 503과 함께 쿠키를 유지합니다. 정상 조회에서 로그인 기록이 없으면 401로 다시 로그인하게 합니다.
 - 서명 키는 6개월마다 직접 교체하고, 유출이 의심되면 즉시 교체합니다.
 - 일회성 인증 요청(`auth_challenge`)은 PostgreSQL에 둡니다.
+- [인증 메일 재발송](sequence/01-auth/02b-email-verification-resend.md) 제한은 Redis에 둡니다. 새 링크를 발급해도 기존 링크는 유지하며, 최초 성공 때 다른 미사용 이메일 인증 요청을 무효화합니다.
 - 처리 흐름은 [로그인 시퀀스 문서](sequence/01-auth/03-email-login.md)에 있습니다.
 
 ## 7. 변경 이력

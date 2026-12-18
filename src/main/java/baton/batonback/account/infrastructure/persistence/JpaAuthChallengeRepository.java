@@ -2,7 +2,9 @@ package baton.batonback.account.infrastructure.persistence;
 
 import baton.batonback.account.domain.challenge.AuthChallenge;
 import baton.batonback.account.domain.challenge.AuthChallengeRepository;
+import baton.batonback.account.domain.challenge.ChallengePurpose;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import org.springframework.stereotype.Repository;
 
 import java.util.Optional;
@@ -34,5 +36,29 @@ class JpaAuthChallengeRepository implements AuthChallengeRepository {
     public Optional<AuthChallenge> findById(UUID id) {
         return Optional.ofNullable(entityManager.find(AuthChallengeJpaEntity.class, id))
                 .map(AuthChallengeMapper::toDomain);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public Optional<AuthChallenge> lockById(UUID id) {
+        return Optional.ofNullable(entityManager.find(AuthChallengeJpaEntity.class, id, LockModeType.PESSIMISTIC_WRITE))
+                .map(AuthChallengeMapper::toDomain);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void saveEmailVerification(AuthChallenge consumed) {
+        entityManager.find(AuthChallengeJpaEntity.class, consumed.id()).updateConsumedAt(consumed.consumedAt());
+        // 이미 사용하거나 무효화된 기록의 시각과 비밀번호 재설정 요청 등은 보존한다.
+        entityManager.createQuery("""
+                update AuthChallengeJpaEntity c set c.invalidatedAt = :now
+                where c.identityId = :identityId and c.purpose = :purpose and c.id <> :consumedId
+                  and c.consumedAt is null and c.invalidatedAt is null
+                """)
+                .setParameter("now", consumed.consumedAt())
+                .setParameter("identityId", consumed.identityId())
+                .setParameter("purpose", ChallengePurpose.EMAIL_VERIFY)
+                .setParameter("consumedId", consumed.id())
+                .executeUpdate();
     }
 }

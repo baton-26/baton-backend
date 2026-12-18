@@ -7,16 +7,11 @@ import baton.batonback.account.domain.account.AccountRole;
 import baton.batonback.account.domain.account.EmailAddress;
 import baton.batonback.account.domain.account.PasswordHash;
 import baton.batonback.account.domain.account.PasswordPolicy;
-import baton.batonback.account.domain.challenge.AuthChallenge;
-import baton.batonback.account.domain.challenge.AuthChallengeRepository;
-import baton.batonback.account.domain.challenge.EmailVerificationIssued;
-import baton.batonback.account.domain.challenge.OneTimeSecret;
 import baton.batonback.account.domain.terms.SignUpTermsPolicy;
 import baton.batonback.account.domain.terms.TermsAcceptance;
 import baton.batonback.account.domain.terms.TermsAcceptanceRepository;
 import baton.batonback.account.domain.terms.TermsType;
 import baton.batonback.shared.BusinessException;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,28 +33,24 @@ import java.util.UUID;
 public class EmailSignUpService {
 
     private final AccountRepository accounts;
-    private final AuthChallengeRepository challenges;
+    private final EmailVerificationIssuer issuer;
     private final TermsAcceptanceRepository termsAcceptances;
     private final PasswordEncoder passwordEncoder;
-    private final ApplicationEventPublisher events;
     private final Clock clock;
 
     /**
      * @param accounts 회원 저장소
-     * @param challenges 일회성 인증 요청 저장소
+     * @param issuer 인증 링크 발급과 커밋 뒤 메일 요청
      * @param termsAcceptances 약관 동의 기록 저장소
      * @param passwordEncoder 비밀번호를 해시로 바꾸는 도구
-     * @param events 커밋 뒤 작업을 알리는 이벤트 발행 창구
      * @param clock 현재 시각을 주는 시계
      */
-    public EmailSignUpService(AccountRepository accounts, AuthChallengeRepository challenges,
-            TermsAcceptanceRepository termsAcceptances, PasswordEncoder passwordEncoder,
-            ApplicationEventPublisher events, Clock clock) {
+    EmailSignUpService(AccountRepository accounts, EmailVerificationIssuer issuer,
+            TermsAcceptanceRepository termsAcceptances, PasswordEncoder passwordEncoder, Clock clock) {
         this.accounts = accounts;
-        this.challenges = challenges;
+        this.issuer = issuer;
         this.termsAcceptances = termsAcceptances;
         this.passwordEncoder = passwordEncoder;
-        this.events = events;
         this.clock = clock;
     }
 
@@ -98,13 +89,7 @@ public class EmailSignUpService {
                 .map(type -> TermsAcceptance.ofCurrentVersion(UUID.randomUUID(), account.id(), type, now))
                 .toList());
 
-        OneTimeSecret secret = OneTimeSecret.generate();
-        AuthChallenge challenge = AuthChallenge.issueEmailVerification(UUID.randomUUID(), account.id(),
-                account.identity().id(), email, secret, now);
-        challenges.add(challenge);
-
-        // 토큰 원문은 저장하지 않으므로 이벤트로 넘긴다. 받는 쪽은 커밋이 끝난 뒤에 실행된다.
-        events.publishEvent(new EmailVerificationIssued(challenge.id(), secret));
+        issuer.issue(account, now);
         return new EmailSignUpResult(account.id());
     }
 }

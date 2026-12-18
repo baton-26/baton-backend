@@ -9,6 +9,8 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
+import lombok.AccessLevel;
+import lombok.Getter;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -21,6 +23,7 @@ import java.util.UUID;
  */
 @Entity
 @Table(name = "account")
+@Getter(AccessLevel.PACKAGE)
 public class AccountJpaEntity {
 
     /** 회원 ID */
@@ -97,6 +100,12 @@ public class AccountJpaEntity {
 
     /** JPA가 조회 결과를 담을 때 쓰는 생성자다. 코드에서 직접 부르지 않는다. */
     protected AccountJpaEntity() {
+    }
+
+    /** 관리 중인 회원의 이메일 확인 정보만 동기화하고 다른 프로필 정보는 유지한다. */
+    void updateEmailVerification(Instant emailVerifiedAt, Instant updatedAt) {
+        this.emailVerifiedAt = emailVerifiedAt;
+        this.updatedAt = updatedAt;
     }
 
     /**

@@ -1,6 +1,6 @@
 # 바톤 백엔드 아키텍처
 
-최종 수정: 2026-12-18 · 구현 전 기준이다. 코드가 생기면서 달라지는 부분은 이 문서를 함께 고친다.
+최종 수정: 2026-12-19 · 구현하면서 달라지는 부분은 이 문서를 함께 고친다.
 
 `baton-back`에서 코드를 쓰는 사람과 AI 에이전트가 **코드를 쓰기 전에** 읽는 기준이다. 규칙을 먼저 적고 이유를 짧게 붙였다.
 
@@ -184,6 +184,7 @@ package baton.batonback.matching;
 
 | 방식 | 대상 | 코드에서 |
 | --- | --- | --- |
+| 비관적 잠금 | `auth_identity`, `auth_challenge` | 이메일 인증과 재발송은 로그인 수단을 먼저 잠근다. 인증할 때는 해당 요청도 잠근 뒤 만료를 다시 확인한다. 한 주소에 발급한 링크가 여럿이어도 한 번만 성공한다 |
 | 낙관적 잠금 | `account`, `academy`, `verification_case`, `abuse_report`, `job_request` | `row_version` 칸에 `@Version`. 충돌하면 나중 저장을 거절한다 |
 | 비관적 잠금 | `match_case`, `notification_delivery`, `instructor_profile` | 처리 전에 줄을 잠근다. 매칭은 `match_case`를 잠근 뒤 그 안의 회차·면접·동의를 고친다. 추천 저장과 학원 제외 등록은 그 강사의 `instructor_profile` 줄을 먼저 잠가 둘이 겹치지 않게 한다. `matching`은 `instructor`의 `api`를 통해 잠근다 |
 

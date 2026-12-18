@@ -7,6 +7,8 @@ import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import lombok.AccessLevel;
+import lombok.Getter;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -18,6 +20,7 @@ import java.util.UUID;
  */
 @Entity
 @Table(name = "auth_identity")
+@Getter(AccessLevel.PACKAGE)
 public class AuthIdentityJpaEntity {
 
     /** 로그인 수단 ID */
@@ -56,6 +59,11 @@ public class AuthIdentityJpaEntity {
 
     /** JPA가 조회 결과를 담을 때 쓰는 생성자다. 코드에서 직접 부르지 않는다. */
     protected AuthIdentityJpaEntity() {
+    }
+
+    /** 로그인 수단의 인증 완료 시각을 반영한다. */
+    void updateVerifiedAt(Instant verifiedAt) {
+        this.verifiedAt = verifiedAt;
     }
 
     /**

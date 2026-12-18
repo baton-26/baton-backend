@@ -7,9 +7,14 @@ import baton.batonback.account.domain.account.AuthProvider;
 import baton.batonback.account.domain.account.EmailAddress;
 import baton.batonback.shared.BusinessException;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import jakarta.persistence.PersistenceException;
+import jakarta.persistence.TypedQuery;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.stereotype.Repository;
+
+import java.util.Optional;
+import java.util.UUID;
 
 /**
  * 회원과 로그인 수단을 JPA로 저장하고 찾는다.
@@ -40,6 +45,48 @@ class JpaAccountRepository implements AccountRepository {
                 .setParameter("subject", email.value())
                 .getSingleResult();
         return count > 0;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public Optional<Account> lockForEmailVerification(UUID challengeId) {
+        // 여기서는 요청의 ID로 로그인 수단만 찾는다. 요청 본문은 잠금을 얻은 뒤에 읽어야 한다.
+        return lockAndLoad(entityManager.createQuery("""
+                select i from AuthIdentityJpaEntity i
+                where i.id = (select c.identityId from AuthChallengeJpaEntity c where c.id = :challengeId)
+                """, AuthIdentityJpaEntity.class)
+                .setParameter("challengeId", challengeId));
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public Optional<Account> lockByLoginEmail(EmailAddress email) {
+        return lockAndLoad(entityManager.createQuery("""
+                select i from AuthIdentityJpaEntity i
+                where i.provider = :provider and i.providerSubject = :email
+                """, AuthIdentityJpaEntity.class)
+                .setParameter("provider", AuthProvider.EMAIL)
+                .setParameter("email", email.value()));
+    }
+
+    /** 서로 다른 링크의 동시 인증과 재발송을 모두 하나의 로그인 수단 기준으로 직렬화한다. */
+    private Optional<Account> lockAndLoad(TypedQuery<AuthIdentityJpaEntity> query) {
+        AuthIdentityJpaEntity identity = query.setLockMode(LockModeType.PESSIMISTIC_WRITE).getSingleResultOrNull();
+        if (identity == null) {
+            return Optional.empty();
+        }
+        AccountJpaEntity account = entityManager.find(AccountJpaEntity.class, identity.getAccountId());
+        return Optional.of(AccountMapper.toDomain(account, identity));
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void saveEmailVerification(Account account) {
+        // 같은 트랜잭션에서 읽은 엔티티에 반영해 @Version과 회원의 나머지 칸을 보존한다.
+        entityManager.find(AuthIdentityJpaEntity.class, account.identity().id())
+                .updateVerifiedAt(account.identity().verifiedAt());
+        entityManager.find(AccountJpaEntity.class, account.id())
+                .updateEmailVerification(account.emailVerifiedAt(), account.updatedAt());
     }
 
     /**

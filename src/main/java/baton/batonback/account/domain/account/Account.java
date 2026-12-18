@@ -1,5 +1,8 @@
 package baton.batonback.account.domain.account;
 
+import baton.batonback.account.domain.AccountErrorCode;
+import baton.batonback.shared.BusinessException;
+
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
@@ -7,7 +10,7 @@ import java.util.UUID;
 /**
  * 바톤을 쓰는 한 사람이다. 회원과 그 회원의 로그인 수단을 함께 다루는 묶음(애그리거트)의 뿌리다.
  *
- * <p>가입에 필요한 상태만 담는다. 이름, 연락처, 탈퇴 시각처럼 가입할 때 비어 있는 값은
+ * <p>가입과 이메일 인증에 필요한 상태만 담는다. 이름, 연락처, 탈퇴 시각처럼 가입할 때 비어 있는 값은
  * 그 값을 다루는 기능을 만들 때 더한다.
  */
 public final class Account {
@@ -19,36 +22,39 @@ public final class Account {
     private final AccountRole role;
     private final AccountStatus status;
     private final EmailAddress email;
-    private final Instant emailVerifiedAt;
+    private Instant emailVerifiedAt;
     private final boolean notifyNewMatch;
     private final boolean notifyInterviewChange;
     private final boolean notifyEmail;
     private final int infoVersion;
     private final Instant createdAt;
-    private final Instant updatedAt;
+    private Instant updatedAt;
     private final AuthIdentity identity;
 
-    /**
-     * @param id 회원 ID
-     * @param role 회원 역할
-     * @param email 알림을 받을 이메일
-     * @param now 가입 시각
-     * @param identity 가입할 때 고른 로그인 수단
-     */
-    private Account(UUID id, AccountRole role, EmailAddress email, Instant now, AuthIdentity identity) {
+    /** 가입 시 정한 값이나 저장소에서 읽은 상태로 회원과 로그인 수단을 함께 구성한다. */
+    private Account(UUID id, AccountRole role, AccountStatus status, EmailAddress email, Instant emailVerifiedAt,
+            boolean notifyNewMatch, boolean notifyInterviewChange, boolean notifyEmail, int infoVersion,
+            Instant createdAt, Instant updatedAt, AuthIdentity identity) {
         this.id = Objects.requireNonNull(id, "id");
         this.role = Objects.requireNonNull(role, "role");
-        this.status = AccountStatus.ACTIVE;
-        this.email = Objects.requireNonNull(email, "email");
-        this.emailVerifiedAt = null;
-        // 알림은 모두 받는 것으로 시작한다. 회원이 알림 설정에서 끌 수 있다.
-        this.notifyNewMatch = true;
-        this.notifyInterviewChange = true;
-        this.notifyEmail = true;
-        this.infoVersion = INITIAL_INFO_VERSION;
-        this.createdAt = Objects.requireNonNull(now, "now");
-        this.updatedAt = now;
+        this.status = Objects.requireNonNull(status, "status");
+        this.email = email;
+        this.emailVerifiedAt = emailVerifiedAt;
+        this.notifyNewMatch = notifyNewMatch;
+        this.notifyInterviewChange = notifyInterviewChange;
+        this.notifyEmail = notifyEmail;
+        this.infoVersion = infoVersion;
+        this.createdAt = Objects.requireNonNull(createdAt, "createdAt");
+        this.updatedAt = Objects.requireNonNull(updatedAt, "updatedAt");
         this.identity = Objects.requireNonNull(identity, "identity");
+    }
+
+    /** 가입 기본값을 다시 적용하지 않고 현재 회원 상태와 알림 설정을 복원한다. */
+    public static Account restore(UUID id, AccountRole role, AccountStatus status, EmailAddress email,
+            Instant emailVerifiedAt, boolean notifyNewMatch, boolean notifyInterviewChange, boolean notifyEmail,
+            int infoVersion, Instant createdAt, Instant updatedAt, AuthIdentity identity) {
+        return new Account(id, role, status, email, emailVerifiedAt, notifyNewMatch, notifyInterviewChange,
+                notifyEmail, infoVersion, createdAt, updatedAt, identity);
     }
 
     /**
@@ -74,7 +80,26 @@ public final class Account {
             throw new IllegalArgumentException("직접 가입할 수 없는 역할이다: " + role);
         }
         AuthIdentity identity = AuthIdentity.newEmailIdentity(identityId, email, passwordHash, now);
-        return new Account(accountId, role, email, now, identity);
+        // 알림은 모두 받는 것으로 시작한다. 회원이 알림 설정에서 끌 수 있다.
+        return new Account(accountId, role, AccountStatus.ACTIVE, email, null, true, true, true,
+                INITIAL_INFO_VERSION, now, now, identity);
+    }
+
+    /** 인증과 재발송은 이용 중인 회원의 미인증 이메일 로그인 수단에만 허용한다. */
+    public boolean canVerifyEmail() {
+        return status == AccountStatus.ACTIVE && identity.provider() == AuthProvider.EMAIL && !identity.isVerified();
+    }
+
+    /** 링크를 검증한 뒤 로그인 이메일을 인증한다. 알림 주소까지 같을 때만 그 주소도 인증한다. */
+    public void verifyEmail(Instant now) {
+        if (!canVerifyEmail()) {
+            throw new BusinessException(AccountErrorCode.ACCOUNT_EMAIL_VERIFICATION_INVALID);
+        }
+        identity.markVerified(now);
+        if (email != null && email.value().equals(identity.providerSubject()) && emailVerifiedAt == null) {
+            emailVerifiedAt = now;
+            updatedAt = now;
+        }
     }
 
     /**
@@ -107,7 +132,7 @@ public final class Account {
     /**
      * 알림을 받을 이메일을 반환한다.
      *
-     * @return 이메일
+     * @return 이메일. 알림 주소를 등록하지 않으면 {@code null}
      */
     public EmailAddress email() {
         return email;
