@@ -1,6 +1,7 @@
 package baton.batonback.platform.web;
 
 import baton.batonback.shared.BusinessException;
+import baton.batonback.shared.CommonErrorCode;
 import baton.batonback.shared.ErrorCode;
 import baton.batonback.shared.FieldViolation;
 import org.jspecify.annotations.Nullable;
@@ -58,6 +59,12 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         HttpStatusCode status = HttpStatusCode.valueOf(code.status());
         return respond(exception, status, Problems.of(status, code.code(), code.message(), exception.violations()),
                 new HttpHeaders(), request);
+    }
+
+    /** 두 요청이 동시에 같은 버전을 바꿨을 때도 업무 버전 불일치와 같은 응답을 보낸다. */
+    @ExceptionHandler(org.springframework.dao.OptimisticLockingFailureException.class)
+    public @Nullable ResponseEntity<Object> concurrentChange(Exception failure, WebRequest request) {
+        return handleBusinessException(new BusinessException(CommonErrorCode.STATE_CONFLICT), request);
     }
 
     /**

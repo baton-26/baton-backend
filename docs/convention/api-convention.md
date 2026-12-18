@@ -85,6 +85,7 @@ Spring이 기본으로 지원하는 표준 형식(Problem Details, `ProblemDetai
 | `code` | 상태 | 쓰는 경우 |
 | --- | --- | --- |
 | `REQUEST_INVALID` | `400` | 형식이 틀렸거나 값 검사를 통과하지 못함. 표에 따로 없는 4xx에도 쓴다 |
+| `STATE_CONFLICT` | `409` | 변경 전 버전 또는 상태가 현재 값과 맞지 않음 |
 | `AUTH_LOGIN_REQUIRED` | `401` | 로그인 기록이 없거나 무효 |
 | `AUTH_FORBIDDEN` | `403` | 로그인은 했지만 역할이 맞지 않음 |
 | `RESOURCE_NOT_FOUND` | `404` | 없거나, 있어도 이 사람이 볼 수 없음 |
