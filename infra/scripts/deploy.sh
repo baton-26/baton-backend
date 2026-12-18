@@ -125,6 +125,7 @@ main() {
         read_secret BATON_DB_PASSWORD
         read_secret BATON_REDIS_PASSWORD
         read_signing_key
+        read_mail_settings
     fi
     rollout "$1" "$2"
 }

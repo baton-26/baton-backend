@@ -39,6 +39,7 @@
 - 요청마다 검사하는 순서는 [보호된 기능 요청](../sequence/01-auth/05-session-request.md)을 따른다.
 - 쿠키로 로그인한 요청의 위조 방지(CSRF)는 Spring Security의 기본 CSRF 토큰 방식을 쓴다. 화면은 값을 바꾸는 요청마다 서버가 준 토큰을 헤더에 넣어 보낸다. 웹 로그인 전에도 `GET /api/v1/auth/csrf`의 쿠키와 응답의 `header`·`token` 값을 함께 보낸다. 웹 로그인은 `POST /api/v1/auth/login`, 앱은 `POST /api/v1/app/auth/login`으로 `email`, `password`를 보내며 웹에서만 `rememberMe`를 선택할 수 있다. 앱 응답의 `accessToken`은 Bearer 헤더로만 보낸다. `GET /api/v1/auth/me`로 현재 `id`, `role`을 확인한다.
 - `POST /api/v1/password-resets`는 이메일(`email`)의 가입 여부와 무관하게 202로 답한다. 인증 재발송과 별개로 1분 1회, 최근 24시간 5회까지다. 30분 이내 `POST /api/v1/password-resets/confirm`에 `challengeId`, `token`, `password`를 보내면 성공 시 204로 답한다. 다른 재설정 링크와 기존 로그인은 모두 무효가 된다.
+- 메일 링크는 `https://www.baton26.kr/auth#action=verify-email&challengeId=…&token=…` 형식이며 재설정은 `action=reset-password`다. 웹은 조각을 읽고 주소 표시줄에서 지운다. 사용자 확인 또는 새 비밀번호 입력 뒤 해당 완료 API를 호출한다. 서버 GET과 분석 로그에는 링크 원문을 남기지 않는다.
 - 로그인은 비밀번호를 5번 연속 틀리면 15분 동안 잠근다. 인증 메일 재발송은 로그인 이메일당 1분에 1번, 최근 24시간에 5번까지다. 그 밖의 요청 횟수 제한은 [아직 정하지 않았다](#10-아직-정하지-않은-것).
 
 ## 4. 요청과 응답 형식

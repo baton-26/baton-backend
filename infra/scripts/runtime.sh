@@ -43,6 +43,20 @@ read_signing_key() {
     export BATON_JWT_PRIVATE_KEY="$key"
 }
 
+# 운영자가 도메인 인증과 웹 연결을 마친 뒤에만 전용 SMTP 설정을 불러온다.
+read_mail_settings() {
+    export BATON_SES_ENABLED=false BATON_SES_USERNAME="" BATON_SES_PASSWORD=""
+    [[ -f "$home/enable-ses" ]] || return 0
+    local name value
+    for name in BATON_SES_USERNAME BATON_SES_PASSWORD; do
+        value=$(aws ssm get-parameter --name "/baton/prod/$name" --with-decryption --output json |
+            jq -er '.Parameter | select(.Type == "SecureString") | .Value')
+        [[ "$value" =~ ^[A-Za-z0-9+/=]{16,128}$ ]] || { echo "SES 설정 형식을 확인하세요." >&2; return 1; }
+        export "$name=$value"
+    done
+    export BATON_SES_ENABLED=true
+}
+
 # 명시한 파일과 프로젝트만 대상으로 한다. 운영 호스트의 .env를 자동으로 읽지 않는다.
 app() {
     docker compose --env-file /dev/null -p "$app_project" -f "${bundle:?}/docker/compose.app.yml" "$@"
