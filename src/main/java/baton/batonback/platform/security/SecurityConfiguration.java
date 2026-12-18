@@ -36,7 +36,9 @@ public class SecurityConfiguration {
     private static final String RESEND_EMAIL_PATH = "/api/v1/email-verifications/resend";
 
     private static final Set<String> PUBLIC_POSTS = Set.of(SIGN_UP_PATH, CONFIRM_EMAIL_PATH, RESEND_EMAIL_PATH,
-            "/api/v1/auth/login", "/api/v1/app/auth/login");
+            "/api/v1/auth/login", "/api/v1/app/auth/login",
+            "/api/v1/auth/refresh", "/api/v1/app/auth/refresh",
+            "/api/v1/auth/logout", "/api/v1/app/auth/logout");
 
     /** 토큰 필터와 인가 설정은 동일한 공개 경로만 허용한다. */
     static boolean isPublic(HttpServletRequest request) {

@@ -34,6 +34,7 @@
 | 앱 | `Authorization: Bearer <access 토큰>` 헤더 |
 
 - 로그인 없이 쓸 수 있는 API는 가입, 로그인, 이메일 인증, 비밀번호 재설정, 토큰 재발급, 게시판 요약 조회다. 그 밖에는 모두 로그인이 필요하다.
+- 웹은 `POST /api/v1/auth/refresh`·`logout`에 쿠키와 CSRF 헤더를 보낸다. 앱은 `POST /api/v1/app/auth/refresh`에 `refreshToken`을 JSON으로, `POST /api/v1/app/auth/logout`에 Bearer를 보낸다. 로그아웃 성공은 204다. 재발급을 기기마다 한 번에 하나만 진행한다. 이미 쓴 직전 토큰은 10초 안에도 다시 발급해 주지 않는다.
 - 토큰 재발급은 브라우저나 앱이 요청한다. 서버가 화면을 미리 그리는 중(SSR)에는 요청하지 않는다.
 - 요청마다 검사하는 순서는 [보호된 기능 요청](../sequence/01-auth/05-session-request.md)을 따른다.
 - 쿠키로 로그인한 요청의 위조 방지(CSRF)는 Spring Security의 기본 CSRF 토큰 방식을 쓴다. 화면은 값을 바꾸는 요청마다 서버가 준 토큰을 헤더에 넣어 보낸다. 웹 로그인 전에도 `GET /api/v1/auth/csrf`의 쿠키와 응답의 `header`·`token` 값을 함께 보낸다. 웹 로그인은 `POST /api/v1/auth/login`, 앱은 `POST /api/v1/app/auth/login`으로 `email`, `password`를 보내며 웹에서만 `rememberMe`를 선택할 수 있다. 앱 응답의 `accessToken`은 Bearer 헤더로만 보낸다. `GET /api/v1/auth/me`로 현재 `id`, `role`을 확인한다.

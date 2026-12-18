@@ -20,6 +20,12 @@ public interface LoginStore {
     /** 만료를 연장하지 않고 현재 기기의 상태만 조회한다. */
     Device find(UUID sid);
 
+    /** 현재 해시가 일치할 때만 교체하고 직전 값 재사용은 유예 규칙에 따라 처리한다. */
+    boolean rotate(UUID sid, String current, String next, long seconds);
+
+    /** 해당 로그인 한 건만 삭제한다. */
+    void end(UUID sid);
+
     /** 토큰 원문을 저장하지 않는 기기 정보다. */
     record Device(UUID accountId, int version, Mode mode, long deadline) {}
 

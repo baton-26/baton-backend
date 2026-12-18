@@ -4,6 +4,10 @@ import baton.batonback.account.application.command.LoginService;
 import baton.batonback.account.application.port.LoginStore.Mode;
 import baton.batonback.platform.CurrentUser;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.CookieValue;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
@@ -31,6 +35,45 @@ class LoginController {
     @PostMapping("/api/v1/app/auth/login")
     AppTokens appLogin(@RequestBody Credentials input) {
         return new AppTokens(service.login(input.email(), input.password(), Mode.APP));
+    }
+
+    /** 웹의 갱신 요청에서는 기존 쿠키만 받는다. 실패 시 새 쿠키를 덮어쓰지 않는다. */
+    @PostMapping("/api/v1/auth/refresh")
+    CurrentUser renew(@CookieValue(value = "__Host-baton-refresh", required = false) String token,
+            HttpServletResponse response) {
+        return cookies(response, service.refresh(token, false));
+    }
+
+    /** 앱 갱신 값은 브라우저 쿠키에서 읽지 않는다. */
+    @PostMapping("/api/v1/app/auth/refresh")
+    AppTokens renewApp(@RequestBody Refresh input) {
+        return new AppTokens(service.refresh(input.refreshToken(), true));
+    }
+
+    /** Redis 삭제가 성공한 경우에만 브라우저의 두 쿠키를 지운다. */
+    @PostMapping("/api/v1/auth/logout")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void logout(@CookieValue(value = "__Host-baton-access") String access, HttpServletResponse response) {
+        service.logout(access, false);
+        cookie(response, "access", "", 0);
+        cookie(response, "refresh", "", 0);
+    }
+
+    /** 앱도 서명된 토큰으로 지정된 자신의 기기만 종료한다. */
+    @PostMapping("/api/v1/app/auth/logout")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void logoutApp(@RequestHeader("Authorization") String header) {
+        service.logout(header.startsWith("Bearer ") ? header.substring(7) : "", true);
+    }
+
+    /** 갱신용 토큰을 요청 로그에 출력하지 않는다. */
+    record Refresh(String refreshToken) {
+
+        /** 토큰을 가린다. */
+        @Override
+        public String toString() {
+            return "Refresh[가림]";
+        }
     }
 
     /** 클라이언트가 화면 복원에 필요한 현재 역할을 확인한다. */

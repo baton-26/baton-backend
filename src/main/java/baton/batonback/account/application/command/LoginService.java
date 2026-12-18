@@ -81,6 +81,48 @@ public class LoginService implements AccessVerifier {
         }
     }
 
+    /** 토큰 원문은 요청 처리 중에만 사용하고 검증에 성공한 한 요청에만 새 값을 돌려준다. */
+    public Grant refresh(String token, boolean app) {
+        if (token == null || !token.matches("[a-f0-9-]{36}[.][A-Za-z0-9_-]{43}")) {
+            throw invalid();
+        }
+        UUID sid;
+        try {
+            sid = UUID.fromString(token.substring(0, 36));
+        } catch (IllegalArgumentException malformed) {
+            throw invalid();
+        }
+        try {
+            Device device = device(sid, app);
+            var user = active(device.accountId(), device.version());
+            Grant next = issue(user, sid, device);
+            // 서명에 실패한 경우에는 기존 토큰을 잃지 않는다. 키가 사라졌다면 아래 연산은 생성하지 않는다.
+            if (!logins.rotate(sid, TokenSecrets.digest(token), TokenSecrets.digest(next.refresh()),
+                    next.seconds())) {
+                throw invalid();
+            }
+            return next;
+        } catch (DataAccessException unavailable) {
+            throw new BusinessException(AccountErrorCode.SERVICE_UNAVAILABLE);
+        }
+    }
+
+    /** 서명된 기기만 로그아웃한다. 만료된 토큰으로도 그 기기를 닫을 수 있다. */
+    public void logout(String access, boolean app) {
+        var claims = tokens.parse(access);
+        try {
+            Device record = logins.find(claims.sid());
+            if (record != null) {
+                if (!claims.accountId().equals(record.accountId()) || (record.mode() == Mode.APP) != app) {
+                    throw invalid();
+                }
+                logins.end(claims.sid());
+            }
+        } catch (DataAccessException unavailable) {
+            throw new BusinessException(AccountErrorCode.SERVICE_UNAVAILABLE);
+        }
+    }
+
     /** 발급 시점과 다른 상태나 역할로 권한을 행사하지 못하게 한다. */
     @Override
     public CurrentUser verify(String accessToken, boolean app) {
