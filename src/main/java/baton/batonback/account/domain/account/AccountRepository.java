@@ -2,6 +2,9 @@ package baton.batonback.account.domain.account;
 
 import baton.batonback.shared.BusinessException;
 
+import java.util.Optional;
+import java.util.UUID;
+
 /**
  * 회원과 그 로그인 수단을 저장하고 찾는 저장소다. 구현은 {@code infrastructure/persistence}에 둔다.
  */
@@ -14,6 +17,15 @@ public interface AccountRepository {
      * @return 이미 있으면 {@code true}
      */
     boolean existsByLoginEmail(EmailAddress email);
+
+    /** 인증 요청이 가리키는 로그인 수단을 먼저 잠그고 해당 회원을 불러온다. */
+    Optional<Account> lockForEmailVerification(UUID challengeId);
+
+    /** 인증 완료와 같은 순서로 로그인 수단을 잠근 뒤 재발송할 회원을 불러온다. */
+    Optional<Account> lockByLoginEmail(EmailAddress email);
+
+    /** 인증한 로그인 수단과 회원의 이메일 확인 시각만 반영한다. */
+    void saveEmailVerification(Account account);
 
     /**
      * 새 회원과 로그인 수단을 함께 저장한다.

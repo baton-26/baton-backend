@@ -1,6 +1,6 @@
 # 바톤 프로젝트 개요
 
-최종 수정: 2026-12-18 · 구현 전 설계 기준입니다. 기능별 상세는 [기능 요구사항](functional-requirements.md)을 봅니다.
+최종 수정: 2026-12-19 · 기능별 상세는 [기능 요구사항](functional-requirements.md)을 봅니다.
 
 ## 1. 한 줄 소개
 
@@ -134,7 +134,7 @@ flowchart TD
 | 문서 | 내용 |
 | --- | --- |
 | [기능 요구사항](functional-requirements.md) | 기능별로 무엇을 할 수 있어야 하는지 |
-| [시퀀스 다이어그램](sequence/README.md) | 기능 53개의 처리 흐름과 설계 메모 |
+| [시퀀스 다이어그램](sequence/README.md) | 기능별 처리 흐름과 설계 메모 54개 |
 | [ERD 설명](erd.md) | 테이블 29개의 구조와 칸별 설명, 설계 규칙. 원본은 [ERDCloud](https://www.erdcloud.com/d/Mpda2qQJioX3scryQ) |
 | [아키텍처](architecture.md) | 백엔드의 모듈 구조와 코드 작성 규칙 |
 | [API 규칙](convention/api-convention.md) | 모든 API에 공통인 주소, 응답, 오류 형식 |

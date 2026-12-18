@@ -27,6 +27,10 @@ public class SecurityConfiguration {
     /** 이메일 가입 주소다. 가입은 로그인하기 전에 쓰는 기능이라 POST만 로그인 없이 연다. */
     private static final String SIGN_UP_PATH = "/api/v1/accounts";
 
+    /** 이메일 인증은 로그인 전에 진행한다. 두 경로의 POST 외에는 공개하지 않는다. */
+    private static final String CONFIRM_EMAIL_PATH = "/api/v1/email-verifications/confirm";
+    private static final String RESEND_EMAIL_PATH = "/api/v1/email-verifications/resend";
+
     /**
      * 요청을 검사하는 필터 묶음을 만든다.
      *
@@ -51,7 +55,7 @@ public class SecurityConfiguration {
                         // 밖에서 오류 주소를 직접 호출하는 요청은 여기에 해당하지 않아 아래 규칙으로 막힌다.
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.GET, HEALTH_PATH).permitAll()
-                        .requestMatchers(HttpMethod.POST, SIGN_UP_PATH).permitAll()
+                        .requestMatchers(HttpMethod.POST, SIGN_UP_PATH, CONFIRM_EMAIL_PATH, RESEND_EMAIL_PATH).permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(handling -> handling
                         .authenticationEntryPoint(errorResponder)

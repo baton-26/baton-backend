@@ -17,6 +17,9 @@ public final class OneTimeSecret {
     /** 무작위 바이트 수. 256비트라 추측으로 맞힐 수 없다. */
     private static final int RANDOM_BYTES = 32;
 
+    /** 32바이트를 채움 문자 없이 Base64 URL로 표현한 길이다. */
+    private static final int TOKEN_LENGTH = 43;
+
     /** 예측할 수 없는 난수를 만드는 생성기다. 여러 스레드가 함께 써도 된다. */
     private static final SecureRandom RANDOM = new SecureRandom();
 
@@ -39,6 +42,14 @@ public final class OneTimeSecret {
         byte[] bytes = new byte[RANDOM_BYTES];
         RANDOM.nextBytes(bytes);
         return new OneTimeSecret(Base64.getUrlEncoder().withoutPadding().encodeToString(bytes));
+    }
+
+    /** 제출한 링크의 값을 저장된 해시와 비교한다. 전달받은 원문은 보관하지 않는다. */
+    static boolean matches(String submitted, byte[] expectedDigest) {
+        if (submitted == null || submitted.length() != TOKEN_LENGTH) {
+            return false;
+        }
+        return MessageDigest.isEqual(expectedDigest, new OneTimeSecret(submitted).digest());
     }
 
     /**

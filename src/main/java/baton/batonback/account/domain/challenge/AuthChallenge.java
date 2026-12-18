@@ -1,6 +1,9 @@
 package baton.batonback.account.domain.challenge;
 
+import baton.batonback.account.domain.AccountErrorCode;
+import baton.batonback.account.domain.account.Account;
 import baton.batonback.account.domain.account.EmailAddress;
+import baton.batonback.shared.BusinessException;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -26,7 +29,7 @@ public final class AuthChallenge {
     private final int failedAttempts;
     private final Instant createdAt;
     private final Instant expiresAt;
-    private final Instant consumedAt;
+    private Instant consumedAt;
     private final Instant invalidatedAt;
 
     /**
@@ -111,6 +114,21 @@ public final class AuthChallenge {
      */
     public boolean isUsableAt(Instant now) {
         return consumedAt == null && invalidatedAt == null && now.isBefore(expiresAt);
+    }
+
+    /**
+     * 현재 로그인 이메일에 발급된 링크인지 확인하고 한 번만 소비한다.
+     * 같은 회원의 비밀번호 재설정 링크나 과거 이메일의 링크로는 인증할 수 없다.
+     */
+    public void consumeEmailVerification(Account account, String token, Instant now) {
+        if (purpose != ChallengePurpose.EMAIL_VERIFY || !isUsableAt(now)
+                || !account.canVerifyEmail() || !account.id().equals(accountId)
+                || !account.identity().id().equals(identityId)
+                || !account.identity().providerSubject().equals(target)
+                || !OneTimeSecret.matches(token, secretDigest)) {
+            throw new BusinessException(AccountErrorCode.ACCOUNT_EMAIL_VERIFICATION_INVALID);
+        }
+        consumedAt = now;
     }
 
     /**

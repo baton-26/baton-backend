@@ -70,6 +70,11 @@ public class AuthChallengeJpaEntity {
     protected AuthChallengeJpaEntity() {
     }
 
+    /** 검증된 요청의 사용 완료 시각을 반영한다. */
+    void updateConsumedAt(Instant consumedAt) {
+        this.consumedAt = consumedAt;
+    }
+
     /**
      * 인증 요청을 저장할 줄을 만든다.
      *

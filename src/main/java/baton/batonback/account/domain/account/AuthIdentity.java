@@ -19,7 +19,7 @@ public final class AuthIdentity {
     private final String providerSubject;
     private final PasswordHash passwordHash;
     private final int credentialVersion;
-    private final Instant verifiedAt;
+    private Instant verifiedAt;
     private final Instant createdAt;
 
     /**
@@ -56,6 +56,17 @@ public final class AuthIdentity {
         Objects.requireNonNull(passwordHash, "passwordHash");
         return new AuthIdentity(id, AuthProvider.EMAIL, email.value(), passwordHash,
                 INITIAL_CREDENTIAL_VERSION, null, now);
+    }
+
+    /** 저장된 로그인 수단을 인증 시각과 자격 증명 버전을 포함해 복원한다. */
+    public static AuthIdentity restore(UUID id, AuthProvider provider, String providerSubject,
+            PasswordHash passwordHash, int credentialVersion, Instant verifiedAt, Instant createdAt) {
+        return new AuthIdentity(id, provider, providerSubject, passwordHash, credentialVersion, verifiedAt, createdAt);
+    }
+
+    /** 회원이 이메일 소유를 확인한 시각을 기록한다. 비밀번호 버전은 바뀌지 않는다. */
+    void markVerified(Instant now) {
+        verifiedAt = Objects.requireNonNull(now, "now");
     }
 
     /**
