@@ -1,6 +1,6 @@
 # 바톤 ERD v3
 
-최종 수정: 2026-12-17 · PostgreSQL · 테이블 29개, 칸 304개, 외래 키 59개
+최종 수정: 2026-12-18 · PostgreSQL · 테이블 29개, 칸 304개, 외래 키 59개
 
 이 문서는 [ERDCloud의 바톤 MVP v3](https://www.erdcloud.com/d/Mpda2qQJioX3scryQ)에서 내용을 그대로 가져와 만들었습니다. 원본은 ERDCloud이며, 둘이 다르면 ERDCloud를 기준으로 합니다. 실제 DB를 만드는 스크립트가 아니라 설계 도면입니다.
 
@@ -367,11 +367,15 @@ ELEM_LOW(초등 저학년 1~3) / ELEM_HIGH(초등 고학년 4~6) / M1 / M2 / M3 
 
 학원 소재지와 강사 통근 지역이 공유하는 행정구역입니다. 상위 지역을 선택한 강사를 하위 지역 구인과 비교합니다.
 
+- 지역 코드는 행정안전부 법정동코드 10자리를 그대로 씁니다. 현재 쓰이는 코드만 넣고 폐지된 코드와 리 단위는 넣지 않습니다.
+- 첫 버전은 구미 지역(경상북도, 구미시, 구미시의 읍·면·동 38곳)만 넣고 이후 전국으로 넓힙니다. 시 아래에 구가 있는 곳과 세종시를 세 단계에 맞추는 방법은 전국으로 넓힐 때 정합니다.
+- 서버는 이 테이블을 읽기만 합니다. 값은 Flyway 스크립트로만 넣고 고칩니다.
+
 | 칸 | 뜻 | 타입 | 키 | 필수 | 설명 |
 | --- | --- | --- | --- | --- | --- |
-| `id` | 지역 코드 | TEXT | PK | 필수 |  |
-| `parent_id` | 상위 지역 코드 | TEXT | FK → `region.id` | 선택 |  |
-| `name` | 지역명 | TEXT |  | 필수 |  |
+| `id` | 지역 코드 | TEXT | PK | 필수 | 법정동코드 10자리입니다(시·도 2자리 + 시·군·구 3자리 + 읍·면·동 3자리 + 리 2자리). 앞자리 0을 잃지 않도록 문자로 저장합니다. 리 단위를 넣지 않으므로 끝 두 자리는 00입니다. |
+| `parent_id` | 상위 지역 코드 | TEXT | FK → `region.id` | 선택 | 시·도만 비웁니다. |
+| `name` | 지역명 | TEXT |  | 필수 | 그 단계의 이름만 저장합니다. 예: 원평동 |
 | `level` | 지역 단계 | TEXT |  | 필수 | SIDO(시·도) / SIGUNGU(시·군·구) / EUPMYEONDONG(읍·면·동) |
 
 ### 4-3. 강사 조건
@@ -793,12 +797,16 @@ match_round CHECK ((kind = 'RECONFIRM') = (changed_side IS NOT NULL))
 match_round CHECK ((outcome IS NULL) = (closed_at IS NULL))
 match_case CHECK ((state = 'CLOSED') = (close_reason IS NOT NULL) AND (state = 'CLOSED') = (closed_at IS NOT NULL))
 disclosure_consent CHECK ((ended_at IS NULL) = (end_reason IS NULL))
+region CHECK (id ~ '^[0-9]{10}$') — 법정동코드 10자리
+region CHECK (level IN ('SIDO', 'SIGUNGU', 'EUPMYEONDONG'))
+region CHECK ((level = 'SIDO') = (parent_id IS NULL)) — 시·도만 상위 지역이 없음
 
 조회용 인덱스 (고유 아님)
 notification_delivery (next_attempt_at) WHERE delivery_state = 'PENDING' — 발송 대기 건만 담는 부분 인덱스
 notification (recipient_id, created_at) — 알림함 목록
 academy (name_key, region_id) — 제외할 학원 대조
 academy (contact_key) — 제외할 학원 대조
+region (parent_id) — 상위 지역의 아래 단계 목록
 ```
 
 ## 6. PostgreSQL에 두지 않는 것
@@ -821,6 +829,7 @@ academy (contact_key) — 제외할 학원 대조
 
 | 날짜 | 내용 |
 | --- | --- |
+| 2026-12-18 | `region` 구현에 맞춰 설명과 제약을 추가(테이블·칸·관계 추가 없음). 지역 코드는 법정동코드 10자리, 첫 버전은 구미 지역만 넣음. CHECK 3개(코드 자릿수, 단계 값, 시·도만 상위 지역 없음)와 조회용 인덱스 `region (parent_id)` 추가 |
 | 2026-12-18 | 설명만 변경(테이블·칸·관계 추가 없음). 잠금 표에 `instructor_profile` 줄 잠금 추가: 추천 저장과 학원 제외 등록이 겹치지 않게 그 강사의 프로필 줄을 먼저 잠금. access 토큰에 담는 항목에 표준 항목(`iss`, `aud`, `iat`, `exp`) 명시 |
 | 2026-12-17 | 정지 확인 방식 확정. `account` 모듈은 `account_sanction`을 직접 읽지 않고 `SuspensionQuery`(구현은 `safety`)로 유효한 정지를 확인. 정지는 즉시 시작. 설명 3개(`account.status`, `auth_identity.credential_version`, `account_sanction.starts_at`)만 고쳤으며 테이블·컬럼·관계 추가 없음 |
 | 2026-12-17 | 거절 즉시 종료, 채용 이의 접수·운영자 결정, Redis 메모리 전용 정책 반영. 기존 TEXT 값과 설명을 갱신했으며 테이블·컬럼·관계 추가 없음 |

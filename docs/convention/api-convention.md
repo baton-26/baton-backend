@@ -123,6 +123,7 @@ Spring이 기본으로 지원하는 표준 형식(Problem Details, `ProblemDetai
 - 응답: `{ "items": [...], "nextCursor": "..." }`. 더 없으면 `nextCursor`는 `null`이다.
 - `cursor`는 화면이 해석하지 않는 문자열이다. 화면은 받은 값을 그대로 돌려보낸다.
 - 정렬은 전체에 같은 기준을 쓰고, 순서가 같은 항목은 고유한 값으로 순서를 고정한다.
+- 지역처럼 선택 상자에 쓰는 짧은 기준 데이터 목록은 나누지 않고 한 번에 모두 준다. 응답 모양은 같고 `size`와 `cursor`를 받지 않으며 `nextCursor`는 항상 `null`이다. 예: `GET /api/v1/regions?parentId=<상위 지역 코드>`
 
 ## 8. 동시 수정과 중복 요청
 
