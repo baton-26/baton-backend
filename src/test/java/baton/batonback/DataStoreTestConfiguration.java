@@ -6,9 +6,13 @@ import org.springframework.context.annotation.Bean;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-/** 개발 데이터와 격리된 PostgreSQL과 Redis를 Spring 테스트 컨텍스트와 함께 관리한다. */
+/**
+ * 개발 데이터와 격리된 PostgreSQL과 Redis를 Spring 테스트 컨텍스트와 함께 관리한다.
+ *
+ * <p>각 모듈 패키지의 테스트가 {@code @Import}로 가져다 쓸 수 있도록 공개 클래스로 둔다.
+ */
 @TestConfiguration(proxyBeanMethods = false)
-class DataStoreTestConfiguration {
+public class DataStoreTestConfiguration {
 
     /** 로컬과 같은 버전의 PostgreSQL에 JPA와 Flyway를 함께 연결한다. */
     @Bean
