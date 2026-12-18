@@ -7,6 +7,8 @@ import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.crypto.factory.PasswordEncoderFactories;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 
 /**
@@ -21,6 +23,9 @@ public class SecurityConfiguration {
 
     /** 컨테이너의 상태 검사가 호출하는 주소다. Nginx가 외부 요청을 막으므로 서버 안에서만 닿는다. */
     private static final String HEALTH_PATH = "/actuator/health";
+
+    /** 이메일 가입 주소다. 가입은 로그인하기 전에 쓰는 기능이라 POST만 로그인 없이 연다. */
+    private static final String SIGN_UP_PATH = "/api/v1/accounts";
 
     /**
      * 요청을 검사하는 필터 묶음을 만든다.
@@ -37,7 +42,7 @@ public class SecurityConfiguration {
                 // 로그인 상태를 서버 세션에 두지 않는다. 요청마다 토큰으로 확인한다.
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 // 쿠키로 로그인하는 기능이 아직 없어 위조 요청으로 보호할 대상이 없다.
-                // 방식은 API 규칙 10장의 미정 사항이며, 쿠키 로그인을 만들기 전에 정해서 켠다.
+                // 방식은 Spring Security 기본 CSRF 토큰으로 정했고(API 규칙 3장), 쿠키 로그인을 만들 때 켠다.
                 .csrf(AbstractHttpConfigurer::disable)
                 // 로그아웃은 로그인 기능과 함께 API로 만든다. 기본 로그아웃 주소는 두지 않는다.
                 .logout(AbstractHttpConfigurer::disable)
@@ -46,10 +51,25 @@ public class SecurityConfiguration {
                         // 밖에서 오류 주소를 직접 호출하는 요청은 여기에 해당하지 않아 아래 규칙으로 막힌다.
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.GET, HEALTH_PATH).permitAll()
+                        .requestMatchers(HttpMethod.POST, SIGN_UP_PATH).permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(handling -> handling
                         .authenticationEntryPoint(errorResponder)
                         .accessDeniedHandler(errorResponder));
         return http.build();
+    }
+
+    /**
+     * 비밀번호를 해시로 바꾸고 대조하는 도구를 만든다.
+     *
+     * <p>새 해시는 bcrypt로 만들고 앞에 방식 표시({@code {bcrypt}})를 붙인다. 표시가 있어 나중에
+     * 방식을 바꿔도 예전 해시를 그대로 대조할 수 있다. bcrypt는 앞 72바이트까지만 쓰므로
+     * 비밀번호 길이 규칙이 그보다 긴 값을 미리 막는다.
+     *
+     * @return 방식 표시를 붙이는 비밀번호 인코더
+     */
+    @Bean
+    PasswordEncoder passwordEncoder() {
+        return PasswordEncoderFactories.createDelegatingPasswordEncoder();
     }
 }

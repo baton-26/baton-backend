@@ -154,7 +154,7 @@ erDiagram
 | --- | --- | --- | --- | --- | --- |
 | `id` | 회원 ID | UUID | PK | 필수 |  |
 | `role` | 회원 역할 | TEXT |  | 필수 | OWNER(원장) / INSTRUCTOR(강사) / OPERATOR(운영자) |
-| `status` | 이용 상태 | TEXT |  | 필수 | ACTIVE(정상) / SUSPENDED(정지) / WITHDRAWN(탈퇴)<br>SUSPENDED이면 요청을 처리할 때 account_sanction에 지금 유효한 정지가 있는지 확인합니다. 유효한 정지는 종류가 SUSPENSION이고 조기 해제되지 않았으며 예정 종료 시각이 없거나 아직 지나지 않은 기록입니다. 유효한 정지가 없으면 ACTIVE로 고치고 계속 진행합니다. |
+| `status` | 이용 상태 | TEXT |  | 필수 | ACTIVE(정상) / SUSPENDED(정지) / WITHDRAWN(탈퇴)<br>SUSPENDED이면 요청을 처리할 때 account_sanction에 지금 유효한 정지가 있는지 확인합니다. 유효한 정지는 종류가 SUSPENSION이고 조기 해제되지 않았으며 예정 종료 시각이 없거나 아직 지나지 않은 기록입니다. 유효한 정지가 없으면 ACTIVE로 고치고 계속 진행합니다.<br>이메일 인증 전에도 ACTIVE입니다. 인증 여부는 auth_identity.verified_at으로 구분합니다. |
 | `name` | 성명 | TEXT |  | 선택 |  |
 | `phone` | 연락처 | TEXT |  | 선택 |  |
 | `phone_verified_at` | 연락처 인증 시각 | TIMESTAMPTZ |  | 선택 | 출시 버전에서는 문자 인증을 하지 않아 비워 둡니다. 정보 공개 자격 검사에 쓰지 않습니다. |
@@ -163,7 +163,7 @@ erDiagram
 | `notify_new_match` | 새 추천 알림 수신 | BOOLEAN |  | 필수 (기본값 true) | 알림 설정의 "새 추천 도착"입니다. |
 | `notify_interview_change` | 면접 일정 변경 알림 수신 | BOOLEAN |  | 필수 (기본값 true) | 알림 설정의 "면접 일정 변경"입니다. |
 | `notify_email` | 이메일 알림 수신 | BOOLEAN |  | 필수 (기본값 true) | 알림 설정의 받는 방법 "이메일 알림"입니다. 계정·인증 안내는 이 값과 관계없이 항상 보냅니다. |
-| `info_version` | 개인정보 버전 | INTEGER |  | 필수 |  |
+| `info_version` | 개인정보 버전 | INTEGER |  | 필수 | 가입할 때 1로 시작하고, 상대에게 공개되는 정보를 바꿀 때 1씩 올립니다. |
 | `row_version` | 잠금 버전 | BIGINT |  | 필수 (기본값 0) | 같은 줄을 둘이 동시에 고칠 때 나중에 저장한 쪽이 앞선 저장을 모르고 덮어쓰지 않게 막는 값입니다(낙관적 잠금). 저장할 때마다 1씩 올리고, 읽었을 때의 값과 다르면 저장을 거절합니다. 이 테이블은 회원 본인과 운영자(정지·제재)가 함께 고칩니다.<br>업무에서 쓰는 버전(info_version, condition_version, verification_version 등)과는 다른 값이며 화면에 보여 주지 않습니다. |
 | `created_at` | 가입 시각 | TIMESTAMPTZ |  | 필수 |  |
 | `updated_at` | 변경 시각 | TIMESTAMPTZ |  | 필수 |  |
@@ -179,8 +179,8 @@ erDiagram
 | `id` | 로그인 수단 ID | UUID | PK | 필수 | 제약: `UNIQUE (account_id, id)` |
 | `account_id` | 회원 ID | UUID | FK → `account.id` | 필수 | MVP에서는 회원당 가입 시 선택한 로그인 수단 한 개만 허용합니다.<br>제약: `UNIQUE (account_id)`<br>제약: `UNIQUE (account_id, id)` |
 | `provider` | 로그인 공급자 | TEXT |  | 필수 | GOOGLE / KAKAO / NAVER / EMAIL<br>제약: `UNIQUE (provider, provider_subject)` |
-| `provider_subject` | 공급자 회원 식별자 | TEXT |  | 필수 | 제약: `UNIQUE (provider, provider_subject)` |
-| `password_hash` | 비밀번호 해시 | TEXT |  | 선택 | EMAIL 로그인 수단에서는 필수입니다. 소셜 로그인에서는 NULL입니다.<br>원문 비밀번호를 저장하지 않습니다. |
+| `provider_subject` | 공급자 회원 식별자 | TEXT |  | 필수 | 이메일 로그인은 로그인 이메일을 앞뒤 공백을 지우고 소문자로 바꿔 저장합니다.<br>제약: `UNIQUE (provider, provider_subject)` |
+| `password_hash` | 비밀번호 해시 | TEXT |  | 선택 | EMAIL 로그인 수단에서는 필수입니다. 소셜 로그인에서는 NULL입니다.<br>원문 비밀번호를 저장하지 않습니다. bcrypt 해시이며 앞에 방식 표시(`{bcrypt}`)를 붙입니다. 비밀번호는 8자 이상, 72바이트 이하입니다.<br>제약: `CHECK ((provider = 'EMAIL') = (password_hash IS NOT NULL))` |
 | `credential_version` | 자격 증명 버전 | INTEGER |  | 필수 (기본값 1) | 비밀번호를 바꿀 때만 1씩 올립니다. 로그인할 때의 값을 access 토큰과 Redis 로그인 기록에 넣고, 요청마다 현재 값과 비교해 다르면 거절합니다. 그래서 비밀번호를 바꾸면 다른 기기의 로그인이 모두 끊깁니다.<br>정지·탈퇴는 이 값을 올리지 않고 회원 상태 검사로 막습니다. 정지는 account.status가 SUSPENDED일 때 account_sanction의 유효한 정지를 함께 확인합니다.<br>제약: `CHECK (credential_version >= 1)` |
 | `verified_at` | 인증 완료 시각 | TIMESTAMPTZ |  | 선택 |  |
 | `created_at` | 등록 시각 | TIMESTAMPTZ |  | 필수 | 가입 시 선택한 로그인 수단을 등록한 시각입니다. |
@@ -196,10 +196,10 @@ erDiagram
 | `identity_id` | 대상 로그인 수단 | UUID | FK → `auth_identity.id` | 선택 |  |
 | `purpose` | 인증 목적 | TEXT |  | 필수 | EMAIL_VERIFY(이메일 소유 확인) / PASSWORD_RESET(비밀번호 재설정) / PHONE_VERIFY(전화번호 확인) |
 | `target` | 인증 대상 | TEXT |  | 필수 |  |
-| `secret_digest` | 일회성 비밀 해시 | BYTEA |  | 필수 |  |
+| `secret_digest` | 일회성 비밀 해시 | BYTEA |  | 필수 | 링크에 넣는 토큰 원문의 SHA-256 해시입니다. 원문은 저장하지 않습니다. |
 | `failed_attempts` | 실패 횟수 | INTEGER |  | 필수 |  |
 | `created_at` | 발급 시각 | TIMESTAMPTZ |  | 필수 |  |
-| `expires_at` | 만료 시각 | TIMESTAMPTZ |  | 필수 |  |
+| `expires_at` | 만료 시각 | TIMESTAMPTZ |  | 필수 | 이메일 소유 확인은 발급 뒤 24시간, 비밀번호 재설정은 30분입니다. |
 | `consumed_at` | 사용 완료 시각 | TIMESTAMPTZ |  | 선택 |  |
 | `invalidated_at` | 무효화 시각 | TIMESTAMPTZ |  | 선택 |  |
 
@@ -211,8 +211,8 @@ erDiagram
 | --- | --- | --- | --- | --- | --- |
 | `id` | 약관 동의 ID | UUID | PK | 필수 |  |
 | `account_id` | 회원 ID | UUID | FK → `account.id` | 필수 |  |
-| `terms_type` | 약관 종류 | TEXT |  | 필수 |  |
-| `terms_version` | 약관 버전 | TEXT |  | 필수 |  |
+| `terms_type` | 약관 종류 | TEXT |  | 필수 | SERVICE_TERMS(서비스 이용약관, 필수) / PRIVACY_POLICY(개인정보 처리방침, 필수) / MARKETING_EMAIL(소식·제안 이메일 수신, 선택) |
+| `terms_version` | 약관 버전 | TEXT |  | 필수 | 가입자가 화면에서 본 약관의 버전입니다. 첫 버전은 `0.1`입니다. |
 | `agreed_at` | 동의 시각 | TIMESTAMPTZ |  | 필수 |  |
 | `withdrawn_at` | 철회 시각 | TIMESTAMPTZ |  | 선택 |  |
 
@@ -800,6 +800,11 @@ disclosure_consent CHECK ((ended_at IS NULL) = (end_reason IS NULL))
 region CHECK (id ~ '^[0-9]{10}$') — 법정동코드 10자리
 region CHECK (level IN ('SIDO', 'SIGUNGU', 'EUPMYEONDONG'))
 region CHECK ((level = 'SIDO') = (parent_id IS NULL)) — 시·도만 상위 지역이 없음
+account CHECK (role IN ('OWNER', 'INSTRUCTOR', 'OPERATOR'))
+account CHECK (status IN ('ACTIVE', 'SUSPENDED', 'WITHDRAWN'))
+auth_identity CHECK (provider IN ('GOOGLE', 'KAKAO', 'NAVER', 'EMAIL'))
+auth_identity CHECK ((provider = 'EMAIL') = (password_hash IS NOT NULL)) — 이메일 로그인만 비밀번호 해시를 가짐
+auth_challenge CHECK (purpose IN ('EMAIL_VERIFY', 'PASSWORD_RESET', 'PHONE_VERIFY'))
 
 조회용 인덱스 (고유 아님)
 notification_delivery (next_attempt_at) WHERE delivery_state = 'PENDING' — 발송 대기 건만 담는 부분 인덱스
@@ -822,6 +827,7 @@ region (parent_id) — 상위 지역의 아래 단계 목록
 - 요청마다 JWT 서명과 만료 → 회원 상태와 `auth_identity.credential_version` → Redis의 로그인 기록 → 기능 권한 순서로 검사합니다.
 - 직전 refresh 토큰이 유예 시간(10초) 뒤에 다시 쓰이면 탈취를 의심해 그 로그인 기록을 지웁니다. 유예 시간 안에 다시 오면 같은 화면의 중복 요청으로 보고 거절만 하며 로그인 기록은 지우지 않습니다.
 - Redis에는 외래 키가 없습니다. [운영 기준](infrastructure.md#5-데이터-보존과-복구)에 따라 메모리만 사용하며 AOF·RDB 및 S3 백업을 사용하지 않습니다. 접근 실패 시 503과 함께 쿠키를 유지합니다. 정상 조회에서 로그인 기록이 없으면 401로 다시 로그인하게 합니다.
+- 서명 키는 6개월마다 직접 교체하고, 유출이 의심되면 즉시 교체합니다.
 - 일회성 인증 요청(`auth_challenge`)은 PostgreSQL에 둡니다.
 - 처리 흐름은 [로그인 시퀀스 문서](sequence/01-auth/03-email-login.md)에 있습니다.
 
@@ -829,6 +835,7 @@ region (parent_id) — 상위 지역의 아래 단계 목록
 
 | 날짜 | 내용 |
 | --- | --- |
+| 2026-12-18 | 회원 테이블 4개(`account`, `auth_identity`, `auth_challenge`, `terms_acceptance`) 구현에 맞춰 설명과 제약을 추가(테이블·칸·관계 추가 없음). CHECK 5개 추가(역할, 이용 상태, 로그인 공급자, 인증 목적의 값 목록과 "이메일 로그인만 비밀번호 해시를 가짐"). 약관 종류와 첫 버전, 이메일 저장 형식, 비밀번호·토큰의 해시 방식, 링크 유효 시간(이메일 인증 24시간, 비밀번호 재설정 30분), 가입 직후의 회원 상태와 개인정보 버전을 적음. 서명 키 교체 주기 확정(6개월, 유출 의심 시 즉시) |
 | 2026-12-18 | `region` 구현에 맞춰 설명과 제약을 추가(테이블·칸·관계 추가 없음). 지역 코드는 법정동코드 10자리, 첫 버전은 구미 지역만 넣음. CHECK 3개(코드 자릿수, 단계 값, 시·도만 상위 지역 없음)와 조회용 인덱스 `region (parent_id)` 추가 |
 | 2026-12-18 | 설명만 변경(테이블·칸·관계 추가 없음). 잠금 표에 `instructor_profile` 줄 잠금 추가: 추천 저장과 학원 제외 등록이 겹치지 않게 그 강사의 프로필 줄을 먼저 잠금. access 토큰에 담는 항목에 표준 항목(`iss`, `aud`, `iat`, `exp`) 명시 |
 | 2026-12-17 | 정지 확인 방식 확정. `account` 모듈은 `account_sanction`을 직접 읽지 않고 `SuspensionQuery`(구현은 `safety`)로 유효한 정지를 확인. 정지는 즉시 시작. 설명 3개(`account.status`, `auth_identity.credential_version`, `account_sanction.starts_at`)만 고쳤으며 테이블·컬럼·관계 추가 없음 |
@@ -839,7 +846,6 @@ region (parent_id) — 상위 지역의 아래 단계 목록
 
 ## 8. 아직 정하지 않은 것
 
-- 서명 키 교체 주기. 로그인 구현 전에 정합니다.
 - 강사 확인 대기 중 표시 문구와 최종 확정 후 결과 정정 가능 여부·기한은 면접 기능 구현 전에 확인합니다.
 - 강사 검수에서 `verification_case.submitted_snapshot`에 담을 항목.
 - 회원 간 차단·정지·탈퇴가 진행 중인 매칭을 끝내는 방식과 안내 문구, 알림 재시도 횟수와 간격, 데이터 보관·삭제 기간. 해당 기능을 구현하기 직전에 정합니다.

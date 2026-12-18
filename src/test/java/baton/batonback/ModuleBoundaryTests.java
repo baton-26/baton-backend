@@ -130,13 +130,19 @@ class ModuleBoundaryTests {
      * 공통 모듈은 {@code api} 패키지를 따로 두지 않으므로 이름만 적는다.
      * 공통 모듈 자신은 표에 적힌 모듈만 쓴다.
      *
+     * <p>표에는 있지만 아직 코드가 없는 모듈은 뺀다. Spring Modulith가 없는 모듈 이름을 적은 선언을
+     * 잘못된 선언으로 거절하기 때문이다. 그 모듈의 코드가 생기면 이 값에 다시 들어가므로,
+     * 그때 선언에 추가하지 않으면 이 검사가 실패한다.
+     *
      * @param module 모듈 이름
      * @return 선언해야 하는 값
      */
     private static Set<String> expectedDependencies(String module) {
         Set<String> expected = new TreeSet<>();
-        USABLE_MODULES.get(module).forEach(usable ->
-                expected.add(COMMON_MODULES.contains(usable) ? usable : usable + "::api"));
+        List<String> existingModules = moduleNames();
+        USABLE_MODULES.get(module).stream()
+                .filter(existingModules::contains)
+                .forEach(usable -> expected.add(COMMON_MODULES.contains(usable) ? usable : usable + "::api"));
         if (!COMMON_MODULES.contains(module)) {
             expected.addAll(COMMON_MODULES);
         }
