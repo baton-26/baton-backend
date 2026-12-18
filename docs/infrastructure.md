@@ -91,6 +91,7 @@ HTTPS     클라이언트 → Elastic IP → EC2의 Nginx
 - Redis 만료 설정은 [로그인 정책](sequence/01-auth/03-email-login.md)을 따른다. access 토큰은 10분, 로그인 기록은 웹 미사용 14일·최대 30일, 앱 미사용 30일·최대 90일이다. 웹에서 로그인 유지를 선택하지 않으면 최대 24시간이다.
 - 토큰 재발급은 브라우저나 앱에서만 요청한다. Next.js의 SSR 중에는 재발급하지 않는다. [재발급 정책](sequence/01-auth/05b-token-refresh.md)에 따라 refresh 토큰 교체와 직전 토큰 중복 요청의 10초 유예를 확인한다.
 - Nginx에서 신뢰할 수 있는 경로로 얻은 실제 IP를 기준으로 요청을 제한한다. 클라이언트가 임의로 보낸 전달 헤더를 신뢰하지 않는다. Spring Boot와 Redis에서는 로그인·이메일 인증 시도를 제한한다. 로그인은 비밀번호를 5번 연속 틀리면 15분 동안 잠그고, [인증 메일 재발송](sequence/01-auth/02b-email-verification-resend.md)은 로그인 이메일당 1분에 1번, 최근 24시간에 5번까지 받는다. AWS Shield Standard의 기본 보호와 함께 적용한다.
+- 운영 배포 전 서울 SSM의 `/baton/prod/BATON_JWT_PRIVATE_KEY`에 RSA 2048비트 이상 PKCS#8 DER의 한 줄 Base64를 SecureString으로 준비한다. GitHub, Terraform이나 셸 이력에 키를 쓰지 않는다. EC2 역할의 해당 키 읽기 정책 반영과 배포 패키지 갱신을 먼저 확인한다. 서버는 값이 없으면 배포를 중단한다. 로컬과 테스트 프로필만 임시 키를 사용한다.
 - access 토큰의 서명 키는 6개월마다 직접 교체하고, 유출이 의심되면 즉시 교체한다.
 - CSRF 방어는 Spring Security의 기본 CSRF 토큰 방식을 쓴다. 쿠키 로그인을 만들 때 켠다.
 - 도메인과 프록시를 바꿀 때 쿠키 전달, CSRF 방어, CORS 허용 출처, 보안 헤더, 이메일 로그인과 [구글·카카오·네이버 콜백](sequence/01-auth/04-social-login.md)을 확인한다.

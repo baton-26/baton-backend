@@ -53,7 +53,7 @@ resource "aws_iam_role_policy" "server" {
         Effect = "Allow"
         Action = ["ssm:GetParameter", "ssm:GetParameters"]
         Resource = [
-          for name in ["BATON_POSTGRES_ADMIN_PASSWORD", "BATON_DB_PASSWORD", "BATON_REDIS_PASSWORD"] :
+          for name in ["BATON_POSTGRES_ADMIN_PASSWORD", "BATON_DB_PASSWORD", "BATON_REDIS_PASSWORD", "BATON_JWT_PRIVATE_KEY"] :
           "arn:aws:ssm:ap-northeast-2:${var.aws_account_id}:parameter/baton/prod/${name}"
         ]
       }

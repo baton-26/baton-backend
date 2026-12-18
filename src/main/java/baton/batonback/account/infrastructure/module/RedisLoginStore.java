@@ -1,0 +1,80 @@
+package baton.batonback.account.infrastructure.module;
+
+import baton.batonback.account.application.command.TokenSecrets;
+import baton.batonback.account.application.port.LoginStore;
+import baton.batonback.account.domain.AccountErrorCode;
+import baton.batonback.shared.BusinessException;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import lombok.RequiredArgsConstructor;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
+import org.springframework.stereotype.Component;
+
+/** 로그인 한 건을 Redis 해시 한 개에 저장하고 서로 영향이 없는 기기별 키로 만료시킨다. */
+@Component
+@RequiredArgsConstructor
+class RedisLoginStore implements LoginStore {
+
+    private static final String LOGIN = "baton:login:";
+    private static final String FAILURE = "baton:fail:";
+    private static final DefaultRedisScript<Long> COUNT_FAILURE = new DefaultRedisScript<>("""
+            local count = redis.call('INCR', KEYS[1])
+            if count <= 5 then redis.call('EXPIRE', KEYS[1], 900) end
+            return count
+            """, Long.class);
+    private static final DefaultRedisScript<Long> CREATE = new DefaultRedisScript<>("""
+            if redis.call('EXISTS', KEYS[1]) == 1 then return 0 end
+            redis.call('HSET', KEYS[1], 'id', ARGV[1], 'version', ARGV[2],
+                'mode', ARGV[3], 'deadline', ARGV[4], 'digest', ARGV[5])
+            redis.call('EXPIRE', KEYS[1], ARGV[6])
+            return 1
+            """, Long.class);
+
+    private final StringRedisTemplate redis;
+
+    /** {@inheritDoc} */
+    @Override
+    public void checkUnlocked(String email) {
+        String count = redis.opsForValue().get(FAILURE + TokenSecrets.digest(email));
+        if (count != null && Integer.parseInt(count) >= 5) {
+            throw new BusinessException(AccountErrorCode.AUTH_LOGIN_LIMITED);
+        }
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void fail(String email) {
+        redis.execute(COUNT_FAILURE, List.of(FAILURE + TokenSecrets.digest(email)));
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void clearFailures(String email) {
+        redis.delete(FAILURE + TokenSecrets.digest(email));
+    }
+
+    /** 저장과 만료 설정 사이에 장애가 생겨 영구 레코드가 남지 않게 한다. */
+    @Override
+    public void start(UUID sid, Device device, String digest) {
+        Long result = redis.execute(CREATE, List.of(LOGIN + sid), device.accountId().toString(),
+                String.valueOf(device.version()), device.mode().name(), String.valueOf(device.deadline()),
+                digest, String.valueOf(TimeUnit.DAYS.toSeconds(device.mode().idleDays)));
+        if (!Long.valueOf(1).equals(result)) {
+            throw new BusinessException(AccountErrorCode.SERVICE_UNAVAILABLE);
+        }
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public Device find(UUID sid) {
+        Map<Object, Object> values = redis.opsForHash().entries(LOGIN + sid);
+        if (values.isEmpty()) {
+            return null;
+        }
+        return new Device(UUID.fromString((String) values.get("id")), Integer.parseInt((String) values.get("version")),
+                Mode.valueOf((String) values.get("mode")), Long.parseLong((String) values.get("deadline")));
+    }
+}

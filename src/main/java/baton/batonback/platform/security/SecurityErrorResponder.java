@@ -74,7 +74,7 @@ public class SecurityErrorResponder implements AuthenticationEntryPoint, AccessD
      * @param fallbackStatus 창구가 처리하지 못했을 때 보낼 상태 코드
      * @throws IOException 응답을 쓰지 못한 경우
      */
-    private void respond(HttpServletRequest request, HttpServletResponse response, Exception exception,
+    void respond(HttpServletRequest request, HttpServletResponse response, Exception exception,
             int fallbackStatus) throws IOException {
         if (exceptionResolver.resolveException(request, response, null, exception) == null
                 && !response.isCommitted()) {

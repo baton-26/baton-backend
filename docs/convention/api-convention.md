@@ -36,7 +36,7 @@
 - 로그인 없이 쓸 수 있는 API는 가입, 로그인, 이메일 인증, 비밀번호 재설정, 토큰 재발급, 게시판 요약 조회다. 그 밖에는 모두 로그인이 필요하다.
 - 토큰 재발급은 브라우저나 앱이 요청한다. 서버가 화면을 미리 그리는 중(SSR)에는 요청하지 않는다.
 - 요청마다 검사하는 순서는 [보호된 기능 요청](../sequence/01-auth/05-session-request.md)을 따른다.
-- 쿠키로 로그인한 요청의 위조 방지(CSRF)는 Spring Security의 기본 CSRF 토큰 방식을 쓴다. 화면은 값을 바꾸는 요청마다 서버가 준 토큰을 헤더에 넣어 보낸다. 쿠키 로그인을 만들 때 켜고, 그때까지 CSRF 검사는 꺼져 있다.
+- 쿠키로 로그인한 요청의 위조 방지(CSRF)는 Spring Security의 기본 CSRF 토큰 방식을 쓴다. 화면은 값을 바꾸는 요청마다 서버가 준 토큰을 헤더에 넣어 보낸다. 웹 로그인 전에도 `GET /api/v1/auth/csrf`의 쿠키와 응답의 `header`·`token` 값을 함께 보낸다. 웹 로그인은 `POST /api/v1/auth/login`, 앱은 `POST /api/v1/app/auth/login`으로 `email`, `password`를 보내며 웹에서만 `rememberMe`를 선택할 수 있다. 앱 응답의 `accessToken`은 Bearer 헤더로만 보낸다. `GET /api/v1/auth/me`로 현재 `id`, `role`을 확인한다.
 - 로그인은 비밀번호를 5번 연속 틀리면 15분 동안 잠근다. 인증 메일 재발송은 로그인 이메일당 1분에 1번, 최근 24시간에 5번까지다. 그 밖의 요청 횟수 제한은 [아직 정하지 않았다](#10-아직-정하지-않은-것).
 
 ## 4. 요청과 응답 형식
@@ -90,7 +90,7 @@ Spring이 기본으로 지원하는 표준 형식(Problem Details, `ProblemDetai
 
 - 값 검사에 실패한 입력란의 `code`는 검사 이름을 영어 대문자로 쓴다. 예: `NOT_BLANK`, `SIZE`, `MIN`. 형식이 다른 값은 `TYPE_MISMATCH`다.
 - 검사 문구(`message`)는 요청의 언어 설정과 관계없이 한국어로 준다.
-- [6장](#6-상태-코드)의 `AUTH_ACCESS_EXPIRED`, `ACCOUNT_SUSPENDED`는 로그인 기능을 만들 때 추가한다. 재발송 한도를 확인할 수 없으면 `503 SERVICE_UNAVAILABLE`로 답한다.
+- [6장](#6-상태-코드)의 `AUTH_ACCESS_EXPIRED`, `ACCOUNT_SUSPENDED`는 각각 접근 토큰 만료와 회원 정지에 사용한다. 비밀번호 오류에는 `AUTH_INVALID_CREDENTIALS`, 인증 전에는 `AUTH_EMAIL_UNVERIFIED`, 실패 한도 초과에는 `AUTH_LOGIN_LIMITED`를 쓴다. 재발송 한도를 확인할 수 없으면 `503 SERVICE_UNAVAILABLE`로 답한다.
 - 기능별 코드는 그 모듈의 오류 코드 enum에 둔다. 예: 회원 모듈의 `ACCOUNT_EMAIL_ALREADY_REGISTERED`(`409`, 이미 가입된 이메일).
 - 업무 규칙으로 거절한 입력란에는 그 규칙의 코드를 쓴다. 예: 가입의 `EMAIL`(이메일 형식), `UNSUPPORTED_ROLE`(가입할 수 없는 역할), `REQUIRED`(필수 약관 누락), `OUTDATED_VERSION`(지금과 다른 약관 버전).
 

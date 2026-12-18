@@ -22,6 +22,10 @@ mkdir "$state" "$BATON_POSTGRES_DATA_DIR"
 for key in BATON_POSTGRES_ADMIN_PASSWORD BATON_DB_PASSWORD BATON_REDIS_PASSWORD; do
     export "$key=$(openssl rand -hex 32)"
 done
+# 이 리허설에서만 쓸 키를 메모리에서 만든다.
+BATON_JWT_PRIVATE_KEY=$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 2>/dev/null |
+    openssl pkcs8 -topk8 -nocrypt -outform DER | openssl base64 -A)
+export BATON_JWT_PRIVATE_KEY
 export BATON_BACKEND_IMAGE="$1" BATON_FRONTEND_IMAGE="$2"
 a=$(openssl rand -hex 20)
 b=$(openssl rand -hex 20)
