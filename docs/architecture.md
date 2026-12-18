@@ -1,6 +1,6 @@
 # 바톤 백엔드 아키텍처
 
-최종 수정: 2026-12-17 · 구현 전 기준이다. 코드가 생기면서 달라지는 부분은 이 문서를 함께 고친다.
+최종 수정: 2026-12-18 · 구현 전 기준이다. 코드가 생기면서 달라지는 부분은 이 문서를 함께 고친다.
 
 `baton-back`에서 코드를 쓰는 사람과 AI 에이전트가 **코드를 쓰기 전에** 읽는 기준이다. 규칙을 먼저 적고 이유를 짧게 붙였다.
 
@@ -38,8 +38,8 @@ Gradle 모듈 하나로 된 Spring Boot 프로그램 하나다. 그 안을 기�
 
 | 모듈 | 맡는 일 | 맡는 테이블 | 쓸 수 있는 모듈 |
 | --- | --- | --- | --- |
-| `shared` | 모든 모듈이 쓰는 작은 공통 타입 | 없음 | 없음 |
-| `platform` | 메일 발송, Redis, 설정 같은 기술 기반 | 없음 | 없음 |
+| `shared` | 모든 모듈이 쓰는 작은 공통 타입 (오류 코드, 업무 예외 등) | 없음 | 없음 |
+| `platform` | 메일 발송, Redis, 보안 설정, 공통 오류 처리 같은 기술 기반 | 없음 | `shared` |
 | `region` | 지역 코드 | `region` | 없음 |
 | `audit` | 접근·운영 감사 기록 | `audit_event` | 없음 |
 | `account` | 회원, 로그인, 약관, 보안 설정 | `account`, `auth_identity`, `auth_challenge`, `terms_acceptance` | `audit` |
@@ -50,7 +50,7 @@ Gradle 모듈 하나로 된 Spring Boot 프로그램 하나다. 그 안을 기�
 | `job` | 구인 공고, 게시판 | `job_request`, `job_subject`, `job_grade`, `job_slot`, `job_event` | `academy`, `region`, `notification`, `audit` |
 | `matching` | 추천, 면접 의사, 면접, 정보 공개, 결과 | `match_case`, `match_round`, `progress_event`, `interview`, `interview_slot`, `disclosure_consent` | `job`, `instructor`, `academy`, `account`, `safety`, `notification`, `audit`, `region` |
 
-- 모든 모듈은 `shared`와 `platform`을 쓸 수 있다.
+- 기능 모듈은 표에 적지 않아도 모두 `shared`와 `platform`을 쓸 수 있다. `platform`은 `shared`만 쓰고, `shared`는 다른 모듈을 쓰지 않는다.
 - 표의 "쓸 수 있는 모듈"에 없는 모듈은 쓰지 않는다. 표를 바꿔야 하면 사용자에게 먼저 묻는다.
 - 표의 방향을 거슬러야 하는 일은 [6장](#6-모듈-사이의-규칙)의 방법으로 푼다.
 
@@ -137,6 +137,7 @@ matching/
 - 다른 모듈의 저장소를 주입받지 않는다. 다른 모듈의 테이블을 직접 조회하지 않는다.
 - JPA 엔티티는 다른 모듈의 엔티티를 연관 관계로 가리키지 않는다. ID 값만 가진다. DB의 외래 키는 ERD대로 둔다.
 - 모듈마다 `package-info.java`에 쓸 수 있는 모듈을 선언하고, `api` 패키지를 공개 인터페이스로 표시한다. 선언은 2장의 표와 같아야 한다.
+- `shared`와 `platform`은 `api` 패키지를 두지 않는다. 다른 모듈이 쓰는 타입은 모듈 패키지 바로 아래에 두고, 하위 패키지(`platform`의 `web`, `security` 등)는 모듈 안에서만 쓴다.
 
 ```java
 // matching/package-info.java (형태 예시. 애너테이션은 구현할 때 Spring Modulith 문서로 확인한다)

@@ -53,12 +53,24 @@ check_http /brand/google.svg 200
 check_http /actuator/health 404
 app exec -T backend curl -fsS --max-time 4 -o /dev/null http://127.0.0.1:8080/actuator/health
 
-# 업무 API가 생기기 전에는 Spring의 기본 404가 돌려주는 원래 경로까지 대조한다.
+# 응답 본문에 지정한 이름과 문자열 값이 있는지 확인한다. 본문은 출력하지 않는다.
+has_field() {
+    printf '%s' "$body" | grep -Eq "\"$1\"[[:space:]]*:[[:space:]]*\"$2\""
+}
+
+# 로그인 없이 읽는 업무 API가 생기기 전에는 로그인하지 않은 요청의 401로 확인한다.
+# 공통 오류 형식의 code와 원래 경로까지 대조한다. 공통 오류 형식 이전에 만든 이미지는
+# Spring의 기본 404로 확인하며, 이 분기는 배포 검사(deploy.sh)의 것과 함께 지운다.
 probe=/api/v1/infrastructure-check
-check_http "$probe" 404
-body=$(curl -sS --max-time 10 -H 'Accept: application/json' "$base$probe")
-if ! printf '%s' "$body" | grep -Eq '"path"[[:space:]]*:[[:space:]]*"/api/v1/infrastructure-check"'; then
-    echo "Spring Boot에서 원래 요청 경로를 확인할 수 없습니다." >&2
+response=$(curl -sS --max-time 10 -H 'Accept: application/json' -w '\n%{http_code}' "$base$probe")
+code=$(printf '%s' "$response" | tail -n 1)
+body=$(printf '%s' "$response" | sed '$d')
+case "$code" in
+    401) has_field code AUTH_LOGIN_REQUIRED && has_field instance "$probe" ;;
+    404) has_field path "$probe" ;;
+    *) false ;;
+esac || {
+    echo "$probe 응답이 예상과 다릅니다. 실제 $code. Spring Boot에서 원래 요청 경로를 확인할 수 없습니다." >&2
     exit 1
-fi
+}
 echo "웹, 정적 파일, API 경로와 내부 상태 검사 접근 범위를 확인했습니다."
