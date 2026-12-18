@@ -26,7 +26,7 @@ class ModuleBoundaryTests {
      */
     private static final Map<String, Set<String>> USABLE_MODULES = Map.ofEntries(
             entry("shared", Set.of()),
-            entry("platform", Set.of()),
+            entry("platform", Set.of("shared")),
             entry("region", Set.of()),
             entry("audit", Set.of()),
             entry("account", Set.of("audit")),
@@ -127,14 +127,16 @@ class ModuleBoundaryTests {
      * 아키텍처 문서의 표에 따라 모듈이 선언해야 하는 값을 만든다.
      *
      * <p>다른 기능 모듈은 {@code api} 패키지만 쓸 수 있으므로 {@code 모듈::api}로 적는다.
-     * 공통 모듈은 표에 적힌 대로 다른 모듈을 쓰지 않는다.
+     * 공통 모듈은 {@code api} 패키지를 따로 두지 않으므로 이름만 적는다.
+     * 공통 모듈 자신은 표에 적힌 모듈만 쓴다.
      *
      * @param module 모듈 이름
      * @return 선언해야 하는 값
      */
     private static Set<String> expectedDependencies(String module) {
         Set<String> expected = new TreeSet<>();
-        USABLE_MODULES.get(module).forEach(usable -> expected.add(usable + "::api"));
+        USABLE_MODULES.get(module).forEach(usable ->
+                expected.add(COMMON_MODULES.contains(usable) ? usable : usable + "::api"));
         if (!COMMON_MODULES.contains(module)) {
             expected.addAll(COMMON_MODULES);
         }

@@ -6,3 +6,7 @@ spring:
       # 스키마 변경은 Flyway에서만 수행한다.
       ddl-auto: validate
     open-in-view: false
+  web:
+    # 오류 응답의 검사 문구를 요청의 언어 설정과 관계없이 한국어로 준다.
+    locale: ko_KR
+    locale-resolver: fixed

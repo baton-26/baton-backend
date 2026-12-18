@@ -1,0 +1,55 @@
+package baton.batonback.platform.security;
+
+import jakarta.servlet.DispatcherType;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.web.SecurityFilterChain;
+
+/**
+ * 모든 요청에 적용하는 보안 기본 설정이다.
+ *
+ * <p>기본은 모두 차단이다. 로그인 없이 쓸 수 있는 주소는 여기에 하나씩 적어야 열린다.
+ * 토큰을 검사해 로그인한 사람을 알아내는 필터는 로그인 기능과 함께 추가한다.
+ * 그 전까지는 아래에서 연 주소 말고는 모두 401로 답한다.
+ */
+@Configuration(proxyBeanMethods = false)
+public class SecurityConfiguration {
+
+    /** 컨테이너의 상태 검사가 호출하는 주소다. Nginx가 외부 요청을 막으므로 서버 안에서만 닿는다. */
+    private static final String HEALTH_PATH = "/actuator/health";
+
+    /**
+     * 요청을 검사하는 필터 묶음을 만든다.
+     *
+     * @param http Spring Security가 제공하는 설정 도구
+     * @param errorResponder 401과 403을 공통 오류 형식으로 답하는 처리기
+     * @return 모든 요청에 적용하는 필터 묶음
+     * @throws Exception 설정을 만들지 못한 경우
+     */
+    @Bean
+    SecurityFilterChain securityFilterChain(HttpSecurity http, SecurityErrorResponder errorResponder)
+            throws Exception {
+        http
+                // 로그인 상태를 서버 세션에 두지 않는다. 요청마다 토큰으로 확인한다.
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                // 쿠키로 로그인하는 기능이 아직 없어 위조 요청으로 보호할 대상이 없다.
+                // 방식은 API 규칙 10장의 미정 사항이며, 쿠키 로그인을 만들기 전에 정해서 켠다.
+                .csrf(AbstractHttpConfigurer::disable)
+                // 로그아웃은 로그인 기능과 함께 API로 만든다. 기본 로그아웃 주소는 두지 않는다.
+                .logout(AbstractHttpConfigurer::disable)
+                .authorizeHttpRequests(requests -> requests
+                        // 서버가 오류 주소로 다시 넘긴 요청이다. 막으면 원래의 오류가 401로 바뀐다.
+                        // 밖에서 오류 주소를 직접 호출하는 요청은 여기에 해당하지 않아 아래 규칙으로 막힌다.
+                        .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                        .requestMatchers(HttpMethod.GET, HEALTH_PATH).permitAll()
+                        .anyRequest().authenticated())
+                .exceptionHandling(handling -> handling
+                        .authenticationEntryPoint(errorResponder)
+                        .accessDeniedHandler(errorResponder));
+        return http.build();
+    }
+}
