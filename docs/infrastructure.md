@@ -90,9 +90,11 @@ HTTPS     클라이언트 → Elastic IP → EC2의 Nginx
 - 웹은 `HttpOnly`·`Secure`·`SameSite=Lax` 쿠키를 쓴다. 앱은 `Authorization` 헤더로 access 토큰을 보낸다. Spring Security에서 RS256 서명과 [기기별 로그인 상태](sequence/01-auth/05-session-request.md)를 검사한다.
 - Redis 만료 설정은 [로그인 정책](sequence/01-auth/03-email-login.md)을 따른다. access 토큰은 10분, 로그인 기록은 웹 미사용 14일·최대 30일, 앱 미사용 30일·최대 90일이다. 웹에서 로그인 유지를 선택하지 않으면 최대 24시간이다.
 - 토큰 재발급은 브라우저나 앱에서만 요청한다. Next.js의 SSR 중에는 재발급하지 않는다. [재발급 정책](sequence/01-auth/05b-token-refresh.md)에 따라 refresh 토큰 교체와 직전 토큰 중복 요청의 10초 유예를 확인한다.
-- Nginx에서 신뢰할 수 있는 경로로 얻은 실제 IP를 기준으로 요청을 제한한다. 클라이언트가 임의로 보낸 전달 헤더를 신뢰하지 않는다. Spring Boot와 Redis에서는 로그인·이메일 인증 시도를 제한한다. AWS Shield Standard의 기본 보호와 함께 적용한다.
+- Nginx에서 신뢰할 수 있는 경로로 얻은 실제 IP를 기준으로 요청을 제한한다. 클라이언트가 임의로 보낸 전달 헤더를 신뢰하지 않는다. Spring Boot와 Redis에서는 로그인·이메일 인증 시도를 제한한다. 로그인은 비밀번호를 5번 연속 틀리면 15분 동안 잠그고, 인증 메일 재발송은 1분에 1번, 하루 5번까지 받는다. AWS Shield Standard의 기본 보호와 함께 적용한다.
+- access 토큰의 서명 키는 6개월마다 직접 교체하고, 유출이 의심되면 즉시 교체한다.
+- CSRF 방어는 Spring Security의 기본 CSRF 토큰 방식을 쓴다. 쿠키 로그인을 만들 때 켠다.
 - 도메인과 프록시를 바꿀 때 쿠키 전달, CSRF 방어, CORS 허용 출처, 보안 헤더, 이메일 로그인과 [구글·카카오·네이버 콜백](sequence/01-auth/04-social-login.md)을 확인한다.
-- Nginx와 Next.js에서 로그인·매칭·면접 응답을 사용자 간에 재사용하지 않는다. 두 계정으로 같은 경로를 요청해 [정보 공개 조건](project-overview.md)이 지켜지는지 검사한다. 요청 로그와 오류에 쿠키, 토큰, 이름, 연락처, 주소, 사업자등록번호를 남기지 않는다.
+- Nginx와 Next.js에서 로그인·매칭·면접 응답을 사용자 간에 재사용하지 않는다. 두 계정으로 같은 경로를 요청해 [정보 공개 조건](project-overview.md)이 지켜지는지 검사한다. 요청 로그와 오류에 쿠키, 토큰, 이름, 연락처, 주소, 사업자등록번호를 남기지 않는다. PostgreSQL 드라이버는 오류 문구에 저장하려던 값을 붙이지 않게 설정한다(`logServerErrorDetail=false`).
 
 ## 7. GitHub Actions 배포와 롤백
 
@@ -157,7 +159,7 @@ HTTPS     클라이언트 → Elastic IP → EC2의 Nginx
 | 정할 시점 | 아직 고정하지 않은 값과 방법 |
 | --- | --- |
 | Terraform 작성 전 | VPC·서브넷 CIDR, 모듈 분리, 원격 상태 저장소와 잠금 방식, IAM 세부 권한, Ubuntu LTS 세부 버전, 예상 월 비용 |
-| 컨테이너와 인증 구현 전 | PostgreSQL 패치·Redis 버전, Compose 간 네트워크와 PostgreSQL 볼륨 연결, CSRF 방식, 요청 제한 수치, 서명 키 교체 주기 |
+| 컨테이너와 인증 구현 전 | PostgreSQL 패치·Redis 버전, Compose 간 네트워크와 PostgreSQL 볼륨 연결, 로그인·인증 메일 재발송 외의 요청 제한 수치 |
 | 배포 자동화 구현 전 | DNS-01 자동 갱신 도구와 만료 감시 기준, 배포 잠금과 버전 기록 방식, 상태 검사 경로와 제한 시간 |
 | 운영 전 시험 | 컨테이너별 CPU·메모리와 JVM 힙, 로그 순환·보관 기간, 경보 임계값, 허용 데이터 손실 시간(RPO)과 복구 목표 시간(RTO)에 따른 백업 주기·보관 기간 |
 
