@@ -2,7 +2,6 @@ package baton.batonback.account.infrastructure.persistence;
 
 import baton.batonback.account.domain.challenge.AuthChallenge;
 import baton.batonback.account.domain.challenge.AuthChallengeRepository;
-import baton.batonback.account.domain.challenge.ChallengePurpose;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import org.springframework.stereotype.Repository;
@@ -47,7 +46,7 @@ class JpaAuthChallengeRepository implements AuthChallengeRepository {
 
     /** {@inheritDoc} */
     @Override
-    public void saveEmailVerification(AuthChallenge consumed) {
+    public void saveConsumption(AuthChallenge consumed) {
         entityManager.find(AuthChallengeJpaEntity.class, consumed.id()).updateConsumedAt(consumed.consumedAt());
         // 이미 사용하거나 무효화된 기록의 시각과 비밀번호 재설정 요청 등은 보존한다.
         entityManager.createQuery("""
@@ -57,7 +56,7 @@ class JpaAuthChallengeRepository implements AuthChallengeRepository {
                 """)
                 .setParameter("now", consumed.consumedAt())
                 .setParameter("identityId", consumed.identityId())
-                .setParameter("purpose", ChallengePurpose.EMAIL_VERIFY)
+                .setParameter("purpose", consumed.purpose())
                 .setParameter("consumedId", consumed.id())
                 .executeUpdate();
     }

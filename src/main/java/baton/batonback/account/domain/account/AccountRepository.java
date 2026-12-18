@@ -18,8 +18,11 @@ public interface AccountRepository {
      */
     boolean existsByLoginEmail(EmailAddress email);
 
-    /** 인증 요청이 가리키는 로그인 수단을 먼저 잠그고 해당 회원을 불러온다. */
-    Optional<Account> lockForEmailVerification(UUID challengeId);
+    /** 일회성 요청이 가리키는 로그인 수단을 먼저 잠그고 해당 회원을 불러온다. */
+    Optional<Account> lockForChallenge(UUID challengeId);
+
+    /** 잠근 로그인 수단의 비밀번호와 자격 버전만 저장한다. */
+    void savePassword(Account account);
 
     /** 인증 완료와 같은 순서로 로그인 수단을 잠근 뒤 재발송할 회원을 불러온다. */
     Optional<Account> lockByLoginEmail(EmailAddress email);

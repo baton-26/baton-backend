@@ -17,10 +17,16 @@ public final class AuthIdentity {
     private final UUID id;
     private final AuthProvider provider;
     private final String providerSubject;
-    private final PasswordHash passwordHash;
-    private final int credentialVersion;
+    private PasswordHash passwordHash;
+    private int credentialVersion;
     private Instant verifiedAt;
     private final Instant createdAt;
+
+    /** 비밀번호가 바뀔 때만 기존 기기의 자격 증명을 전부 만료시킨다. */
+    void replacePassword(PasswordHash replacement) {
+        passwordHash = Objects.requireNonNull(replacement);
+        credentialVersion = Math.incrementExact(credentialVersion);
+    }
 
     /**
      * @param id 로그인 수단 ID

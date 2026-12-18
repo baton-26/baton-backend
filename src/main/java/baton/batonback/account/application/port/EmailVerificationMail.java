@@ -3,6 +3,8 @@ package baton.batonback.account.application.port;
 import baton.batonback.account.domain.account.EmailAddress;
 import baton.batonback.account.domain.challenge.OneTimeSecret;
 
+import baton.batonback.account.domain.challenge.ChallengePurpose;
+
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
@@ -16,9 +18,10 @@ import java.util.UUID;
  * @param recipient 받는 사람의 이메일
  * @param secret 링크에 넣을 일회성 비밀값
  * @param expiresAt 링크가 만료되는 시각
+     * @param purpose 메일로 전달할 링크의 목적
  */
 public record EmailVerificationMail(UUID challengeId, EmailAddress recipient, OneTimeSecret secret,
-        Instant expiresAt) {
+        Instant expiresAt, ChallengePurpose purpose) {
 
     /**
      * 빠진 값이 없는지 확인한다.
@@ -27,11 +30,13 @@ public record EmailVerificationMail(UUID challengeId, EmailAddress recipient, On
      * @param recipient 받는 사람의 이메일
      * @param secret 링크에 넣을 일회성 비밀값
      * @param expiresAt 링크가 만료되는 시각
+     * @param purpose 메일로 전달할 링크의 목적
      */
     public EmailVerificationMail {
         Objects.requireNonNull(challengeId, "challengeId");
         Objects.requireNonNull(recipient, "recipient");
         Objects.requireNonNull(secret, "secret");
+        Objects.requireNonNull(purpose, "purpose");
         Objects.requireNonNull(expiresAt, "expiresAt");
     }
 }
