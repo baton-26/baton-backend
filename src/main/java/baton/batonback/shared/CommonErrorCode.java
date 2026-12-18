@@ -28,6 +28,9 @@ public enum CommonErrorCode implements ErrorCode {
      */
     REQUEST_NOT_SUPPORTED(405, "지원하지 않는 방식의 요청입니다."),
 
+    /** 먼저 저장한 변경을 덮어쓰거나 허용되지 않는 전이를 할 수 없다. */
+    STATE_CONFLICT(409, "현재 상태에서는 처리할 수 없습니다. 최신 내용을 다시 확인해 주세요."),
+
     /** 서버가 요청을 처리하지 못했다. 원인은 응답에 담지 않는다. */
     SERVER_ERROR(500, "요청을 처리하지 못했습니다. 잠시 뒤 다시 시도해 주세요.");
 
