@@ -58,7 +58,7 @@ class EmailVerificationMailListener {
             }
             AuthChallenge challenge = found.get();
             mailPort.sendEmailVerification(new EmailVerificationMail(challenge.id(),
-                    new EmailAddress(challenge.target()), event.secret(), challenge.expiresAt()));
+                    new EmailAddress(challenge.target()), event.secret(), challenge.expiresAt(), challenge.purpose()));
         } catch (RuntimeException exception) {
             log.warn("인증 메일 발송 요청에 실패했다. challengeId={}, 예외 종류={}",
                     event.challengeId(), exception.getClass().getName());

@@ -16,6 +16,7 @@ public enum AccountErrorCode implements ErrorCode {
     ACCOUNT_EMAIL_VERIFICATION_INVALID(400, "사용할 수 없는 인증 링크입니다. 필요하면 인증 메일을 다시 요청해 주세요."),
 
     /** 인증에 필요한 Redis에 접근하지 못했을 때 API 공통 규칙의 503으로 답한다. */
+    AUTH_RESET_INVALID(400, "사용할 수 없는 재설정 링크입니다."),
     AUTH_INVALID_CREDENTIALS(401, "이메일 또는 비밀번호를 확인해 주세요."),
     AUTH_EMAIL_UNVERIFIED(403, "이메일 인증을 먼저 완료해 주세요."),
     AUTH_LOGIN_LIMITED(429, "잠시 뒤 다시 로그인해 주세요."),

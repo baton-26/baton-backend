@@ -20,6 +20,27 @@ public final class AuthChallenge {
     /** 이메일 인증 링크의 유효 시간 */
     public static final Duration EMAIL_VERIFICATION_TTL = Duration.ofHours(24);
 
+    /** 재설정 링크의 대상은 회원이 인증한 로그인 수단이다. */
+    public static AuthChallenge issuePasswordReset(Account owner, OneTimeSecret secret, Instant now) {
+        if (!owner.canResetPassword()) {
+            throw new BusinessException(AccountErrorCode.AUTH_RESET_INVALID);
+        }
+        return new AuthChallenge(UUID.randomUUID(), owner.id(), owner.identity().id(), ChallengePurpose.PASSWORD_RESET,
+                owner.identity().providerSubject(), secret.digest(), 0, now, now.plus(Duration.ofMinutes(30)), null, null);
+    }
+
+    /** 회원, 로그인 수단, 이메일, 발급 목적, 기한, 일회성 비밀값을 모두 검사한다. */
+    public void consumePasswordReset(Account account, String token, Instant now) {
+        if (purpose != ChallengePurpose.PASSWORD_RESET || !isUsableAt(now)
+                || !account.canResetPassword() || !account.id().equals(accountId)
+                || !account.identity().id().equals(identityId)
+                || !account.identity().providerSubject().equals(target)
+                || !OneTimeSecret.matches(token, secretDigest)) {
+            throw new BusinessException(AccountErrorCode.AUTH_RESET_INVALID);
+        }
+        consumedAt = now;
+    }
+
     private final UUID id;
     private final UUID accountId;
     private final UUID identityId;

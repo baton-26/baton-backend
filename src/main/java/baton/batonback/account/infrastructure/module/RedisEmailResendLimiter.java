@@ -50,9 +50,20 @@ class RedisEmailResendLimiter implements EmailResendLimiter {
     /** {@inheritDoc} */
     @Override
     public boolean tryAcquire(EmailAddress email, Instant now, boolean registered) {
+        return reserve(keyFor(email), now, registered);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public boolean tryPasswordReset(EmailAddress email, Instant now, boolean registered) {
+        return reserve("reset:" + keyFor(email), now, registered);
+    }
+
+    /** 목적별로 독립된 키를 사용하고 동일한 제한 알고리즘을 적용한다. */
+    private boolean reserve(String key, Instant now, boolean registered) {
         try {
             // 미가입 주소는 Redis 키를 만들지 않는다. Redis 장애 응답은 가입 여부와 무관하게 같다.
-            Long result = redis.execute(RESERVE, List.of(keyFor(email)), Long.toString(now.toEpochMilli()),
+            Long result = redis.execute(RESERVE, List.of(key), Long.toString(now.toEpochMilli()),
                     Long.toString(MIN_INTERVAL.toMillis()), Long.toString(WINDOW.toMillis()),
                     Integer.toString(MAX_RESENDS), registered ? "1" : "0");
             if (result == null) {

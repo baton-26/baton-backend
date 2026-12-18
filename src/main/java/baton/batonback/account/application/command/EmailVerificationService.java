@@ -39,7 +39,7 @@ public class EmailVerificationService {
     /** 하나의 링크만 소비하고 나머지 링크 무효화와 회원의 인증 완료를 함께 커밋한다. */
     @Transactional
     public void confirm(UUID challengeId, String token) {
-        Account account = accounts.lockForEmailVerification(challengeId)
+        Account account = accounts.lockForChallenge(challengeId)
                 .orElseThrow(EmailVerificationService::invalidLink);
         AuthChallenge challenge = challenges.lockById(challengeId)
                 .orElseThrow(EmailVerificationService::invalidLink);
@@ -48,7 +48,7 @@ public class EmailVerificationService {
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         challenge.consumeEmailVerification(account, token, now);
         account.verifyEmail(now);
-        challenges.saveEmailVerification(challenge);
+        challenges.saveConsumption(challenge);
         accounts.saveEmailVerification(account);
     }
 

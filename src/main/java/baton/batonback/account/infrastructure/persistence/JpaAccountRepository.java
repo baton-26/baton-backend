@@ -49,7 +49,15 @@ class JpaAccountRepository implements AccountRepository {
 
     /** {@inheritDoc} */
     @Override
-    public Optional<Account> lockForEmailVerification(UUID challengeId) {
+    public void savePassword(Account account) {
+        var identity = account.identity();
+        entityManager.find(AuthIdentityJpaEntity.class, identity.id())
+                .updatePassword(identity.passwordHash().value(), identity.credentialVersion());
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public Optional<Account> lockForChallenge(UUID challengeId) {
         // 여기서는 요청의 ID로 로그인 수단만 찾는다. 요청 본문은 잠금을 얻은 뒤에 읽어야 한다.
         return lockAndLoad(entityManager.createQuery("""
                 select i from AuthIdentityJpaEntity i

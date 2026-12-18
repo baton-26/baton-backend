@@ -31,6 +31,19 @@ public final class Account {
     private Instant updatedAt;
     private final AuthIdentity identity;
 
+    /** 인증된 이메일 로그인만 비밀번호 재설정을 허용한다. */
+    public boolean canResetPassword() {
+        return status == AccountStatus.ACTIVE && identity.provider() == AuthProvider.EMAIL && identity.isVerified();
+    }
+
+    /** 가입과 소셜 연결을 거치지 않고 새로운 로그인 수단을 만들 수 없다. */
+    public void resetPassword(PasswordHash hash) {
+        if (!canResetPassword()) {
+            throw new BusinessException(AccountErrorCode.AUTH_RESET_INVALID);
+        }
+        identity.replacePassword(hash);
+    }
+
     /** 가입 시 정한 값이나 저장소에서 읽은 상태로 회원과 로그인 수단을 함께 구성한다. */
     private Account(UUID id, AccountRole role, AccountStatus status, EmailAddress email, Instant emailVerifiedAt,
             boolean notifyNewMatch, boolean notifyInterviewChange, boolean notifyEmail, int infoVersion,

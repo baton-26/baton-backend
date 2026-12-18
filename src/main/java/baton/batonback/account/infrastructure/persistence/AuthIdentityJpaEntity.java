@@ -57,6 +57,12 @@ public class AuthIdentityJpaEntity {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
+    /** 도메인이 함께 바꾼 해시와 버전을 한 행에 반영한다. */
+    void updatePassword(String hash, int version) {
+        passwordHash = hash;
+        credentialVersion = version;
+    }
+
     /** JPA가 조회 결과를 담을 때 쓰는 생성자다. 코드에서 직접 부르지 않는다. */
     protected AuthIdentityJpaEntity() {
     }
