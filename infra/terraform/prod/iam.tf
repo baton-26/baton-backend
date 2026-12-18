@@ -49,11 +49,14 @@ resource "aws_iam_role_policy" "server" {
       },
       {
         # 비밀값은 운영자가 별도 등록한다. Terraform은 값이나 암호문을 읽지 않는다.
-        Sid    = "ReadDatabaseCredentials"
+        Sid    = "ReadRuntimeCredentials"
         Effect = "Allow"
         Action = ["ssm:GetParameter", "ssm:GetParameters"]
         Resource = [
-          for name in ["BATON_POSTGRES_ADMIN_PASSWORD", "BATON_DB_PASSWORD", "BATON_REDIS_PASSWORD", "BATON_JWT_PRIVATE_KEY"] :
+          for name in [
+            "BATON_POSTGRES_ADMIN_PASSWORD", "BATON_DB_PASSWORD", "BATON_REDIS_PASSWORD",
+            "BATON_JWT_PRIVATE_KEY", "BATON_SES_USERNAME", "BATON_SES_PASSWORD"
+          ] :
           "arn:aws:ssm:ap-northeast-2:${var.aws_account_id}:parameter/baton/prod/${name}"
         ]
       }
