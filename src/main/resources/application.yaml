@@ -1,3 +1,6 @@
+baton:
+  jwt:
+    private-key: ${BATON_JWT_PRIVATE_KEY:}
 spring:
   application:
     name: baton-back

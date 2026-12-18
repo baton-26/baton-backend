@@ -124,6 +124,7 @@ main() {
     if [[ $1 == backend ]]; then
         read_secret BATON_DB_PASSWORD
         read_secret BATON_REDIS_PASSWORD
+        read_signing_key
     fi
     rollout "$1" "$2"
 }

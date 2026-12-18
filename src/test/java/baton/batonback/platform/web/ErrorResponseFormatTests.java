@@ -58,6 +58,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ExtendWith(OutputCaptureExtension.class)
 class ErrorResponseFormatTests {
 
+    @org.springframework.test.context.bean.override.mockito.MockitoBean
+    private baton.batonback.platform.AccessVerifier verifier;
+
     /** 응답과 로그 어디에도 나가면 안 되는 예외 메시지다. */
     private static final String SECRET_MESSAGE = "응답에 나가면 안 되는 내부 사정";
 

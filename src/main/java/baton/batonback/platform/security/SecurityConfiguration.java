@@ -1,9 +1,15 @@
 package baton.batonback.platform.security;
 
+import baton.batonback.platform.AccessVerifier;
 import jakarta.servlet.DispatcherType;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
+import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.web.util.WebUtils;
+
+import java.util.Set;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -15,8 +21,6 @@ import org.springframework.security.web.SecurityFilterChain;
  * 모든 요청에 적용하는 보안 기본 설정이다.
  *
  * <p>기본은 모두 차단이다. 로그인 없이 쓸 수 있는 주소는 여기에 하나씩 적어야 열린다.
- * 토큰을 검사해 로그인한 사람을 알아내는 필터는 로그인 기능과 함께 추가한다.
- * 그 전까지는 아래에서 연 주소 말고는 모두 401로 답한다.
  */
 @Configuration(proxyBeanMethods = false)
 public class SecurityConfiguration {
@@ -31,31 +35,57 @@ public class SecurityConfiguration {
     private static final String CONFIRM_EMAIL_PATH = "/api/v1/email-verifications/confirm";
     private static final String RESEND_EMAIL_PATH = "/api/v1/email-verifications/resend";
 
+    private static final Set<String> PUBLIC_POSTS = Set.of(SIGN_UP_PATH, CONFIRM_EMAIL_PATH, RESEND_EMAIL_PATH,
+            "/api/v1/auth/login", "/api/v1/app/auth/login");
+
+    /** 토큰 필터와 인가 설정은 동일한 공개 경로만 허용한다. */
+    static boolean isPublic(HttpServletRequest request) {
+        String path = request.getRequestURI();
+        return switch (request.getMethod()) {
+            case "GET" -> HEALTH_PATH.equals(path) || "/api/v1/auth/csrf".equals(path);
+            case "POST" -> PUBLIC_POSTS.contains(path);
+            default -> false;
+        };
+    }
+
+    /** 로그인 자체와 브라우저의 자동 인증 정보가 쓰이는 모든 변경 요청을 보호한다. */
+    static boolean needsCsrf(HttpServletRequest request) {
+        return !Set.of("GET", "HEAD", "OPTIONS", "TRACE").contains(request.getMethod())
+                && ("/api/v1/auth/login".equals(request.getRequestURI())
+                || WebUtils.getCookie(request, "__Host-baton-access") != null
+                || WebUtils.getCookie(request, "__Host-baton-refresh") != null);
+    }
+
     /**
      * 요청을 검사하는 필터 묶음을 만든다.
      *
+     * @param verifier 실제 기기와 회원을 검사하는 구현
      * @param http Spring Security가 제공하는 설정 도구
      * @param errorResponder 401과 403을 공통 오류 형식으로 답하는 처리기
      * @return 모든 요청에 적용하는 필터 묶음
      * @throws Exception 설정을 만들지 못한 경우
      */
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http, SecurityErrorResponder errorResponder)
+    SecurityFilterChain securityFilterChain(HttpSecurity http, SecurityErrorResponder errorResponder,
+            AccessVerifier verifier)
             throws Exception {
+        var csrfTokens = new CookieCsrfTokenRepository();
+        csrfTokens.setCookieName("__Host-baton-csrf");
+        csrfTokens.setCookieCustomizer(cookie -> cookie.secure(true).path("/").sameSite("Lax"));
         http
                 // 로그인 상태를 서버 세션에 두지 않는다. 요청마다 토큰으로 확인한다.
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                // 쿠키로 로그인하는 기능이 아직 없어 위조 요청으로 보호할 대상이 없다.
-                // 방식은 Spring Security 기본 CSRF 토큰으로 정했고(API 규칙 3장), 쿠키 로그인을 만들 때 켠다.
-                .csrf(AbstractHttpConfigurer::disable)
+                .csrf(csrf -> csrf.csrfTokenRepository(csrfTokens)
+                        .requireCsrfProtectionMatcher(SecurityConfiguration::needsCsrf))
+                .addFilterBefore(new AccessFilter(verifier, errorResponder), AnonymousAuthenticationFilter.class)
                 // 로그아웃은 로그인 기능과 함께 API로 만든다. 기본 로그아웃 주소는 두지 않는다.
                 .logout(AbstractHttpConfigurer::disable)
                 .authorizeHttpRequests(requests -> requests
                         // 서버가 오류 주소로 다시 넘긴 요청이다. 막으면 원래의 오류가 401로 바뀐다.
                         // 밖에서 오류 주소를 직접 호출하는 요청은 여기에 해당하지 않아 아래 규칙으로 막힌다.
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
-                        .requestMatchers(HttpMethod.GET, HEALTH_PATH).permitAll()
-                        .requestMatchers(HttpMethod.POST, SIGN_UP_PATH, CONFIRM_EMAIL_PATH, RESEND_EMAIL_PATH).permitAll()
+                        .requestMatchers(SecurityConfiguration::isPublic).permitAll()
+                        .requestMatchers("/actuator/**").denyAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(handling -> handling
                         .authenticationEntryPoint(errorResponder)

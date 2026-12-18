@@ -38,6 +38,13 @@ macOS와 Linux에서 다음 명령으로 로컬 통합용 `.env.stack`을 만듭
 
 ## 3. 시작과 확인
 
+로컬 통합 시험은 같은 셸에서 아래처럼 임시 서명 키를 환경변수로 준비합니다. 키를 다시 만들면 이전 토큰은 사용할 수 없습니다. 운영 키는 SSM에서만 공급합니다.
+
+```bash
+BATON_JWT_PRIVATE_KEY=$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 2>/dev/null | openssl pkcs8 -topk8 -nocrypt -outform DER | openssl base64 -A)
+export BATON_JWT_PRIVATE_KEY
+```
+
 [데이터용 Compose](compose.data.yml)가 내부 네트워크를 만든 뒤 [앱용 Compose](compose.app.yml)가 백엔드를 해당 네트워크에 연결합니다. 개발용 `baton-local`과는 프로젝트, 포트, 데이터를 공유하지 않습니다.
 
 ```sh
