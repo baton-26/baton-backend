@@ -1,0 +1,52 @@
+# 모집 마감이 지난 공고 자동 중지
+
+[시퀀스 문서 목차](../README.md)
+
+모집 마감 시각이 지난 공고를 서버가 모집 중지로 바꾸는 구현 계획입니다. 자동으로 종료하지 않으며, 원장이 마감을 늘린 뒤 모집을 재개할 수 있습니다.
+
+<!-- rendered-sequence -->
+![모집 마감이 지난 공고 자동 중지](./images/04b-job-auto-pause.svg)
+
+[그림 크게 보기](./images/04b-job-auto-pause.svg)
+
+1. 정기 작업이 모집 중(`OPEN`)이면서 모집 마감 시각(`closes_at`)이 지난 공고를 찾습니다.
+2. 공고를 하나씩 다시 확인합니다. 그 사이 원장이 마감을 늘렸거나 상태를 바꿨으면 건너뜁니다. 원장의 수정과 겹치면 `row_version`(잠금 버전)이 달라 저장이 거절되므로 다음 실행에서 다시 확인합니다.
+3. 상태를 모집 중지(`PAUSED`)로 바꾸고 `job_event`에 `AUTO_PAUSED`를 남깁니다. 서버가 한 일이므로 처리자는 비웁니다. 원장에게 보내는 "모집 마감이 지나 모집이 중지되었어요" 알림(`JOB_AUTO_PAUSED`)도 같은 트랜잭션에서 만듭니다.
+4. 원장은 마감 시각을 늘린 뒤 [모집을 재개](04-job-status.md)합니다. 마감이 지난 채로는 재개할 수 없습니다.
+
+관련 테이블: `job_request`, `job_event`, `notification`, `notification_delivery`.
+
+설계 메모:
+
+- 모집 중지이므로 새 추천을 만들지 않습니다. 진행 중인 추천과 면접은 그대로 진행하며 각 건의 절차에 따라 끝납니다. 추천의 응답 기한은 처음부터 모집 마감 시각을 넘지 않게 잡습니다.
+- 모집 중지된 공고는 [게시판](03-job-board.md)에 나오지 않습니다.
+- 마감 시각은 중요 조건이 아닙니다. 늘려도 `condition_version`을 올리지 않고 진행 중인 추천에 다시 묻지 않습니다.
+- 정기 작업이 늦게 돌아도 결과가 같도록, 추천 작업과 모집 재개 요청은 마감 시각을 직접 검사합니다.
+- 정기 작업은 한 번에 하나만 실행합니다. 실행 주기는 운영하면서 정합니다.
+- 이 알림의 이메일을 어느 알림 설정에 묶을지는 알림 기능을 구현할 때 정합니다. 서비스 안 알림은 항상 만듭니다.
+
+<details>
+<summary>Mermaid 원본 보기</summary>
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant scheduler as 정기 작업
+    participant service as 구인 서비스
+    participant database as PostgreSQL
+    scheduler->>service: 모집 마감이 지난 공고 처리 요청
+    service->>database: 모집 중이고 마감 시각이 지난 공고 조회
+    database-->>service: 대상 공고 목록
+    loop 공고 한 건씩
+        service->>service: 모집 중 상태와 마감 시각 다시 확인
+        alt 여전히 마감이 지난 모집 중 공고
+            service->>database: 모집 중지 전환과 모집 이력 및 원장 알림 저장
+            database-->>service: 트랜잭션 완료
+        else 원장이 먼저 마감을 늘렸거나 상태를 바꿈
+            service->>service: 바꾸지 않고 건너뜀
+        end
+    end
+    service-->>scheduler: 처리 결과
+```
+
+</details>

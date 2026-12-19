@@ -22,7 +22,7 @@ server_context() {
     # Compose는 선택하지 않은 서비스의 필수 변수도 해석한다. 이 값으로는 앱을 시작하지 않는다.
     export BATON_FRONTEND_IMAGE="$registry/baton-frontend:not-deployed"
     export BATON_BACKEND_IMAGE="$registry/baton-backend:not-deployed"
-    export BATON_DB_PASSWORD=unused BATON_REDIS_PASSWORD=unused
+    export BATON_DB_PASSWORD=unused BATON_REDIS_PASSWORD=unused BATON_JWT_PRIVATE_KEY=unused
 }
 
 # Parameter Store의 지정한 SecureString만 읽는다. 새로 생성한 무작위 32바이트의 16진 표기만 허용한다.
@@ -32,6 +32,29 @@ read_secret() {
         jq -er '.Parameter | select(.Type == "SecureString") | .Value')
     [[ "$value" =~ ^[a-f0-9]{64}$ ]] || { echo "$name 형식을 확인하세요." >&2; return 1; }
     export "$name=$value"
+}
+
+# SSM의 PKCS#8 DER 개인 키를 Base64 상태로만 전달한다. 원문을 인자나 파일에 쓰지 않는다.
+read_signing_key() {
+    local key
+    key=$(aws ssm get-parameter --name /baton/prod/BATON_JWT_PRIVATE_KEY --with-decryption --output json |
+        jq -er '.Parameter | select(.Type == "SecureString") | .Value')
+    [[ "$key" =~ ^[A-Za-z0-9+/]{1500,4096}={0,2}$ ]] || { echo "JWT 키 형식을 확인하세요." >&2; return 1; }
+    export BATON_JWT_PRIVATE_KEY="$key"
+}
+
+# 운영자가 도메인 인증과 웹 연결을 마친 뒤에만 전용 SMTP 설정을 불러온다.
+read_mail_settings() {
+    export BATON_SES_ENABLED=false BATON_SES_USERNAME="" BATON_SES_PASSWORD=""
+    [[ -f "$home/enable-ses" ]] || return 0
+    local name value
+    for name in BATON_SES_USERNAME BATON_SES_PASSWORD; do
+        value=$(aws ssm get-parameter --name "/baton/prod/$name" --with-decryption --output json |
+            jq -er '.Parameter | select(.Type == "SecureString") | .Value')
+        [[ "$value" =~ ^[A-Za-z0-9+/=]{16,128}$ ]] || { echo "SES 설정 형식을 확인하세요." >&2; return 1; }
+        export "$name=$value"
+    done
+    export BATON_SES_ENABLED=true
 }
 
 # 명시한 파일과 프로젝트만 대상으로 한다. 운영 호스트의 .env를 자동으로 읽지 않는다.

@@ -1,8 +1,21 @@
+baton:
+  jwt:
+    private-key: ${BATON_JWT_PRIVATE_KEY:}
 spring:
   application:
     name: baton-back
+  datasource:
+    hikari:
+      data-source-properties:
+        # PostgreSQL은 제약에 걸린 저장의 오류 문구 끝에 그 줄의 값(이메일, 연락처 등)을 붙여 준다.
+        # 이 문구가 로그에 남지 않도록 드라이버가 세부 정보를 빼게 한다. 제약 이름은 그대로 남는다.
+        logServerErrorDetail: false
   jpa:
     hibernate:
       # 스키마 변경은 Flyway에서만 수행한다.
       ddl-auto: validate
     open-in-view: false
+  web:
+    # 오류 응답의 검사 문구를 요청의 언어 설정과 관계없이 한국어로 준다.
+    locale: ko_KR
+    locale-resolver: fixed

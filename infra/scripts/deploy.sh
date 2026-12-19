@@ -18,7 +18,7 @@ verify_image() {
     [[ "$actual" == "$expected healthy $image" ]]
 }
 
-# 실제 Nginx 경유 응답을 검사한다. 업무 API가 없는 동안 Spring의 404 JSON과 원래 경로를 대조한다.
+# 실제 Nginx 경유 응답을 검사한다. 로그인 없이 읽는 업무 API가 없는 동안 로그인하지 않은 요청의 401로 확인한다.
 probe() {
     local base="http://127.0.0.1:$BATON_HTTP_PORT" code body
     local path=/api/v1/infrastructure-check
@@ -29,9 +29,17 @@ probe() {
         [[ "$code" == 200 ]]
     else
         body=$(curl -sS --max-time 4 -H 'Accept: application/json' -w '\n%{http_code}' "$base$path") || return 1
-        [[ "${body##*$'\n'}" == 404 ]] || return 1
+        code=${body##*$'\n'}
         body=${body%$'\n'*}
-        jq -e --arg path "$path" '.status == 404 and .path == $path' <<<"$body" >/dev/null 2>&1 || return 1
+        # 공통 오류 형식의 code와 원래 경로까지 대조한다. 복귀할 때도 이 검사를 쓰므로
+        # 공통 오류 형식 이전 이미지의 Spring 기본 404도 받아들인다.
+        # 그 이미지로 복귀할 일이 없어지면 404 분기를 check-stack.sh의 것과 함께 지운다.
+        case "$code" in
+            401) jq -e --arg path "$path" \
+                '.status == 401 and .code == "AUTH_LOGIN_REQUIRED" and .instance == $path' <<<"$body" ;;
+            404) jq -e --arg path "$path" '.status == 404 and .path == $path' <<<"$body" ;;
+            *) false ;;
+        esac >/dev/null 2>&1 || return 1
         code=$(curl -sS --max-time 4 -o /dev/null -w '%{http_code}' "$base/actuator/health") || return 1
         [[ "$code" == 404 ]]
     fi
@@ -116,6 +124,8 @@ main() {
     if [[ $1 == backend ]]; then
         read_secret BATON_DB_PASSWORD
         read_secret BATON_REDIS_PASSWORD
+        read_signing_key
+        read_mail_settings
     fi
     rollout "$1" "$2"
 }

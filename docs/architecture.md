@@ -1,0 +1,239 @@
+# 바톤 백엔드 아키텍처
+
+최종 수정: 2026-12-19 · 구현하면서 달라지는 부분은 이 문서를 함께 고친다.
+
+`baton-back`에서 코드를 쓰는 사람과 AI 에이전트가 **코드를 쓰기 전에** 읽는 기준이다. 규칙을 먼저 적고 이유를 짧게 붙였다.
+
+| 알고 싶은 것 | 볼 문서 |
+| --- | --- |
+| 테이블과 칸, 잠금·삭제 규칙 | [ERD 설명](erd.md) |
+| 기능별 처리 순서 | [시퀀스 다이어그램](sequence/README.md) |
+| 무엇을 만들어야 하는가 | [기능 요구사항](functional-requirements.md) |
+| API의 공통 형식 | [API 규칙](convention/api-convention.md) |
+
+## 1. 먼저 지킬 규칙
+
+1. 모든 코드는 "이 단계에서 누가 상대방의 어떤 정보를 볼 수 있는가?"를 기준으로 확인한다.
+2. 코드는 기능 모듈 하나에 속한다. 다른 모듈은 그 모듈의 `api` 패키지로만 쓴다.
+3. `domain` 패키지에는 Spring과 JPA를 쓰지 않는다.
+4. 값을 바꾸는 처리는 도메인 객체를 거친다. 화면용 조회는 도메인 객체를 거치지 않고 필요한 값만 읽는다.
+5. DB 접근은 JPA만 쓴다. jOOQ와 QueryDSL을 추가하지 않는다.
+6. 테이블은 Flyway 스크립트로만 만들고 바꾼다. JPA가 테이블을 만들거나 고치게 하지 않는다.
+7. 업무 변경과 알림 기록은 같은 트랜잭션에 넣고, 이메일 발송은 커밋 뒤에 한다.
+8. 매칭 내부의 회차·면접·동의를 변경하기 전에 `match_case`를 잠근다. 공고까지 변경하면 [잠금 순서](#7-트랜잭션-이벤트-잠금)를 따른다.
+9. 이 문서에 없는 기술이나 구조를 새로 들이지 않는다. 필요하면 사용자에게 먼저 묻는다.
+10. [아직 정하지 않은 것](#9-아직-정하지-않은-것)은 임의로 정하지 않고 사용자에게 묻는다.
+
+## 2. 전체 구조
+
+Gradle 모듈 하나로 된 Spring Boot 프로그램 하나다. 그 안을 기능별 패키지(모듈)로 나누는 **모듈러 모놀리식** 구조다. 모듈 사이의 경계는 Spring Modulith가, 계층 규칙은 ArchUnit이 테스트로 검사한다. Gradle 멀티 모듈과 서비스 분리(MSA)는 필요해지면 검토한다.
+
+| 구분 | 사용하는 것 |
+| --- | --- |
+| 언어와 프레임워크 | Java 21, Spring Boot, Spring MVC, Spring Security (버전은 `build.gradle` 기준) |
+| 데이터 | PostgreSQL 18, JPA(Hibernate), Flyway, Redis(로그인 기록) |
+| 검사와 테스트 | Spring Modulith, ArchUnit, JUnit, Testcontainers |
+
+루트 패키지는 `baton.batonback`이고 그 바로 아래 패키지 하나가 모듈 하나다.
+
+| 모듈 | 맡는 일 | 맡는 테이블 | 쓸 수 있는 모듈 |
+| --- | --- | --- | --- |
+| `shared` | 모든 모듈이 쓰는 작은 공통 타입 (오류 코드, 업무 예외 등) | 없음 | 없음 |
+| `platform` | 메일 발송, Redis, 보안 설정, 공통 오류 처리 같은 기술 기반 | 없음 | `shared` |
+| `region` | 지역 코드 | `region` | 없음 |
+| `audit` | 접근·운영 감사 기록 | `audit_event` | 없음 |
+| `account` | 회원, 로그인, 약관, 보안 설정 | `account`, `auth_identity`, `auth_challenge`, `terms_acceptance` | `audit` |
+| `notification` | 알림함, 외부 발송 | `notification`, `notification_delivery` | `account` |
+| `academy` | 학원, 인증 검수 | `academy`, `verification_case` | `account`, `region`, `audit`, `notification` |
+| `instructor` | 강사 프로필과 희망 조건, 제외할 학원 | `instructor_profile`, `instructor_region`, `instructor_slot`, `instructor_subject_grade`, `instructor_excluded_academy` | `account`, `region` |
+| `safety` | 차단, 신고, 제재 | `account_block`, `account_sanction`, `abuse_report` | `account`, `audit`, `notification` |
+| `job` | 구인 공고, 게시판 | `job_request`, `job_subject`, `job_grade`, `job_slot`, `job_event` | `academy`, `region`, `notification`, `audit` |
+| `matching` | 추천, 면접 의사, 면접, 정보 공개, 결과 | `match_case`, `match_round`, `progress_event`, `interview`, `interview_slot`, `disclosure_consent` | `job`, `instructor`, `academy`, `account`, `safety`, `notification`, `audit`, `region` |
+
+- 기능 모듈은 표에 적지 않아도 모두 `shared`와 `platform`을 쓸 수 있다. `platform`은 `shared`만 쓰고, `shared`는 다른 모듈을 쓰지 않는다.
+- 표의 "쓸 수 있는 모듈"에 없는 모듈은 쓰지 않는다. 표를 바꿔야 하면 사용자에게 먼저 묻는다.
+- 표의 방향을 거슬러야 하는 일은 [6장](#6-모듈-사이의-규칙)의 방법으로 푼다.
+
+## 3. 코드를 두는 위치
+
+모듈 안은 다섯 패키지로 나눈다. `matching` 모듈의 예다.
+
+```text
+matching/
+├── api/               다른 모듈에 내주는 인터페이스, 공개 이벤트, 공개 DTO
+├── domain/            업무 규칙. 애그리거트별 하위 패키지 (matchcase/, progress/, policy/)
+├── application/       command/, query/, port/, listener/, schedule/
+├── infrastructure/    persistence/, query/, module/
+└── web/               컨트롤러, 요청·응답 DTO
+```
+
+애그리거트는 "함께 바뀌어야 하는 객체 묶음"이다. 예: 매칭(`MatchCase`) 하나와 그 안의 추천 회차, 면접, 면접 후보 일정, 정보 공개 동의.
+
+| 쓰려는 코드 | 두는 곳 |
+| --- | --- |
+| 업무 규칙, 상태 변경, 값 객체 | `domain/<애그리거트>/` |
+| 저장소 인터페이스 | `domain/<애그리거트>/` (구현은 `infrastructure/persistence/`) |
+| 값을 바꾸는 처리 한 건 (트랜잭션의 시작과 끝) | `application/command/` |
+| 화면용 조회의 인터페이스와 결과 DTO | `application/query/` |
+| 다른 모듈이나 외부를 부르는 창구(포트) | `application/port/` |
+| 이벤트를 받아 처리하는 코드 | `application/listener/` |
+| 정기 작업 | `application/schedule/` |
+| JPA 엔티티, 매퍼, 저장소 구현 | `infrastructure/persistence/` |
+| 화면용 조회의 JPA 구현 | `infrastructure/query/` |
+| 다른 모듈의 `api`를 부르는 포트 구현, 다른 모듈의 `api`에 있는 인터페이스의 구현 | `infrastructure/module/` |
+| 컨트롤러, 요청·응답 DTO | `web/` |
+| 다른 모듈이 써도 되는 것 | `api/` |
+
+의존 방향은 `web` → `application` → `domain`, `infrastructure` → `application`·`domain`이다. `domain`은 아무 계층에도 의존하지 않는다.
+
+## 4. 도메인 객체와 JPA 엔티티
+
+규칙은 하나다. **`domain` 패키지에는 Spring과 JPA의 코드를 쓰지 않는다.** 규칙을 DB 없이 빠르게 테스트하고, JPA가 요구하는 형식이 규칙 코드에 섞이지 않게 하기 위해서다.
+
+구성의 무게는 데이터의 성격에 따라 셋으로 나눈다.
+
+| 성격 | 구성 | 예 |
+| --- | --- | --- |
+| 상태가 바뀌고 규칙이 있는 애그리거트 | 도메인 객체 + JPA 엔티티 + 둘을 옮겨 담는 매퍼 | 매칭 묶음, 구인 공고, 학원, 검수 |
+| 쌓기만 하고 고치지 않는 기록 | Java `record` + 단순 저장 | `progress_event`, `job_event`, `audit_event` |
+| 기준 데이터 | 읽기 전용 | `region` |
+
+어느 테이블이 어디에 속하는지는 그 기능을 구현할 때 확정한다. 위는 예시다.
+
+확정한 것: `account`와 `auth_identity`(회원 묶음), `auth_challenge`는 도메인 객체 + JPA 엔티티 + 매퍼로 둔다. `terms_acceptance`는 쌓기만 하는 기록으로 둔다. `region`은 읽기 전용 기준 데이터다.
+
+학원과 검수는 각각 도메인 객체와 엔티티를 나눈다. 검수 결과가 확정될 때 알림과 이메일 발송 대기까지 같은 트랜잭션에서 추가한다. 검수 상세와 사유 이력에는 감사 기록도 남긴다. 마이그레이션 순서상 구인·매칭·신고를 도입할 때 `notification`의 대응 외래 키를 추가한다.
+
+매칭은 `MatchCase` 하나의 애그리거트다. 추천 회차, 면접, 면접 후보 일정, 정보 공개 동의를 `MatchCase`를 통해서만 바꾼다. 불러올 때는 현재 상태에 필요한 것만 읽고 지난 회차 전체를 읽지 않는다.
+
+규칙은 도메인 객체의 메서드에 둔다. 서비스 클래스에 `if`로 흩어 놓지 않는다.
+
+### 추천 응답을 처리하는 순서
+
+1. 매칭 당사자를 확인하고 `match_case`를 잠근 뒤 요청의 회차 ID가 최신 회차와 같은지 다시 확인한다. 이미 처리한 같은 응답은 결과만 반환한다.
+2. 열린 회차에서만 기한 전에 응답을 받는다. 기한에 도달하면 무응답 종료를 적용한다. 바뀐 회차나 닫힌 회차에는 기록하지 않는다.
+3. 거절은 즉시 회차와 매칭을 종료하고 추천 자리를 비운다. 양쪽이 희망하면 면접을 시작하고 한쪽만 희망하면 기다린다.
+4. 거절·만료 처리와 이력·알림 기록을 함께 커밋한 뒤 [추천 작업](sequence/04-matching/01-recommendation-create.md)이 빈자리를 다시 계산한다.
+
+[응답](sequence/04-matching/02-recommendation-response.md)과 [만료](sequence/04-matching/03-response-expiry.md)는 같은 잠금 순서와 종료 기준을 쓴다.
+
+## 5. 변경과 조회
+
+| 종류 | 흐름 | 규칙 |
+| --- | --- | --- |
+| 변경 | `web` → `application/command` → 도메인 객체 → 저장소 | 도메인 객체를 불러와 메서드를 호출하고 저장한다. 엔티티의 값을 서비스에서 직접 바꾸지 않는다 |
+| 조회 | `web` → `application/query` → `infrastructure/query` | 화면에 필요한 값만 DTO로 바로 읽는다. 조회 코드는 값을 바꾸지 않는다 |
+
+- 조회는 JPQL의 DTO 조회를 기본으로 하고, 복잡하면 SQL을 직접 쓰는 방식(Native Query)을 쓴다.
+- DB는 PostgreSQL 하나다. 조회용 DB를 따로 두지 않는다.
+
+### 비공개 원칙을 코드에서 지키는 방법
+
+- 응답 DTO를 단계별로 따로 둔다. 공개 전 단계의 DTO에는 이름·학원명·연락처·주소·면접 장소 필드 자체를 두지 않는다. 값을 비워서 가리지 않는다.
+- 매번 당사자, 양측 동의, 동의한 일정과 현재 선택된 확정 일정의 일치, 정보 버전, 이용·검수·차단 상태를 확인한다. 채용 이의 접수 시 노출을 즉시 중단하고 최종 결정으로 동의를 복원하지 않는다.
+- 상대의 회원 ID나 학원 ID처럼 사람이나 학원을 가리키는 값은 공개 전 응답에 넣지 않는다. 매칭 ID와 매칭 번호만 쓴다.
+- 로그에 이름, 연락처, 주소, 사업자등록번호, 토큰, 비밀번호를 남기지 않는다.
+- PostgreSQL은 제약에 걸린 저장의 오류 문구 끝에 그 줄의 값을 붙인다. 이 값이 로그에 남지 않도록 드라이버 설정(`logServerErrorDetail=false`)으로 세부 정보를 뺀다. 제약 이름은 남는다.
+- 다른 모듈에 내주는 `api`의 DTO에도 필요한 값만 담는다. 추천을 만드는 코드가 학원명을 읽을 수 있으면 안 된다.
+
+## 6. 모듈 사이의 규칙
+
+- 다른 모듈의 `domain`, `application`, `infrastructure`, `web`을 직접 쓰지 않는다. `api`만 쓴다.
+- 다른 모듈의 저장소를 주입받지 않는다. 다른 모듈의 테이블을 직접 조회하지 않는다.
+- JPA 엔티티는 다른 모듈의 엔티티를 연관 관계로 가리키지 않는다. ID 값만 가진다. DB의 외래 키는 ERD대로 둔다.
+- 모듈마다 `package-info.java`에 쓸 수 있는 모듈을 선언하고, `api` 패키지를 공개 인터페이스로 표시한다. 선언은 2장의 표와 같아야 한다.
+- 표에는 있지만 아직 코드가 없는 모듈은 선언에 적지 않는다. Spring Modulith가 없는 모듈 이름을 적은 선언을 거절하기 때문이다. 그 모듈의 코드를 만들 때 선언에 추가한다. 빠뜨리면 `ModuleBoundaryTests`가 실패한다.
+- `shared`와 `platform`은 `api` 패키지를 두지 않는다. 다른 모듈이 쓰는 타입은 모듈 패키지 바로 아래에 두고, 하위 패키지(`platform`의 `web`, `security` 등)는 모듈 안에서만 쓴다.
+
+```java
+// matching/package-info.java (형태 예시. 애너테이션은 구현할 때 Spring Modulith 문서로 확인한다)
+@ApplicationModule(allowedDependencies = {"job::api", "instructor::api", "academy::api", "account::api",
+        "safety::api", "notification::api", "audit::api", "region::api", "shared", "platform"})
+package baton.batonback.matching;
+```
+
+표의 방향을 거슬러야 할 때는 두 방법 가운데 하나를 쓴다.
+
+| 방법 | 쓰는 때 | 예 |
+| --- | --- | --- |
+| 이벤트 | 아래쪽 모듈에서 일어난 일을 위쪽 모듈이 처리해야 할 때 | 강사가 제외할 학원을 등록하면 `instructor`가 이벤트를 내고 `matching`이 진행 중인 추천과 예정된 면접을 종료한다. 진행한 면접은 보존하고 양측 동의를 종료한다 |
+| 인터페이스를 아래쪽에 두기 | 아래쪽 모듈이 위쪽 모듈의 계산 결과가 필요할 때 | 조건을 바꾸기 전에 "취소·유지되는 면접"을 보여 주려면 `job`의 `api`에 인터페이스를 두고 `matching`이 구현한다. 정지 여부도 같다. `account`의 `api`에 `SuspensionQuery`를 두고 `safety`가 구현한다. `account`는 `account_sanction`을 직접 읽지 않으며, 다른 모듈은 회원의 이용 상태를 `account`의 `api`로 확인한다([정지 확인](sequence/01-auth/05-session-request.md)) |
+
+## 7. 트랜잭션, 이벤트, 잠금
+
+트랜잭션은 "모두 성공하거나 모두 취소되는 처리 묶음"이다. 시작과 끝은 `application/command`에 둔다.
+
+**같은 트랜잭션에 넣는 것**
+
+- 업무 변경과 그 진행 이력, 알림 기록(`notification`, `notification_delivery`)
+- 조건 저장과 "다시 묻기"(기존 회차 종료, 새 회차 생성)
+- 미채용·면접 취소·미진행 종료와 양측 동의 종료. 일반적인 채용 확정 때는 유효한 동의를 유지한다.
+- 채용 이의 접수와 `UNDER_REVIEW` 전환, 양측 동의 종료, 원장 알림과 이력 기록. 운영자의 최종 결정은 별도 요청에서 결과·종료 상태·근거·양측 알림을 함께 저장한다.
+- 학원 제외 등록과 진행 중인 추천·예정된 면접 종료, 진행한 면접의 양측 공개 동의 종료
+- 다른 모듈의 처리가 함께 성공해야 하면 같은 트랜잭션에서 도는 이벤트로 연결한다. 이 이벤트는 `@EventListener`로 받는다. 발행한 쪽의 트랜잭션 안에서 바로 실행되고, 실패하면 함께 취소된다
+
+**커밋 뒤에 하는 것**
+
+- 이메일 발송. 한번 보낸 메일은 취소할 수 없고, 발송 실패 때문에 업무 결과를 되돌리지 않는다.
+- 거절·무응답으로 추천 자리가 비면 커밋 직후 다른 후보를 찾는다. 재시도 시 현재 자격과 빈자리를 다시 확인한다.
+- 커밋 뒤 작업은 넘겨받은 값이 아니라 **DB에 저장된 상태를 다시 읽어** 처리한다. 발송 작업은 `notification_delivery`의 발송 대기 건을 읽는다. 그래서 보낼 일을 따로 적는 테이블(Outbox)을 두지 않는다.
+- 예외: 인증 링크의 토큰 원문은 DB에 해시만 저장하므로 다시 읽을 수 없다. 원문만 이벤트에 담아 넘기고, 이 이벤트는 메모리에서만 전달하며 어디에도 저장하지 않는다. 받는 주소와 만료 시각은 저장된 인증 요청에서 읽는다. 발송 요청이 실패하면 회원이 인증 메일을 다시 받는다.
+- 커밋 뒤 작업은 커밋 뒤 실행 방식(`@TransactionalEventListener`의 `AFTER_COMMIT` 또는 Spring Modulith의 `@ApplicationModuleListener`)으로 받는다. `@ApplicationModuleListener`는 커밋 뒤에 별도 트랜잭션에서 비동기로 실행되므로 함께 성공해야 하는 처리에는 쓰지 않는다. 커밋 뒤 작업에서 DB를 고칠 때는 새 트랜잭션을 연다.
+- Redis와 메일은 DB 트랜잭션과 함께 되돌려지지 않는다. 함께 되돌려지는 것처럼 코드를 쓰지 않는다.
+- [Redis는 메모리 전용](infrastructure.md#5-데이터-보존과-복구)이다. 접근 장애는 503으로 처리하고, 정상 조회에서 로그인 기록이 없으면 재로그인을 요구한다.
+
+**잠금** (대상과 이유는 [ERD 설명 3장](erd.md#잠금))
+
+| 방식 | 대상 | 코드에서 |
+| --- | --- | --- |
+| 비관적 잠금 | `auth_identity`, `auth_challenge` | 이메일 인증과 재발송은 로그인 수단을 먼저 잠근다. 인증할 때는 해당 요청도 잠근 뒤 만료를 다시 확인한다. 한 주소에 발급한 링크가 여럿이어도 한 번만 성공한다 |
+| 낙관적 잠금 | `account`, `academy`, `verification_case`, `abuse_report`, `job_request` | `row_version` 칸에 `@Version`. 충돌하면 나중 저장을 거절한다 |
+| 비관적 잠금 | `match_case`, `notification_delivery`, `instructor_profile` | 처리 전에 줄을 잠근다. 매칭은 `match_case`를 잠근 뒤 그 안의 회차·면접·동의를 고친다. 추천 저장과 학원 제외 등록은 그 강사의 `instructor_profile` 줄을 먼저 잠가 둘이 겹치지 않게 한다. `matching`은 `instructor`의 `api`를 통해 잠근다 |
+
+**주의할 동작**
+
+- Hibernate는 한 번에 저장할 때 새 줄 추가(INSERT)를 기존 줄 수정(UPDATE)보다 먼저 보낸다. "열린 회차는 매칭당 하나" 같은 조건부 고유 제약이 있는 곳(회차 교체, 공개 동의, 면접 후보 교체)에서는 기존 줄을 닫는 수정을 먼저 DB에 보낸 뒤 새 줄을 추가한다.
+- 정기 작업은 한 번에 하나만 실행한다.
+- 정기 작업이 늦게 돌아도 결과가 같아야 한다. 응답 기한이나 모집 마감은 요청을 처리하는 코드에서도 직접 검사한다.
+- 여러 매칭을 처리할 때는 ID 순으로 잠근다. 공고도 갱신하는 채용 기록은 공고를 먼저 잠근다. 강사 프로필 줄은 `match_case`보다 먼저 잠근다. 매칭 안에서는 `match_case` → 회차·면접 → 동의 순으로 처리한다. 기한 작업과 운영자 결정도 같은 매칭 잠금 아래에서 처리 가능 상태를 재확인한다.
+- 정지 확인에서 회원 상태를 `ACTIVE`로 고칠 때는 낙관적 잠금 충돌을 오류로 처리하지 않는다. 아직 `SUSPENDED`일 때만 고치고, 다른 요청이 먼저 고쳤으면 그대로 진행한다.
+
+## 8. DB, 테스트, 자동 검사
+
+**Flyway** (테이블을 만들고 바꾸는 스크립트를 순서대로 관리하는 도구)
+
+- 위치: `src/main/resources/db/migration/<기능>/`. 기능을 구현할 때 그 기능의 테이블을 만든다.
+- 파일 이름: `V<연월일시분초>__<설명>.sql`. 예: `V20261220103000__create_account.sql`
+- 이미 적용된 스크립트는 고치지 않는다. 바꿀 것이 있으면 새 스크립트를 추가한다.
+- JPA 설정은 `ddl-auto=validate`다. 엔티티와 테이블이 다르면 시작할 때 실패한다.
+- 테이블과 제약은 [ERD 설명](erd.md)을 따른다. 5장의 제약 목록은 ERDCloud의 SQL 내보내기로 만들어지지 않으므로 직접 적는다. `btree_gist` 확장이 필요하다.
+
+**테스트**
+
+| 대상 | 방법 |
+| --- | --- |
+| 도메인 규칙 | DB 없이 단위 테스트 |
+| 저장소, 조회, 제약, 잠금 | Testcontainers로 띄운 실제 PostgreSQL. PostgreSQL 전용 기능을 쓰므로 H2로 대신하지 않는다 |
+| 모듈 경계 | Spring Modulith 검사 (허용하지 않은 의존, 순환 의존) |
+| 계층 규칙 | ArchUnit 검사 |
+
+**ArchUnit 규칙 세 가지**
+
+| 규칙 | 이유 |
+| --- | --- |
+| `domain`은 Spring과 JPA에 의존하지 않는다 | 규칙을 DB 없이 테스트하고 저장 방식에 끌려가지 않게 |
+| JPA 엔티티는 다른 모듈의 엔티티를 가리키지 않는다 | 한 모듈의 테이블 변경이 다른 모듈을 깨지 않게 |
+| `web`과 `infrastructure`는 안쪽(`application`, `domain`)으로만 의존한다 | 규칙이 화면이나 DB 코드에 의존하지 않게 |
+
+검사는 `./gradlew build`에 포함하고 GitHub Actions에서 실행한다. 주석과 승인 절차는 [AGENTS.md](../AGENTS.md)를 따른다.
+
+## 9. 아직 정하지 않은 것
+
+아래는 임의로 정하지 않는다. 해당 코드를 쓰기 전에 사용자에게 묻는다.
+
+- 다른 모듈의 데이터를 함께 조회(JOIN)해야 할 때의 방법
+- 정기 작업을 한 번에 하나만 실행하게 하는 방법
+- 운영자 기능의 코드를 둘 위치 (각 모듈 안 또는 별도 패키지)
+- 테이블별 구성의 무게(4장). 확정한 테이블은 4장에 적는다
+- 로그인·인증 메일 재발송 외의 요청 횟수 제한, 개인정보 보관·삭제 기간
+- 기능별 미정 사항: [기능 요구사항 12장](functional-requirements.md#12-미정-사항)

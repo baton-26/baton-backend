@@ -38,6 +38,13 @@ macOS와 Linux에서 다음 명령으로 로컬 통합용 `.env.stack`을 만듭
 
 ## 3. 시작과 확인
 
+로컬 통합 시험은 같은 셸에서 아래처럼 임시 서명 키를 환경변수로 준비합니다. 키를 다시 만들면 이전 토큰은 사용할 수 없습니다. 운영 키는 SSM에서만 공급합니다.
+
+```bash
+BATON_JWT_PRIVATE_KEY=$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 2>/dev/null | openssl pkcs8 -topk8 -nocrypt -outform DER | openssl base64 -A)
+export BATON_JWT_PRIVATE_KEY
+```
+
 [데이터용 Compose](compose.data.yml)가 내부 네트워크를 만든 뒤 [앱용 Compose](compose.app.yml)가 백엔드를 해당 네트워크에 연결합니다. 개발용 `baton-local`과는 프로젝트, 포트, 데이터를 공유하지 않습니다.
 
 ```sh
@@ -51,11 +58,11 @@ sh infra/docker/check-stack.sh
 | 확인 대상 | 기대 결과 |
 | --- | --- |
 | [홈](http://127.0.0.1:18080/)과 정적 파일 | Nginx를 거쳐 Next.js 3000번으로 전달하고 200을 받습니다. |
-| `/api/v1/infrastructure-check` | Spring Boot 8080번에 원래 경로가 도착합니다. 현재 존재하지 않는 경로이므로 Spring의 JSON 404와 원래 경로를 대조합니다. |
+| `/api/v1/infrastructure-check` | Spring Boot 8080번에 원래 경로가 도착합니다. 로그인하지 않은 요청이므로 공통 오류 형식의 401을 받고, 오류 코드(`AUTH_LOGIN_REQUIRED`)와 원래 경로(`instance`)를 대조합니다. 공통 오류 형식 이전에 만든 이미지는 Spring의 기본 404로 확인합니다. |
 | `/actuator/health` | 백엔드 내부에서 DB와 Redis를 포함해 확인합니다. Nginx로 접근하면 404입니다. |
 | PostgreSQL 18과 Redis | 호스트 포트는 없습니다. DB 데이터는 지정한 경로에 유지되고, Redis는 다시 시작하면 비워집니다. |
 
-업무 API와 공통 오류 형식이 구현되면 기본 404 대신 실제 읽기 경로로 검사합니다. 프론트엔드 미리보기 계정은 임시 파일을 사용하므로 컨테이너를 교체하면 세션이 사라집니다.
+로그인 없이 읽는 업무 API가 구현되면 401 대신 실제 읽기 경로로 검사합니다. 프론트엔드 미리보기 계정은 임시 파일을 사용하므로 컨테이너를 교체하면 세션이 사라집니다.
 
 ## 4. 앱 하나만 교체하고 종료하기
 
