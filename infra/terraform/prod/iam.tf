@@ -1,3 +1,8 @@
+locals {
+  # 비밀값은 운영자가 별도로 등록한다. Terraform은 권한에 필요한 ARN만 구성한다.
+  runtime_parameter_arn_prefix = "arn:aws:ssm:ap-northeast-2:${var.aws_account_id}:parameter/baton/prod"
+}
+
 resource "aws_iam_role" "server" {
   name = "baton-prod-ec2"
 
@@ -48,16 +53,30 @@ resource "aws_iam_role_policy" "server" {
         Resource = [for repo in aws_ecr_repository.app : repo.arn]
       },
       {
-        # 비밀값은 운영자가 별도 등록한다. Terraform은 값이나 암호문을 읽지 않는다.
-        Sid    = "ReadRuntimeCredentials"
+        # 기존 DB·Redis 비밀번호 세 개에만 일괄 조회를 허용한다.
+        Sid    = "ReadDatabaseCredentials"
         Effect = "Allow"
         Action = ["ssm:GetParameter", "ssm:GetParameters"]
         Resource = [
-          for name in [
-            "BATON_POSTGRES_ADMIN_PASSWORD", "BATON_DB_PASSWORD", "BATON_REDIS_PASSWORD",
-            "BATON_JWT_PRIVATE_KEY", "BATON_SES_USERNAME", "BATON_SES_PASSWORD"
-          ] :
-          "arn:aws:ssm:ap-northeast-2:${var.aws_account_id}:parameter/baton/prod/${name}"
+          "${local.runtime_parameter_arn_prefix}/BATON_POSTGRES_ADMIN_PASSWORD",
+          "${local.runtime_parameter_arn_prefix}/BATON_DB_PASSWORD",
+          "${local.runtime_parameter_arn_prefix}/BATON_REDIS_PASSWORD"
+        ]
+      },
+      {
+        Sid      = "ReadJwtSigningKey"
+        Effect   = "Allow"
+        Action   = "ssm:GetParameter"
+        Resource = "${local.runtime_parameter_arn_prefix}/BATON_JWT_PRIVATE_KEY"
+      },
+      {
+        # SMTP 활성화 여부는 서버에서 결정한다. 배포 스크립트는 두 값을 각각 읽는다.
+        Sid    = "ReadSesSmtpCredentials"
+        Effect = "Allow"
+        Action = "ssm:GetParameter"
+        Resource = [
+          "${local.runtime_parameter_arn_prefix}/BATON_SES_USERNAME",
+          "${local.runtime_parameter_arn_prefix}/BATON_SES_PASSWORD"
         ]
       }
     ]
