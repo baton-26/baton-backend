@@ -1,8 +1,8 @@
-# 구인 공고 초안 API
+# 원장용 구인 공고 API
 
 원장이 [본인 학원](academy-api.md)의 구인 조건을 저장하고 이어서 작성한다. 학원 인증을 신청하기 전에도 쓸 수 있다. 초안 저장으로 모집·추천·게시판 노출이 시작되지는 않는다.
 
-[공통 인증·오류 규칙](convention/api-convention.md)과 [초안 저장 시퀀스](sequence/03-jobs/01-job-draft.md)를 따른다. 웹은 로그인 쿠키와 변경 요청의 CSRF 헤더를, 앱은 Bearer 인증을 사용한다.
+[공통 인증·오류 규칙](convention/api-convention.md), [초안 저장](sequence/03-jobs/01-job-draft.md), [모집 관리](sequence/03-jobs/04-job-status.md)를 따른다. 웹은 로그인 쿠키와 변경 요청의 CSRF 헤더를, 앱은 Bearer 인증을 사용한다.
 
 ## 요청
 
@@ -11,10 +11,22 @@
 | 요청 | 입력과 결과 |
 | --- | --- |
 | `POST /job-requests` | `academyId` 필수. `details`를 생략하면 비어 있는 초안을 만든다. 201과 상세 응답 |
-| `GET /job-requests` | 소유한 모든 학원의 초안. `size` 기본 10, 허용 범위 1~50. 다음 요청에 `cursor`로 직전 응답의 `nextCursor` 전달 |
-| `GET /job-requests/{id}` | 저장한 양식과 미입력 항목을 담은 상세 응답 |
-| `PUT /job-requests/{id}` | `rowVersion`과 `details` 필수. 양식 전체를 교체하고 200과 최신 상세 응답 |
+| `GET /job-requests` | 본인 학원의 모든 공고. `status`로 한 상태만 선택 가능. `size` 기본 10, 허용 범위 1~50. 다음 요청에 같은 필터와 `cursor`로 직전 응답의 `nextCursor` 전달 |
+| `GET /job-requests/{id}` | 본인 공고의 현재 상태·양식·미입력 항목을 담은 상세 응답 |
+| `PUT /job-requests/{id}` | 초안만 가능. `rowVersion`과 `details` 필수. 양식 전체를 교체하고 200과 최신 상세 응답 |
 | `DELETE /job-requests/{id}` | 본문에 `{"rowVersion":0}`처럼 마지막으로 읽은 버전을 보낸다. 초안과 하위 조건을 함께 삭제하고 204 반환 |
+| `POST /job-requests/{id}/open` | 초안(`DRAFT`)에서 모집 시작(`OPEN`) |
+| `POST /job-requests/{id}/pause` | 모집 중(`OPEN`)에서 중지(`PAUSED`) |
+| `POST /job-requests/{id}/resume` | 중지(`PAUSED`)에서 재개(`OPEN`) |
+| `POST /job-requests/{id}/close` | 모집 중·중지에서 종료(`CLOSED`). 재개 불가 |
+| `PATCH /job-requests/{id}/visibility` | 모집 중·중지 공고의 게시판 공개 설정만 변경 |
+
+### 모집과 공개 설정
+
+- 시작·중지·재개·종료의 본문은 `{"rowVersion":1}`이다. 공개 설정은 `{"rowVersion":1,"boardVisible":true}`로 보낸다. 성공하면 200과 최신 상세 응답을 받는다. 다음 요청에는 응답의 새 `rowVersion`을 쓴다.
+- 시작·재개 시 학원 인증이 승인 상태여야 한다. `missingFields`에 남은 항목이 없어야 하며, 저장한 문구와 근무 지역도 다시 검사한다. 서버 시각이 마감과 같거나 늦으면 시작·재개할 수 없다. 재검수 중에도 중지하거나 종료할 수 있다.
+- 게시판 공개 설정은 모집 상태와 별개다. 초안에서는 저장 양식으로 설정한다. 게시판 노출에는 공개 설정과 모집 중 상태가 모두 필요하다. 이 API는 원장용이며 익명 게시판 조회와 강사 추천은 별도 기능이다.
+- 상태 또는 공개 설정이 실제로 바뀐 경우에만 `job_event`에 처리자·발생 시각·조건 버전을 남긴다. 최신 버전으로 같은 상태를 요청하면 이력과 버전은 그대로다. 이전 버전으로 요청하면 409로 거절한다.
 
 ### 초안 작성 예시
 
@@ -64,9 +76,9 @@
 
 ### 이어 쓰기와 삭제
 
-- 상세 응답에는 `id`, `academyId`, `publicNo`, `status`, `details`, `conditionVersion`, `rowVersion`, `updatedAt`, `missingFields`가 들어 있다. `publicNo`는 처음 저장한 뒤 바뀌지 않는 숫자다. 상태는 `DRAFT`다.
+- 상세 응답에는 `id`, `academyId`, `publicNo`, `status`, `details`, `conditionVersion`, `rowVersion`, `updatedAt`, `missingFields`가 들어 있다. `publicNo`는 처음 저장한 뒤 바뀌지 않는 숫자다. 최초 상태는 `DRAFT`다.
 - `missingFields`는 `details.title`, `details.conditions.payMin` 같은 입력 경로 목록이다. 미입력 항목을 알려 주며 모집 자격은 이후 모집 시점에 검사한다.
-- 목록의 `items`에는 `id`, `academyId`, `publicNo`, `title`, `status`, `rowVersion`, `updatedAt`만 담는다. 다음 페이지가 없으면 `nextCursor`는 `null`이다.
+- 기존 초안 목록은 `GET /api/v1/job-requests?status=DRAFT`로 조회한다. 상태를 생략하면 모집 중·중지·종료 공고도 포함된다. 목록의 `items`에는 `id`, `academyId`, `publicNo`, `title`, `status`, `boardVisible`, `closesAt`, `rowVersion`, `updatedAt`을 담는다. 다음 페이지가 없으면 `nextCursor`는 `null`이다.
 - 수정할 때는 상세 응답의 `details`에서 바꿀 값만 고친 뒤 양식 전체와 `rowVersion`을 보낸다. **생략한 항목은 초기화된다.** 학원은 최초 저장 시 정한다. `boardVisible`은 기본값이 `false`이며 켜도 모집 전에는 노출되지 않는다.
 - `rowVersion`은 동시 편집 감지용이다. 과목·대상·시간표만 바꿔도 새 값을 사용한다. `conditionVersion`은 1부터 시작해 `conditions`의 실제 내용이 달라질 때 증가한다. 제목·인원·마감·공개 설정·안내와 선택 순서만 바꾸면 그대로다.
 
@@ -97,6 +109,9 @@
 | 400 `REQUEST_INVALID` | `errors`가 있으면 `field` 경로에 표시한다. 예를 들어 `details.conditions.slots`는 근무 시간, `IDENTIFYING_TEXT`는 비공개 문구 위반이다. |
 | 401 `AUTH_LOGIN_REQUIRED` 또는 `AUTH_ACCESS_EXPIRED` | 공통 로그인 복구 절차 적용 |
 | 403 `AUTH_FORBIDDEN` | 원장 권한을 확인한다. |
-| 404 `RESOURCE_NOT_FOUND` | 다른 원장의 학원·공고와 없는 대상은 구분하지 않는다. 초안 상세 조회에서는 모집을 시작한 공고도 제외한다. |
-| 409 `STATE_CONFLICT` | 이전 버전으로 수정·삭제하거나 초안 이외 상태를 변경하려 했다. 현재 입력을 보존하고 서버의 최신 상태를 다시 확인한다. |
-| 409 `JOB_REQUEST_EXISTS` | 학원 삭제를 요청했을 때만 발생한다. 남은 초안을 확인하고 원장이 직접 삭제한다. |
+| 404 `RESOURCE_NOT_FOUND` | 다른 원장의 학원·공고와 없는 대상은 구분하지 않는다. |
+| 409 `STATE_CONFLICT` | 이전 버전이거나 현재 상태에서 허용되지 않는 요청이다. 입력을 보존하고 최신 상태를 다시 조회한다. |
+| 409 `JOB_ACADEMY_NOT_APPROVED` | 학원 인증 승인 후 모집을 시작하거나 재개한다. |
+| 409 `JOB_REQUIRED_FIELDS_MISSING` | `errors`의 `REQUIRED` 경로에 해당하는 항목을 모두 작성한다. |
+| 409 `JOB_CLOSES_AT_PASSED` | 현재 시각보다 늦은 마감이 필요하다. |
+| 409 `JOB_REQUEST_EXISTS` | 공고가 남은 학원은 삭제할 수 없다. 원장은 초안만 직접 삭제할 수 있다. |

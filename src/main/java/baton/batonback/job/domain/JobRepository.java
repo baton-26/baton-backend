@@ -1,0 +1,26 @@
+package baton.batonback.job.domain;
+
+import java.util.List;
+import java.util.UUID;
+
+/** 초안부터 모집 종료까지 한 공고를 관리하는 저장소다. */
+public interface JobRepository {
+
+    /** 원장 본인의 학원에 속하는 공고를 가져온다. */
+    JobRequest get(UUID id, List<UUID> academyIds);
+
+    /** 새 공고를 저장하고 DB에서 발급한 번호를 포함해 반환한다. */
+    JobRequest add(JobRequest job);
+
+    /** 현재 트랜잭션에서 읽은 공고를 갱신하고 최신 잠금 버전을 반환한다. */
+    JobRequest update(JobRequest job);
+
+    /** 상태 변경을 저장한 트랜잭션에 모집 이력을 덧붙인다. */
+    void record(JobEvent event);
+
+    /** 본문과 하위 조건을 함께 삭제한다. */
+    void delete(JobRequest job);
+
+    /** 삭제하려는 학원에 공고가 하나라도 남았는지 확인한다. */
+    boolean existsForAcademy(UUID academyId);
+}

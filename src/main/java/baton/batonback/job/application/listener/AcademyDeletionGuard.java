@@ -1,7 +1,7 @@
 package baton.batonback.job.application.listener;
 
 import baton.batonback.academy.api.AcademyDeletionRequested;
-import baton.batonback.job.domain.JobDraftRepository;
+import baton.batonback.job.domain.JobRepository;
 import baton.batonback.job.domain.JobErrorCode;
 import baton.batonback.shared.BusinessException;
 import lombok.RequiredArgsConstructor;
@@ -13,12 +13,12 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 class AcademyDeletionGuard {
 
-    private final JobDraftRepository drafts;
+    private final JobRepository jobs;
 
     /** 학원 삭제 트랜잭션 안에서 즉시 실행해 공고가 남으면 삭제를 취소한다. */
     @EventListener
     public void check(AcademyDeletionRequested event) {
-        if (drafts.existsForAcademy(event.academyId())) {
+        if (jobs.existsForAcademy(event.academyId())) {
             throw new BusinessException(JobErrorCode.JOB_REQUEST_EXISTS);
         }
     }

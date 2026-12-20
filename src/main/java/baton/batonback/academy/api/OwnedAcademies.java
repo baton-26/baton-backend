@@ -10,6 +10,9 @@ public interface OwnedAcademies {
     /** 공고 조회 범위를 결정할 때 사용하는 학원 ID만 반환한다. */
     List<UUID> idsOf(UUID ownerId);
 
-    /** 저장할 학원의 소유권을 확인하고 작성 문구에 학원명이 포함됐는지 검사할 함수를 준다. */
-    Predicate<String> nameCheckForWrite(UUID ownerId, UUID academyId);
+    /** 저장이 끝날 때까지 소유 학원의 승인 상태와 학원명 검사 기준을 고정한다. */
+    WriteRules forWrite(UUID ownerId, UUID academyId);
+
+    /** 구인 모듈에는 인증 승인 여부와 문구 검사 함수만 내준다. */
+    record WriteRules(boolean approved, Predicate<String> containsName) {}
 }

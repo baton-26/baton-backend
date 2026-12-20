@@ -143,7 +143,7 @@ class JobDraftApiTests extends AuthenticatedApiSupport {
                 .andExpect(jsonPath("$.rowVersion").value(0));
     }
 
-    /** 여러 학원의 초안을 모아도 본문은 목록에 싣지 않고 모집을 시작한 공고는 빠진다. */
+    /** 상태를 지정하면 소유 학원 전체에서 해당 상태만 조회하고 초안 편집 권한은 그대로 제한한다. */
     @Test
     void listsOnlyDraftsWithStableCursor() throws Exception {
         UUID another = member("OWNER");
@@ -161,9 +161,12 @@ class JobDraftApiTests extends AuthenticatedApiSupport {
         assertThat(java.util.List.of(UUID.fromString(cursor), UUID.fromString(JsonPath.read(rest, "$.items[0].id"))))
                 .containsExactlyInAnyOrder(id(first), id(second));
         db.update("update job_request set status='OPEN' where id=?", id(first));
-        mvc.perform(get(JOBS).header("Authorization", token)).andExpect(jsonPath("$.items", hasSize(1)))
+        mvc.perform(get(JOBS).param("status", "DRAFT").header("Authorization", token))
+                .andExpect(jsonPath("$.items", hasSize(1)))
                 .andExpect(jsonPath("$.items[0].id").value(id(second).toString()));
-        mvc.perform(get(path(first)).header("Authorization", token)).andExpect(status().isNotFound());
+        mvc.perform(get(JOBS).header("Authorization", token)).andExpect(jsonPath("$.items", hasSize(2)));
+        mvc.perform(get(path(first)).header("Authorization", token)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("OPEN"));
         send(put(path(first)), token, "{\"rowVersion\":0,\"details\":{}}").andExpect(status().isConflict());
         send(delete(path(first)), token, INITIAL).andExpect(status().isConflict());
         send(delete(path(first)), owner, INITIAL).andExpect(status().isNotFound());

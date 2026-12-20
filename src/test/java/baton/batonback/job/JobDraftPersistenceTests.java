@@ -3,10 +3,10 @@ package baton.batonback.job;
 import baton.batonback.AuthenticatedApiSupport;
 import baton.batonback.academy.application.command.AcademyService;
 import baton.batonback.academy.domain.AcademyDetails;
-import baton.batonback.job.application.command.JobDraftService;
+import baton.batonback.job.application.command.JobService;
 import baton.batonback.job.domain.JobConditions;
 import baton.batonback.job.domain.JobDetails;
-import baton.batonback.job.domain.JobDraftRepository;
+import baton.batonback.job.domain.JobRepository;
 import baton.batonback.job.domain.JobErrorCode;
 import baton.batonback.job.domain.JobSlot;
 import baton.batonback.platform.CurrentUser;
@@ -34,8 +34,8 @@ import static org.awaitility.Awaitility.await;
 class JobDraftPersistenceTests extends AuthenticatedApiSupport {
 
     @Autowired private AcademyService academies;
-    @Autowired private JobDraftService jobs;
-    @Autowired private JobDraftRepository repository;
+    @Autowired private JobService jobs;
+    @Autowired private JobRepository repository;
     @Autowired private TransactionTemplate transactions;
 
     private CurrentUser owner;
@@ -55,7 +55,7 @@ class JobDraftPersistenceTests extends AuthenticatedApiSupport {
         assertBlockedUntilCommit(() -> jobs.create(owner, academy, JobDetails.empty()),
                 () -> academies.delete(owner, academy, 0L), JobErrorCode.JOB_REQUEST_EXISTS);
         assertThat(academies.get(owner, academy).id()).isEqualTo(academy);
-        assertThat(jobs.list(owner, null, 10).items()).hasSize(1);
+        assertThat(jobs.list(owner, null, null, 10).items()).hasSize(1);
     }
 
     /** 삭제가 먼저라면 뒤에 온 저장 요청은 외래 키 오류 대신 존재하지 않는 학원으로 처리된다. */
@@ -63,7 +63,7 @@ class JobDraftPersistenceTests extends AuthenticatedApiSupport {
     void deletionBeforeCreationLeavesNoOrphans() throws Exception {
         assertBlockedUntilCommit(() -> academies.delete(owner, academy, 0L),
                 () -> jobs.create(owner, academy, JobDetails.empty()), CommonErrorCode.RESOURCE_NOT_FOUND);
-        assertThat(jobs.list(owner, null, 10).items()).isEmpty();
+        assertThat(jobs.list(owner, null, null, 10).items()).isEmpty();
         assertThat(db.queryForObject("select count(*) from job_request where academy_id=?", Integer.class, academy))
                 .isZero();
     }

@@ -1,10 +1,13 @@
 package baton.batonback.job.infrastructure.persistence;
 
+import baton.batonback.job.domain.JobStatus;
 import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
 import jakarta.persistence.ElementCollection;
 import jakarta.persistence.Embeddable;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.Table;
@@ -33,7 +36,8 @@ public class JobRequestJpaEntity {
     @Column(name = "public_no", insertable = false, updatable = false)
     Integer publicNo;
 
-    String status;
+    @Enumerated(EnumType.STRING)
+    JobStatus status;
     String title;
     Integer headcount;
     Instant closesAt;

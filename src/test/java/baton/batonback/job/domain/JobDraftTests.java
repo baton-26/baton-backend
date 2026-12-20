@@ -103,8 +103,8 @@ class JobDraftTests {
     }
 
     /** 저장소에 의존하지 않는 테스트용 공고를 생성한다. */
-    private JobDraft create(JobDetails details) {
-        return JobDraft.create(UUID.randomUUID(), details, NOW, value -> false, id -> true);
+    private JobRequest create(JobDetails details) {
+        return JobRequest.create(UUID.randomUUID(), details, NOW, value -> false, id -> true);
     }
 
     /** 현재 검증 대상 외에는 미입력으로 둔다. */
