@@ -17,6 +17,7 @@ server_context() {
     registry="$account.dkr.ecr.$AWS_REGION.amazonaws.com"
     export BATON_POSTGRES_DATA_DIR=/data/postgres
     export BATON_DATA_NETWORK=baton-data-internal BATON_HTTP_PORT=18080
+    export BATON_TLS_DIR=/data/baton-tls/nginx BATON_TLS_PORT=18443 BATON_REDIRECT_PORT=18081
     app_project=baton-app
     data_project=baton-data
     # Compose는 선택하지 않은 서비스의 필수 변수도 해석한다. 이 값으로는 앱을 시작하지 않는다.
@@ -57,10 +58,19 @@ read_mail_settings() {
     export BATON_SES_ENABLED=true
 }
 
-# 명시한 파일과 프로젝트만 대상으로 한다. 운영 호스트의 .env를 자동으로 읽지 않는다.
-app() {
-    docker compose --env-file /dev/null -p "$app_project" -f "${bundle:?}/docker/compose.app.yml" "$@"
-}
+# 명시한 프로젝트만 사용한다. HTTPS를 켠 뒤에는 배포와 복귀 모두 같은 부가 설정을 적용한다.
+app() (
+    local files=(-f "${bundle:?}/docker/compose.app.yml")
+    if [[ -n ${home:-} && -e "$home/enable-https" ]]; then
+        [[ -f "$home/enable-https" && ! -L "$home/enable-https" ]] || return 1
+        export BATON_HTTPS_DIR="$bundle/scripts/https"
+        GOOGLE_SITE_VERIFICATION=$(cat "$home/state/google-site-verification") || return 1
+        [[ "$GOOGLE_SITE_VERIFICATION" =~ ^[A-Za-z0-9_-]{20,128}$ ]] || return 1
+        export GOOGLE_SITE_VERIFICATION
+        files+=(-f "$BATON_HTTPS_DIR/compose.yml")
+    fi
+    docker compose --env-file /dev/null -p "$app_project" "${files[@]}" "$@"
+)
 
 # 데이터 서비스 수명은 앱과 분리한다.
 data() {

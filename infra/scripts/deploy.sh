@@ -45,6 +45,14 @@ probe() {
     fi
 }
 
+# 전환 전에는 기존 검사만 실행하고 전환 후에는 배포와 복귀에 같은 TLS 검사를 적용한다.
+probe_deployment() {
+    probe "$1" || return 1
+    if [[ -n ${home:-} && -e "$home/enable-https" ]]; then
+        bash "$bundle/scripts/https/probe.sh" "$1" "$home/state/google-site-verification"
+    fi
+}
+
 # 실패 경로에서도 모든 명령의 결과를 명시적으로 판정한다. 다른 앱과 데이터는 건드리지 않는다.
 activate() {
     local service=$1 image=$2 attempt
@@ -57,7 +65,7 @@ activate() {
     verify_image "$service" "$image" || return 1
     # Docker DNS에서 이전 주소가 사라질 때까지 재시도한다.
     for ((attempt=1; attempt<=6; attempt++)); do
-        if probe "$service"; then
+        if probe_deployment "$service"; then
             verify_image "$service" "$image" || return 1
             return 0
         fi

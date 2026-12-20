@@ -1,0 +1,23 @@
+# 기본 Compose 위에만 적용한다. 포트 세 개 모두 호스트 내부에 한정한다.
+services:
+  nginx:
+    ports:
+      - "127.0.0.1:${BATON_TLS_PORT:-18443}:8443"
+      - "127.0.0.1:${BATON_REDIRECT_PORT:-18081}:8082"
+    volumes:
+      # Compose는 대상 경로가 같은 기본 nginx.conf 마운트를 교체한다.
+      - type: bind
+        source: ${BATON_HTTPS_DIR:?}/nginx.conf
+        target: /etc/nginx/nginx.conf
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${BATON_TLS_DIR:-/data/baton-tls/nginx}
+        target: /etc/nginx/baton-tls
+        read_only: true
+        bind:
+          create_host_path: false
+  frontend:
+    environment:
+      GOOGLE_SITE_VERIFICATION: ${GOOGLE_SITE_VERIFICATION:?Missing public verification tag}

@@ -28,6 +28,12 @@ if [[ -L "$home/current" ]]; then
     diff -qr "$home/current/docker" "$bundle/docker"
     diff -qr "$home/current/nginx" "$bundle/nginx"
     [[ -s "$BATON_POSTGRES_DATA_DIR/18/docker/PG_VERSION" ]]
+    # 실행 중인 프록시의 마운트와 새 묶음이 어긋나지 않도록 공통 잠금 안에서 검사한다.
+    if [[ -f "$home/enable-https" ]]; then
+        for name in compose.yml nginx.conf; do
+            cmp "$home/current/scripts/https/$name" "$bundle/scripts/https/$name"
+        done
+    fi
 else
     # 이미 사용 중인 서버에 덮어쓰거나 비어 있지 않은 DB를 자동으로 초기화하지 않는다.
     contents=$(ls -A "$BATON_POSTGRES_DATA_DIR")

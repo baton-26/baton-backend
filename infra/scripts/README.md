@@ -1,6 +1,6 @@
 # 바톤 앱 배포와 복귀
 
-[백엔드 CD](../../.github/workflows/cd.yml)와 [프론트엔드 CD](https://github.com/baton-26/baton-frontend/blob/develop/.github/workflows/cd.yml)는 각 원본 저장소의 보호된 `release`에 반영된 커밋을 배포한다. 일반 개발 PR과 포크는 배포하지 않는다. 웹과 API는 EC2의 `127.0.0.1:18080`에서만 점검한다. 기존 Vercel 서비스, 외부 포트, DNS와 인증서 전환은 별도로 관리한다.
+[백엔드 CD](../../.github/workflows/cd.yml)와 [프론트엔드 CD](https://github.com/baton-26/baton-frontend/blob/develop/.github/workflows/cd.yml)는 각 원본 저장소의 보호된 `release`에 반영된 커밋을 배포한다. 일반 개발 PR과 포크는 배포하지 않는다. 기본 점검 주소는 EC2의 `127.0.0.1:18080`이다. [EC2 내부 HTTPS와 인증서 적용](https/README.md)은 선택 단계다. 외부 포트와 웹 전환은 별도 관리한다.
 
 ## 1. 적용 전 확인
 
@@ -38,7 +38,7 @@
 ### 설치 파일 전달
 
 1. 서버의 `/data` 마운트와 빈 `/data/postgres`, 컨테이너가 없는 상태를 확인한다. EC2에 jq, curl, flock과 [AWS CLI v2](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html)가 필요하다. Ubuntu에서 AWS CLI가 없으면 운영자가 SSM으로 `sudo snap install aws-cli --classic`을 실행하고 `/snap/bin/aws --version`을 확인한다. EC2 역할의 임시 자격 증명을 사용한다.
-2. 검토한 백엔드 커밋의 저장소 루트에서 실행한다. `BATON_ACCOUNT_ID`, `BATON_INSTANCE_ID`, `BATON_VOLUME_ID`는 운영자가 확인한 계정 번호, EC2 ID와 **데이터** 볼륨 ID다. [패키지 생성](package-server.sh)은 Git에 기록된 파일 7개만 읽는다. 로컬 설정·상태·인증 정보는 전달하지 않는다. SSM 명령 ID를 보관하고 최종 결과가 Success인지 확인한다.
+2. 검토한 백엔드 커밋의 저장소 루트에서 실행한다. `BATON_ACCOUNT_ID`, `BATON_INSTANCE_ID`, `BATON_VOLUME_ID`는 운영자가 확인한 계정 번호, EC2 ID와 **데이터** 볼륨 ID다. [패키지 생성](package-server.sh)은 Git에 기록된 파일 12개만 읽는다. 로컬 설정·상태·인증 정보는 전달하지 않는다. SSM 명령 ID를 보관하고 최종 결과가 Success인지 확인한다.
 
 ```bash
 (

@@ -5,7 +5,9 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 [[ $# == 3 && $1 =~ ^[0-9]{12}$ && $2 =~ ^i-[0-9a-f]{17}$ && $3 =~ ^vol-[0-9a-f]{17}$ ]] || exit 2
 files=(docker/compose.app.yml docker/compose.data.yml docker/init-local.sql nginx/nginx.conf
-       scripts/prepare.sh scripts/runtime.sh scripts/deploy.sh)
+       scripts/prepare.sh scripts/runtime.sh scripts/deploy.sh
+       scripts/https/compose.yml scripts/https/nginx.conf scripts/https/site.sh
+       scripts/https/certificate.sh scripts/https/probe.sh)
 git diff --quiet HEAD -- infra/scripts infra/nginx infra/docker || {
     echo "커밋과 다른 배포 설정이 있습니다." >&2
     exit 1
@@ -26,7 +28,7 @@ install -d -m 0700 /opt/baton/versions
 dest=$(mktemp -d "/opt/baton/versions/$4.XXXXXXXX")
 printf '%s' "$6" | base64 -d | tar -xzf - -C "$dest"
 chmod 0755 "$dest/scripts/deploy.sh"
-chmod 0644 "$dest/nginx/nginx.conf" "$dest/docker/init-local.sql"
+chmod 0644 "$dest/nginx/nginx.conf" "$dest/docker/init-local.sql" "$dest/scripts/https/nginx.conf"
 exec /bin/bash "$dest/scripts/prepare.sh" "$1" "$3"
 SERVER
 } | jq -Rs '{commands:[.],executionTimeout:["900"]}'
