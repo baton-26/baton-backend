@@ -2,7 +2,7 @@
 # 검토한 Git 커밋의 최초 설치 파일만 SSM 파라미터로 만든다. 이 스크립트는 AWS를 호출하지 않는다.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
-[[ $# == 3 && $1 =~ ^[0-9]{12}$ && $2 =~ ^i-[0-9a-f]{17}$ && $3 =~ ^vol-[0-9a-f]{17}$ ]]
+[[ $# == 3 && $1 =~ ^[0-9]{12}$ && $2 =~ ^i-[0-9a-f]{17}$ && $3 =~ ^vol-[0-9a-f]{17}$ ]] || exit 2
 git diff --quiet HEAD -- infra/scripts/backup
 payload=$(git archive --format=tar HEAD:infra/scripts/backup -- \
     install.sh write-units.sh notify.sh postgres.py server.py storage.py | gzip -n | base64 | tr -d '\n')

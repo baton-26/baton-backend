@@ -66,7 +66,7 @@ systemctl list-timers 'baton-backup@*'
 
 ## 4. 실패 대응
 
-- `systemctl --failed`와 `journalctl -u 'baton-backup@*' -u baton-wal.service`를 확인한다. 전송기 응답이 2분, 보관 대기가 5분, 마지막 기본 백업 또는 덤프가 26시간을 넘거나 최근 실패가 남으면 검사에 실패한다. 여유 공간이 20% 또는 1GiB 미만이어도 실패한다. 상태 파일은 `/opt/baton/state/backup`에 있다. 타이머 자체의 중단과 서버 유실은 외부에서 감시해야 한다. CloudWatch와 Discord 연동은 별도 작업이다.
+- `systemctl --failed`와 `journalctl -u 'baton-backup@*' -u baton-wal.service`를 확인한다. 전송기 응답이 2분, 보관 대기가 5분, 마지막 기본 백업 또는 덤프가 26시간을 넘거나 최근 실패가 남으면 검사에 실패한다. 여유 공간이 20% 또는 1GiB 미만이어도 실패한다. 상태 파일은 `/opt/baton/state/backup`에 있다. 타이머 자체의 중단과 서버 유실은 외부에서 감시해야 한다. [7-2 감시 수집기](../monitoring/README.md)가 타이머와 전송기 상태를 확인한다. CloudWatch 경보와 운영자 문자는 설치와 수신 검증을 마친 뒤 사용한다.
 - 저장소·역할·통신 장애가 계속되면 쓰기를 제한한다. `pg_wal`·`archive_status`를 지우거나 보관 명령을 강제로 성공시키지 않는다. 원인 해소 뒤 전송을 재개하고 의심 구간 이후 새 기본 백업을 만든다. 검증한 시각까지만 복구 가능하다고 보고한다.
 - 설치를 되돌려야 하면 승인한 점검 시간에 타이머를 멈추고 진행 중인 작업과 미전송 WAL을 확인한다. 전송기를 유지한 채 `archive_command`, `archive_timeout`, `archive_mode`를 원래 설정으로 복원한다. 기존 값이 없던 항목만 `ALTER SYSTEM RESET`한다. 위 잠금 절차로 DB 재시작·상태 확인 후 WAL 전송기를 중지한다. 기존 S3 자료는 보존하고 보관 중단 구간을 기록한다.
 
