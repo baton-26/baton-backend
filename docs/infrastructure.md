@@ -1,6 +1,6 @@
 # 바톤 인프라 설계와 운영 기준
 
-2026-12-20 기준 · 서울 EC2를 구축하고 두 앱의 자동 배포를 구성했다. DNS 위임과 EC2 HTTPS를 위한 코드와 로컬 검사를 준비했다. 운영 DNS·인증서 전환과 실제 웹 이전, 부하 시험과 복구 훈련은 별도로 확인한다.
+2026-12-21 기준 · 서울 EC2의 앱 자동 배포와 PostgreSQL 백업을 구성하고 격리 복구를 시험했다. 7-2단계의 서버 감시와 운영자 문자 알림은 로컬에서 검증했다. AWS 감시 적용과 실제 문자 수신, HTTPS 및 웹 전환은 별도로 확인한다.
 
 Docker, AWS, DNS, 배포, 백업을 변경하거나 앱의 포트·인증·저장 방식을 바꿀 때 읽는다. **확정한 설계**, **시험할 초깃값**, **실제로 적용된 상태**를 구분한다. 이전 구성도에서 후보로 표시한 기술의 채택 여부는 이 문서를 기준으로 판단한다.
 
@@ -59,7 +59,7 @@ HTTPS     클라이언트 → Elastic IP → EC2의 Nginx
 - Terraform으로 네트워크, EC2·EBS·Elastic IP, ECR, IAM, S3, Route 53, 모니터링·알림 리소스를 관리한다. 기존 리소스와 관리 주체부터 확인한다. DNS 이전에 사용한 호스팅 영역을 서버 구축 때 다시 만들지 않는다.
 - 환경별 변수와 상태를 분리한다. 원격 상태 저장소의 접근 권한, 암호화와 동시 변경 잠금을 설계한다. `terraform fmt -check`, `terraform validate`, 대상 환경의 `terraform plan`으로 변경을 검토한다. 데이터 볼륨·백업·DNS의 삭제 또는 교체가 예상과 다르면 적용 전에 원인을 확인한다.
 - GitHub Actions는 OIDC로 AWS IAM 역할을 사용한다. 배포 역할은 원본 저장소와 `release` 브랜치로 제한한다. EC2와 배포 작업에는 각각 필요한 권한만 준다. 장기 AWS 키를 CI에 저장하지 않는다.
-- DB 비밀번호, JWT 서명 개인 키, 소셜 로그인 비밀값, 외부 API 키와 Discord 웹훅은 SSM Parameter Store의 `SecureString`으로 관리한다. 실행할 때 필요한 주체만 읽는다. Git, 이미지, `NEXT_PUBLIC_*`, Terraform 상태, 배포 명령과 로그에 원문을 넣지 않는다.
+- DB 비밀번호, JWT 서명 개인 키, 소셜 로그인 비밀값, 외부 API 키는 SSM Parameter Store의 `SecureString`으로 관리한다. 실행할 때 필요한 주체만 읽는다. Git, 이미지, `NEXT_PUBLIC_*`, Terraform 상태, 배포 명령과 로그에 원문을 넣지 않는다.
 
 ## 5. 데이터 보존과 복구
 
@@ -76,7 +76,7 @@ HTTPS     클라이언트 → Elastic IP → EC2의 Nginx
 - **PostgreSQL 복구 시** 회원의 접속을 열기 전에 Redis의 기존 인증 기록을 비운다. 복구 시점 이후의 탈퇴·차단·채용 이의·공개 동의 종료와 이미 발송된 알림을 대조하고, 확인 전에는 개인정보 열람과 메일 재전송을 막는다.
 - **복구 검증**은 개발 중 덤프 확인에서 시작한다. 회원을 받기 전에는 S3의 기본 백업과 WAL로 격리된 DB를 지정 시점까지 복원한다(PITR). 그 시점 전후의 데이터를 대조하고 실제 데이터 손실 구간과 복구 소요 시간을 측정한다. 운영 중에도 정기적으로 반복한다.
 
-**7-1단계**에서 [백업 전용 S3와 권한](../infra/terraform/backup/README.md), [설치·실패 대응·격리 복원 절차](../infra/scripts/backup/README.md)를 마련했다. 로컬의 일회용 PostgreSQL 18과 S3 호환 저장소에서 원본 제거 후 덤프와 시점 복구를 확인했다. 운영 S3 적용, DB 재시작, 실제 저장소에서의 복구 훈련은 별도다. 자동 실행 일정과 보관 기간은 운영 측정 후 결정한다.
+**7-1단계**에서 [백업 전용 S3와 권한](../infra/terraform/backup/README.md), [설치·실패 대응·격리 복원 절차](../infra/scripts/backup/README.md)를 마련했다. 서울 S3의 백업으로 격리된 서버에서 덤프와 시점 복구를 확인했다. 한국 시각 매일 03:00 기본 백업, 03:30 덤프, 매분 상태 검사를 예약했다. 백업과 WAL은 각각 7일·9일로 시작하고 정식 출시 전에 14일·16일로 늘린다. 보관 기간 변경은 수동으로 적용한다.
 
 ### Redis 장애와 재시작 검증
 
@@ -144,11 +144,13 @@ HTTPS     클라이언트 → Elastic IP → EC2의 Nginx
 
 | 목적 | 전달 경로 | 확인할 동작 |
 | --- | --- | --- |
-| 운영 장애 | CloudWatch → SNS → Lambda → Discord 웹훅 | CloudWatch 경보를 SNS로 전달한다. Lambda가 Discord 형식으로 변환한다. 시험 경보가 실제 운영 채널에 도착하는지 확인한다 |
+| 운영 장애 | CloudWatch → 경보용 SNS → Lambda → 문자용 SNS → 운영자 휴대전화 | 허용한 경보의 장애·복구 상태만 짧은 문자로 변환한다. 시험 시 휴대전화에서 실제 수신을 확인한다 |
 | 사용자 이메일 | Spring Boot → Amazon SES | 발신 도메인 인증과 운영 발송 권한을 확인한다. 이메일 인증, 비밀번호 재설정, 매칭·면접 알림을 시험한다 |
 | 웹 출시 이후 모바일 푸시 | Spring Boot → Firebase Cloud Messaging(FCM) → Android·iOS | 앱 개발 때 추가한다. 발송량이 늘어 독립 확장이 필요할 때 SQS와 푸시용 Lambda를 검토한다 |
 
-- CloudWatch에 CPU 사용률과 크레딧 잔량, 메모리, 디스크, 컨테이너 상태, Nginx·Spring Boot 로그, HTTP 5xx, API 응답 시간, 백업 성공·실패, WAL 보관 상태, 인증서 만료 정보를 수집한다. 호스트 지표와 로그 수집에는 CloudWatch Agent 등을 검토한다.
+- **7-2단계**에서 [CloudWatch 경보와 문자 권한](../infra/terraform/monitoring/README.md), [서버 수집기와 장애 대응](../infra/scripts/monitoring/README.md)을 구성한다. CPU 사용률·크레딧·EC2 상태, 메모리, 루트·데이터 디스크, 컨테이너 5개, 웹·API의 내부 응답과 지연, HTTP 5xx, 백업·WAL, 활성화된 HTTPS 인증서 만료를 확인한다. 서버 또는 수집기가 멈춰 지표가 오지 않는 경우도 감시한다.
+- Nginx·Spring Boot 로그는 호스트 안에서 오류 건수만 집계한다. 요약 로그와 Lambda 로그의 초기 보관 기간은 14일이다. 운영자가 별도 SNS 문자 토픽에서 수신번호를 직접 등록한다. Git·Terraform·Lambda에는 번호를 넣지 않는다.
+- 기본 상태에서는 문자 전송을 끈다. AWS 적용과 수신자 확인, 시험 발송은 별도 승인 후 진행한다. 단말 수신을 검증하기 전까지 운영 경보 구축이 끝난 것으로 보지 않는다. 운영자 문자와 회원 대상 인증·알림은 분리한다.
 - 매칭·면접 업무 변경과 `notification`·`notification_delivery` 기록은 같은 트랜잭션에 둔다. 커밋 후에 메일을 보낸다. 거절·만료·회차 대체·채용 이의 이후 무효가 된 요청은 재시도 전에도 걸러 낸다. 일시적 발송 실패는 재시도하고 미열람은 재시도 사유에서 제외한다. [외부 알림 발송과 재시도](sequence/08-notifications/02-external-delivery.md)를 따른다.
 
 ## 10. 구축 순서와 완료 기준

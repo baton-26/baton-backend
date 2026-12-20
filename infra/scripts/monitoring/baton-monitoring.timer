@@ -1,0 +1,10 @@
+[Unit]
+Description=Baton operating checks each minute
+
+[Timer]
+# 7-1의 정각 검사와 겹치지 않게 한다. 누락된 과거 지표는 소급해서 만들지 않는다.
+OnCalendar=*-*-* *:*:20
+AccuracySec=2s
+
+[Install]
+WantedBy=timers.target
