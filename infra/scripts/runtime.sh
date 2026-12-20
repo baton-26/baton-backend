@@ -7,6 +7,21 @@ lock_deployment() {
     flock -w "$1" 9 || { echo "다른 배포가 진행 중입니다." >&2; return 1; }
 }
 
+# 기존 서버에서는 같은 구성 또는 #45에서 가입 설정 두 곳만 추가한 정확한 변경만 허용한다.
+check_bundle_update() {
+    local current=$1 next=$2
+    diff -qr "$current/nginx" "$next/nginx" || return 1
+    diff -qr -x compose.app.yml "$current/docker" "$next/docker" || return 1
+    local before="$current/docker/compose.app.yml" after="$next/docker/compose.app.yml"
+    if cmp -s "$before" "$after"; then return 0; fi
+
+    # 앱 Compose에도 Nginx와 외부 네트워크 설정이 있다. 이전 파일과 새 파일을 모두 고정한다.
+    printf '%s  %s\n' \
+        a7f482e49cebabaa76c82ded78d56dae64ce377f15a97811eb479adf776b71d4 "$before" \
+        bd3d3388771b63cffceb155e47779fcf04798636eed2670843d3a7c20d8d3023 "$after" |
+        sha256sum -c - >/dev/null || { echo "승인된 가입 설정 외의 Compose 변경입니다." >&2; return 1; }
+}
+
 # 서버의 역할과 데이터 EBS를 다시 확인한다. 잘못된 마운트에서 Compose를 실행하지 않는다.
 server_context() {
     export AWS_REGION=ap-northeast-2 AWS_PAGER="" AWS_RETRY_MODE=standard
@@ -42,6 +57,14 @@ read_signing_key() {
         jq -er '.Parameter | select(.Type == "SecureString") | .Value')
     [[ "$key" =~ ^[A-Za-z0-9+/]{1500,4096}={0,2}$ ]] || { echo "JWT 키 형식을 확인하세요." >&2; return 1; }
     export BATON_JWT_PRIVATE_KEY="$key"
+}
+
+# 운영자의 표시 파일만 신뢰한다. 셸에 남은 값과 메일 발송 설정은 가입을 열 수 없다.
+read_signup_setting() {
+    export BATON_SIGNUP_ENABLED=false
+    if [[ -f "${home:?}/enable-signup" && ! -L "$home/enable-signup" ]]; then
+        export BATON_SIGNUP_ENABLED=true
+    fi
 }
 
 # 운영자가 도메인 인증과 웹 연결을 마친 뒤에만 전용 SMTP 설정을 불러온다.

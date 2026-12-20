@@ -33,7 +33,7 @@ class AccountController {
      *
      * <p>성공하면 이메일 미인증 상태의 회원이 만들어지고 인증 메일 발송을 요청한다.
      * 낼 수 있는 오류: {@code REQUEST_INVALID}(400, 입력란별 오류 포함),
-     * {@code ACCOUNT_EMAIL_ALREADY_REGISTERED}(409).
+     * {@code ACCOUNT_SIGNUP_DISABLED}(403), {@code ACCOUNT_EMAIL_ALREADY_REGISTERED}(409).
      *
      * @param request 가입 요청 본문
      * @return 새로 만든 회원의 ID

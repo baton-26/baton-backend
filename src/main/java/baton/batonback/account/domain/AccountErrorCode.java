@@ -9,6 +9,9 @@ import baton.batonback.shared.ErrorCode;
  */
 public enum AccountErrorCode implements ErrorCode {
 
+    /** 신규 가입을 중단한 동안에는 이메일 등록 여부를 구분하지 않는다. */
+    ACCOUNT_SIGNUP_DISABLED(403, "현재 신규 회원가입을 받지 않습니다."),
+
     /** 가입하려는 이메일로 이미 가입한 회원이 있다. 인증을 마치지 않은 가입도 포함한다. */
     ACCOUNT_EMAIL_ALREADY_REGISTERED(409, "이미 가입된 이메일입니다."),
 

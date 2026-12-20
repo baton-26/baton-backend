@@ -1,3 +1,8 @@
+baton:
+  signup:
+    # 개발 서버에서는 기존 가입 흐름을 유지하고, 필요하면 닫힌 상태도 시험한다.
+    enabled: ${BATON_SIGNUP_ENABLED:true}
+
 spring:
   config:
     # IDE와 Gradle에서 같은 프로젝트 루트의 설정을 읽는다.

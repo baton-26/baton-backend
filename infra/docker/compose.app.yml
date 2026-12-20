@@ -42,6 +42,8 @@ services:
     <<: *service
     image: ${BATON_FRONTEND_IMAGE:?Set BATON_FRONTEND_IMAGE}
     networks: [edge]
+    environment:
+      BATON_SIGNUP_ENABLED: ${BATON_SIGNUP_ENABLED:-false}
     # 미리보기 세션은 컨테이너의 임시 공간에만 둔다.
     tmpfs:
       - /tmp
@@ -54,6 +56,7 @@ services:
     tmpfs:
       - /tmp
     environment:
+      BATON_SIGNUP_ENABLED: ${BATON_SIGNUP_ENABLED:-false}
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/baton
       SPRING_DATASOURCE_USERNAME: baton
       SPRING_DATASOURCE_PASSWORD: ${BATON_DB_PASSWORD:?Set BATON_DB_PASSWORD}

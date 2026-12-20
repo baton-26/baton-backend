@@ -94,6 +94,9 @@ HTTPS     클라이언트 → Elastic IP → EC2의 Nginx
 - 운영 배포 전 서울 SSM의 `/baton/prod/BATON_JWT_PRIVATE_KEY`에 RSA 2048비트 이상 PKCS#8 DER의 한 줄 Base64를 SecureString으로 준비한다. GitHub, Terraform이나 셸 이력에 키를 쓰지 않는다. EC2 역할의 해당 키 읽기 정책 반영과 배포 패키지 갱신을 먼저 확인한다. 서버는 값이 없으면 배포를 중단한다. 로컬과 테스트 프로필만 임시 키를 사용한다.
 - 가입과 재설정 메일은 서울 SES SMTP에 STARTTLS로 연결한다. EC2 메타데이터의 홉 제한은 1로 유지한다. 별도 발신 자격은 `ses:SendRawEmail`을 도메인 자격 증명과 `ses:FromAddress` 조건으로 제한하고, 서울 SMTP용 사용자 이름과 암호를 각각 `/baton/prod/BATON_SES_USERNAME`, `/baton/prod/BATON_SES_PASSWORD`에 SecureString으로 둔다. 운영자 IAM 사용자 키를 사용하지 않는다. 교체 후 백엔드를 재배포하고 이전 발신 자격을 폐기한다.
 - 메일은 기본 비활성이다. DKIM 인증, 샌드박스 수신 제한 확인, 웹의 인증 링크 처리, Terraform의 `enable_ses_smtp=true` 적용(서버의 모든 IPv4 목적지에 TCP 587 발신 허용, 기본 차단), 역할과 서버 패키지 적용 후 운영자가 `/opt/baton/enable-ses` 표시 파일을 만들고 백엔드를 배포한다. 발신 주소는 `no-reply@baton26.kr`이다. 수신 확인 전에는 실제 가입을 열지 않는다. 발송 실패 시 재요청하고, 발송 대기열에는 원문을 영구 저장하지 않는다.
+- 신규 가입은 기본적으로 닫는다. 메일 설정과 별개로 [배포 절차](../infra/scripts/README.md#신규-가입-열기와-닫기)에 따라 `/opt/baton/enable-signup` 유무를 두 앱의 `BATON_SIGNUP_ENABLED`에 반영한다. 실제 가입 허용 여부는 백엔드가 판정한다. 파일만 바꿔서는 실행 중인 앱에 반영되지 않는다.
+- **요청 제한 점검** · [HTTPS 프록시](../infra/scripts/https/nginx.conf)는 가입·로그인·이메일 인증·비밀번호 재설정 등의 POST 요청에 접속 IP별 한도를 공유한다. 평균 분당 30건, 순간 초과분은 15건까지 지연 없이 허용하고 그 이상은 `429`로 거절한다. 내부 HTTP 점검 경로와 가입 API 자체에는 최초 가입 전용 횟수 제한이 없다.
+- 최초 가입의 첫 인증 메일은 재발송 횟수에 포함되지 않는다. 인증 메일 재발송과 비밀번호 재설정 메일 요청에는 이메일별로 각각 1분 1회, 최근 24시간 5회 제한이 적용된다.
 - access 토큰의 서명 키는 6개월마다 직접 교체하고, 유출이 의심되면 즉시 교체한다.
 - CSRF 방어는 Spring Security의 기본 CSRF 토큰 방식을 쓴다. 쿠키 로그인을 만들 때 켠다.
 - 도메인과 프록시를 바꿀 때 쿠키 전달, CSRF 방어, CORS 허용 출처, 보안 헤더, 이메일 로그인과 [구글·카카오·네이버 콜백](sequence/01-auth/04-social-login.md)을 확인한다.

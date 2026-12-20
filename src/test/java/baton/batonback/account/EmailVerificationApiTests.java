@@ -52,7 +52,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** 가입부터 링크 소비까지 실제 PostgreSQL과 Redis로 검증한다. 메일은 테스트 안에서만 받는다. */
-@SpringBootTest
+@SpringBootTest(properties = "baton.signup.enabled=true")
 @AutoConfigureMockMvc
 @Import(DataStoreTestConfiguration.class)
 @ExtendWith(OutputCaptureExtension.class)

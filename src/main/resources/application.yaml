@@ -1,4 +1,7 @@
 baton:
+  signup:
+    # 운영에서는 가입을 명시적으로 열기 전까지 새 계정을 만들지 않는다.
+    enabled: ${BATON_SIGNUP_ENABLED:false}
   jwt:
     private-key: ${BATON_JWT_PRIVATE_KEY:}
 spring:
