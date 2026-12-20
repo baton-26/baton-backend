@@ -21,12 +21,13 @@ public class DataStoreTestConfiguration {
         return new PostgreSQLContainer("postgres:18.7-trixie");
     }
 
-    /** 임의의 호스트 포트에서 메모리 전용 Redis를 제공한다. */
+    /** 임의의 호스트 포트에서 메모리 전용 Redis를 제공하고, 컨테이너 시작과 종료는 Spring에 맡긴다. */
     @Bean
     @ServiceConnection(name = "redis")
     GenericContainer<?> redis() {
-        return new GenericContainer<>("redis:8.12.2-trixie")
-                .withExposedPorts(6379)
-                .withCommand("redis-server", "--save", "", "--appendonly", "no");
+        GenericContainer<?> redis = new GenericContainer<>("redis:8.12.2-trixie");
+        redis.addExposedPort(6379);
+        redis.setCommand("redis-server", "--save", "", "--appendonly", "no");
+        return redis;
     }
 }
