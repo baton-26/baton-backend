@@ -10,14 +10,16 @@
 | `GET /academies` | 본인이 등록한 학원을 조회한다. |
 | `GET /academies/{id}` | 현재 신청서와 상태, 버전을 확인한다. |
 | `PUT /academies/{id}` | `rowVersion`, `details`, `confirmReverification`을 보낸다. 전체 입력을 교체한다. |
-| `DELETE /academies/{id}` | 본문에 `rowVersion`을 담아 제출 이력이 없는 초안만 삭제한다. |
+| `DELETE /academies/{id}` | 본문에 `rowVersion`을 담아 검수 제출 이력과 구인 공고가 모두 없는 학원만 삭제한다. |
 | `POST /academies/{id}/verifications` | `rowVersion`, `verificationVersion`을 확인하고 검수를 신청한다. |
 | `GET /academies/{id}/verifications` | 회차별 결과와 공개 사유를 본다. |
 | `GET /academies/{id}/verifications/{reviewId}` | 과거 제출 시점의 입력을 본다. |
 
 `details`는 구분 이름 `alias`, 학원명 `name`, 지역 `regionId`, 상세 주소 `address`, 담당자 연락처 `contact`, 사업자등록번호 `businessId`, 대표자명 `representativeName`, 개업일 `openedOn`을 담는다. 날짜는 YYYY-MM-DD다. 검수 시 구분 이름 외의 값은 필수다. 사업자등록번호는 자릿수와 형식만 검사한다.
 
-검수 대기 중에는 검수 대상 정보를 바꿀 수 없다. 승인 뒤 학원명·소재지·사업자 정보를 바꾸면 `confirmReverification=true`를 확인하고 새 검수 신청으로 등록한다. 담당자 연락처만 바뀌면 공개 정보 버전만 올린다. 구인 초안 삭제 방지와 기존 공개 동의 종료는 후속 모듈에서 `AcademyDeletionRequested`와 `AcademyChanged`를 같은 트랜잭션 안에서 처리해야 한다.
+검수 대기 중에는 검수 대상 정보를 바꿀 수 없다. 승인 뒤 학원명·소재지·사업자 정보를 바꾸면 `confirmReverification=true`를 확인하고 새 검수 신청으로 등록한다. 담당자 연락처만 바뀌면 공개 정보 버전만 올린다. 기존 공개 동의 종료는 후속 모듈에서 `AcademyChanged`를 같은 트랜잭션 안에서 처리해야 한다.
+
+학원 삭제 시 `AcademyDeletionRequested`를 받은 구인 모듈이 같은 트랜잭션에서 공고를 확인한다. 공고가 남아 있으면 `409 JOB_REQUEST_EXISTS`로 답한다. [구인 공고 초안](job-api.md)을 모두 삭제한 뒤 학원 삭제를 다시 요청한다. 학원을 삭제하면서 공고를 함께 지우지 않는다.
 
 ## 운영자
 
