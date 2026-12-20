@@ -1,0 +1,72 @@
+package baton.batonback.job.infrastructure.persistence;
+
+import baton.batonback.job.domain.JobDraft;
+import baton.batonback.job.domain.JobDraftRepository;
+import baton.batonback.shared.BusinessException;
+import baton.batonback.shared.CommonErrorCode;
+import jakarta.persistence.EntityManager;
+import java.util.List;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Repository;
+
+/** 공고의 행 버전으로 본문과 하위 조건을 한 번에 보호한다. */
+@Repository
+@RequiredArgsConstructor
+class JpaJobDraftRepository implements JobDraftRepository {
+
+    private final EntityManager em;
+    private final JobDraftMapper mapper;
+
+    /** 소유권을 먼저 제한해야 다른 원장에게 모집 상태를 노출하지 않는다. */
+    @Override
+    public JobDraft get(UUID id, List<UUID> academyIds) {
+        var row = em.createQuery("""
+                select j from JobRequestJpaEntity j where j.id = :id and j.academyId in :academies
+                """, JobRequestJpaEntity.class).setParameter("id", id).setParameter("academies", academyIds)
+                .getSingleResultOrNull();
+        if (row == null) {
+            throw new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND);
+        }
+        if (!"DRAFT".equals(row.status)) {
+            throw new BusinessException(CommonErrorCode.STATE_CONFLICT);
+        }
+        return mapper.read(row);
+    }
+
+    /** DB가 발급한 고유 번호를 같은 요청에서 돌려준다. */
+    @Override
+    public JobDraft add(JobDraft draft) {
+        var row = mapper.create(draft);
+        em.persist(row);
+        em.flush();
+        return mapper.read(row);
+    }
+
+    /** 본문 버전을 먼저 검사하며 실패하면 하위 조건의 변경도 함께 취소된다. */
+    @Override
+    public JobDraft update(JobDraft draft) {
+        var row = em.find(JobRequestJpaEntity.class, draft.id());
+        mapper.write(row, draft);
+        em.flush();
+        return mapper.read(row);
+    }
+
+    /** 부모 행의 상태와 버전을 확인한 뒤 DB의 연쇄 삭제로 하위 조건을 지운다. */
+    @Override
+    public void delete(JobDraft draft) {
+        int count = em.createNativeQuery("""
+                delete from job_request where id = :id and status = 'DRAFT' and row_version = :version
+                """).setParameter("id", draft.id()).setParameter("version", draft.rowVersion()).executeUpdate();
+        if (count == 0) {
+            throw new BusinessException(CommonErrorCode.STATE_CONFLICT);
+        }
+    }
+
+    /** 하나만 찾아도 학원을 삭제할 수 없다. */
+    @Override
+    public boolean existsForAcademy(UUID academyId) {
+        return !em.createQuery("select j.id from JobRequestJpaEntity j where j.academyId = :academy", UUID.class)
+                .setParameter("academy", academyId).setMaxResults(1).getResultList().isEmpty();
+    }
+}

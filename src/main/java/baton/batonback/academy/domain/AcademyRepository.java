@@ -10,6 +10,9 @@ public interface AcademyRepository {
     /** 학원 한 곳을 조회한다. */
     Academy get(UUID id);
 
+    /** 원장 소유 학원을 삭제하기 전에 공고 작성과의 실행 순서를 정한다. */
+    Academy forDeletion(UUID id, UUID ownerId);
+
     /** 새 신청서 한 건을 저장한다. */
     void add(Academy academy, Instant now);
 

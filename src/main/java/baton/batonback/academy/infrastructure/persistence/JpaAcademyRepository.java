@@ -6,6 +6,7 @@ import baton.batonback.academy.domain.Verification;
 import baton.batonback.shared.BusinessException;
 import baton.batonback.shared.CommonErrorCode;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -24,6 +25,19 @@ class JpaAcademyRepository implements AcademyRepository {
     @Override
     public Academy get(UUID id) {
         var row = em.find(AcademyJpaEntity.class, id);
+        if (row == null) {
+            throw new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND);
+        }
+        return mapper.read(row);
+    }
+
+    /** 삭제 검사와 실제 삭제 사이에 같은 학원의 새 공고가 들어오지 못하게 한다. */
+    @Override
+    public Academy forDeletion(UUID id, UUID ownerId) {
+        var row = em.createQuery("""
+                select a from AcademyJpaEntity a where a.id = :id and a.ownerId = :owner
+                """, AcademyJpaEntity.class).setParameter("id", id).setParameter("owner", ownerId)
+                .setLockMode(LockModeType.PESSIMISTIC_WRITE).getSingleResultOrNull();
         if (row == null) {
             throw new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND);
         }
