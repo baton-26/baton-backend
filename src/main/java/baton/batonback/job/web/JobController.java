@@ -12,6 +12,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -103,6 +104,13 @@ class JobController {
         return service.change(user, id, JobDraftForm.version(input.rowVersion()), event);
     }
 
+    /** 원장이 확인한 버전의 모집 중·중지 공고에서 마감 시각만 연장한다. */
+    @PatchMapping("/{id}/deadline")
+    Detail extendDeadline(@AuthenticationPrincipal CurrentUser user, @PathVariable UUID id,
+            @Valid @RequestBody Deadline input) {
+        return service.extendDeadline(user, id, JobDraftForm.version(input.rowVersion()), input.closesAt());
+    }
+
     /** 학원만 고르고 작성 내용을 비워 둘 수 있는 최초 저장 요청이다. */
     record Create(@NotNull UUID academyId, JobDraftForm details) {}
 
@@ -114,4 +122,7 @@ class JobController {
 
     /** 설정 누락과 명시적인 비공개 요청을 구분한다. */
     record Visibility(@NotNull @PositiveOrZero BigDecimal rowVersion, @NotNull Boolean boardVisible) {}
+
+    /** 마감 시각을 비우거나 조건 전체를 덮어쓰지 않는 연장 요청이다. */
+    record Deadline(@NotNull @PositiveOrZero BigDecimal rowVersion, @NotNull Instant closesAt) {}
 }

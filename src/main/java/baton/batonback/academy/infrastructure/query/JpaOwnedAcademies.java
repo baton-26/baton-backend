@@ -29,6 +29,13 @@ class JpaOwnedAcademies implements OwnedAcademies {
                 .setParameter("owner", ownerId).getResultList();
     }
 
+    /** {@inheritDoc} */
+    @Override
+    public UUID ownerOf(UUID academyId) {
+        return em.createQuery("select a.ownerId from AcademyJpaEntity a where a.id = :id", UUID.class)
+                .setParameter("id", academyId).getSingleResult();
+    }
+
     /** 학원 삭제의 쓰기 잠금과 짝을 이룬다. 여러 초안을 동시에 생성할 수 있다. */
     @Override
     @Transactional(propagation = Propagation.MANDATORY)

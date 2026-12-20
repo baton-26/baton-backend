@@ -45,6 +45,11 @@ abstract class RecruitmentSupport extends AuthenticatedApiSupport {
         jobs.change(owner, id, 0, JobEvent.Type.OPENED);
     }
 
+    /** 실제 시간을 기다리지 않고 방금 마감된 공고를 재현한다. */
+    protected void expire() {
+        db.update("update job_request set closes_at=now() - interval '1 minute' where id=?", id);
+    }
+
     /** 해당 공고에 실제로 커밋한 사건 종류를 확인한다. */
     protected List<String> events() {
         return db.queryForList("select event_type from job_event where job_request_id=?", String.class, id);

@@ -35,10 +35,7 @@ public record JobDetails(String title, Integer headcount, Instant closesAt, Bool
         JobChecks.anonymous("details.extraNote", extraNote, 500, containsName);
         JobChecks.require(headcount == null || headcount > 0, "details.headcount");
         conditions.validate(containsName);
-        if (closesAt != null && !conditions.startNegotiable() && conditions.startOn() != null) {
-            var deadline = closesAt.atZone(ZoneId.of("Asia/Seoul")).toLocalDate();
-            JobChecks.require(!deadline.isAfter(conditions.startOn()), "details.closesAt");
-        }
+        checkWorkDates(closesAt, "details.closesAt");
         String region = conditions.workRegionId();
         JobChecks.require(region == null || region.matches("[0-9]{10}") && validRegion.test(region),
                 "details.conditions.workRegionId");
@@ -67,6 +64,26 @@ public record JobDetails(String title, Integer headcount, Instant closesAt, Bool
                     new FieldViolation("details.closesAt", "PAST", "현재보다 늦은 마감 시각을 선택해 주세요.")));
         }
         validate(containsName, validRegion);
+    }
+
+    /** DB에 저장되는 정밀도로 비교해 같은 시각을 연장으로 처리하지 않는다. */
+    JobDetails extendDeadline(Instant requested, Instant now) {
+        Instant next = requested.truncatedTo(ChronoUnit.MICROS);
+        JobChecks.require(next.isAfter(now) && closesAt != null && next.isAfter(closesAt), "closesAt");
+        checkWorkDates(next, "closesAt");
+        return new JobDetails(title, headcount, next, boardVisible, dutyNote, extraNote, conditions);
+    }
+
+    /** 고정 시작일과 단기 근무 종료일을 넘긴 마감은 허용하지 않는다. */
+    private void checkWorkDates(Instant value, String field) {
+        if (value == null) {
+            return;
+        }
+        var day = value.atZone(ZoneId.of("Asia/Seoul")).toLocalDate();
+        if (!conditions.startNegotiable() && conditions.startOn() != null) {
+            JobChecks.require(!day.isAfter(conditions.startOn()), field);
+        }
+        JobChecks.require(conditions.endOn() == null || !day.isAfter(conditions.endOn()), field);
     }
 
     /** 게시판 공개 여부만 바꾸고 추천 조건과 마감은 보존한다. */

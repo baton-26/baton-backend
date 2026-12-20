@@ -75,6 +75,12 @@ public class JobService {
         return Detail.saved(saved);
     }
 
+    /** 공고 소유자만 마감을 늘릴 수 있다. 모집 상태와 조건 버전은 그대로 둔다. */
+    public Detail extendDeadline(CurrentUser user, UUID id, long version, Instant closesAt) {
+        var current = jobs.get(id, academies.idsOf(user.require("OWNER")));
+        return Detail.saved(jobs.update(current.extendDeadline(version, closesAt, now())));
+    }
+
     /** 읽은 뒤 수정된 공고는 삭제할 수 없다. */
     public void delete(CurrentUser user, UUID id, long version) {
         var current = jobs.get(id, academies.idsOf(user.require("OWNER")));

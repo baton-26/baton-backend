@@ -10,6 +10,9 @@ public interface OwnedAcademies {
     /** 공고 조회 범위를 결정할 때 사용하는 학원 ID만 반환한다. */
     List<UUID> idsOf(UUID ownerId);
 
+    /** 모집 자동 중지 알림의 수신자만 찾는다. 학원명과 연락처는 조회하지 않는다. */
+    UUID ownerOf(UUID academyId);
+
     /** 저장이 끝날 때까지 소유 학원의 승인 상태와 학원명 검사 기준을 고정한다. */
     WriteRules forWrite(UUID ownerId, UUID academyId);
 
