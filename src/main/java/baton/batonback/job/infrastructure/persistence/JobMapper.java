@@ -1,9 +1,9 @@
 package baton.batonback.job.infrastructure.persistence;
 
-import baton.batonback.job.application.query.JobDraftViews.Detail;
+import baton.batonback.job.application.query.JobViews.Detail;
 import baton.batonback.job.domain.JobConditions;
 import baton.batonback.job.domain.JobDetails;
-import baton.batonback.job.domain.JobDraft;
+import baton.batonback.job.domain.JobRequest;
 import baton.batonback.job.domain.JobSlot;
 import baton.batonback.job.infrastructure.persistence.JobRequestJpaEntity.Slot;
 import java.util.Collection;
@@ -18,25 +18,25 @@ import tools.jackson.databind.json.JsonMapper;
 /** JSONB와 배열, 하위 컬렉션을 원장이 작성한 조건 값으로 변환한다. */
 @Component
 @RequiredArgsConstructor
-public class JobDraftMapper {
+public class JobMapper {
 
     private final JsonMapper json;
 
     /** 저장 전인 공고는 ID와 학원, 생성 시각을 한 번만 설정한다. */
-    JobRequestJpaEntity create(JobDraft draft) {
+    JobRequestJpaEntity create(JobRequest job) {
         var row = new JobRequestJpaEntity();
-        row.id = draft.id();
-        row.academyId = draft.academyId();
-        row.status = "DRAFT";
-        row.createdAt = draft.updatedAt();
-        write(row, draft);
+        row.id = job.id();
+        row.academyId = job.academyId();
+        row.createdAt = job.updatedAt();
+        write(row, job);
         return row;
     }
 
-    /** 상태나 잠금 버전을 요청 본문 값으로 변경하지 않는다. */
-    void write(JobRequestJpaEntity row, JobDraft draft) {
-        var data = draft.details();
+    /** 도메인에서 결정한 상태만 저장하고 잠금 버전은 JPA에 맡긴다. */
+    void write(JobRequestJpaEntity row, JobRequest job) {
+        var data = job.details();
         var conditions = data.conditions();
+        row.status = job.status();
         row.title = data.title();
         row.headcount = data.headcount();
         row.closesAt = data.closesAt();
@@ -56,9 +56,9 @@ public class JobDraftMapper {
         row.minCareerMonths = conditions.minCareerMonths();
         row.extraDuties = conditions.extraDuties().toArray(String[]::new);
         row.adjustments = json.writeValueAsString(conditions.adjustments());
-        row.conditionVersion = draft.conditionVersion();
-        row.conditionChangedAt = draft.conditionChangedAt();
-        row.updatedAt = draft.updatedAt();
+        row.conditionVersion = job.conditionVersion();
+        row.conditionChangedAt = job.conditionChangedAt();
+        row.updatedAt = job.updatedAt();
         sync(row.subjects, conditions.subjects());
         sync(row.grades, conditions.grades());
         sync(row.slots, conditions.slots().stream().map(slot -> new Slot(slot.weekday().shortValue(),
@@ -71,9 +71,9 @@ public class JobDraftMapper {
         current.addAll(next);
     }
 
-    /** 수정·삭제용 도메인 객체로 복원한다. */
-    JobDraft read(JobRequestJpaEntity row) {
-        return new JobDraft(row.id, row.academyId, row.publicNo, details(row),
+    /** 공고 변경용 도메인 객체로 복원한다. */
+    JobRequest read(JobRequestJpaEntity row) {
+        return new JobRequest(row.id, row.academyId, row.publicNo, row.status, details(row),
                 row.conditionVersion, row.conditionChangedAt, row.rowVersion, row.updatedAt);
     }
 

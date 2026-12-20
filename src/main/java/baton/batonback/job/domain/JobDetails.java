@@ -1,5 +1,7 @@
 package baton.batonback.job.domain;
 
+import baton.batonback.shared.BusinessException;
+import baton.batonback.shared.FieldViolation;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
@@ -51,6 +53,25 @@ public record JobDetails(String title, Integer headcount, Instant closesAt, Bool
         if (dutyNote == null) missing.add("details.dutyNote");
         conditions.collectMissing(missing);
         return List.copyOf(missing);
+    }
+
+    /** 임시 저장 뒤 학원명이나 지역 정보가 바뀔 수 있어 시작과 재개 때 현재 기준으로 검사한다. */
+    void requireReady(Instant now, Predicate<String> containsName, Predicate<String> validRegion) {
+        var missing = missingFields();
+        if (!missing.isEmpty()) {
+            throw new BusinessException(JobErrorCode.JOB_REQUIRED_FIELDS_MISSING, missing.stream()
+                    .map(field -> new FieldViolation(field, "REQUIRED", "모집에 필요한 항목입니다.")).toList());
+        }
+        if (!closesAt.isAfter(now)) {
+            throw new BusinessException(JobErrorCode.JOB_CLOSES_AT_PASSED, List.of(
+                    new FieldViolation("details.closesAt", "PAST", "현재보다 늦은 마감 시각을 선택해 주세요.")));
+        }
+        validate(containsName, validRegion);
+    }
+
+    /** 게시판 공개 여부만 바꾸고 추천 조건과 마감은 보존한다. */
+    JobDetails withVisibility(boolean visible) {
+        return new JobDetails(title, headcount, closesAt, visible, dutyNote, extraNote, conditions);
     }
 
     /** 입력 내용을 진단 로그에 남기지 않는다. */
