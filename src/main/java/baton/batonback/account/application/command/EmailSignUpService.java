@@ -12,6 +12,7 @@ import baton.batonback.account.domain.terms.TermsAcceptance;
 import baton.batonback.account.domain.terms.TermsAcceptanceRepository;
 import baton.batonback.account.domain.terms.TermsType;
 import baton.batonback.shared.BusinessException;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,6 +38,7 @@ public class EmailSignUpService {
     private final TermsAcceptanceRepository termsAcceptances;
     private final PasswordEncoder passwordEncoder;
     private final Clock clock;
+    private final boolean signUpEnabled;
 
     /**
      * @param accounts 회원 저장소
@@ -44,14 +46,18 @@ public class EmailSignUpService {
      * @param termsAcceptances 약관 동의 기록 저장소
      * @param passwordEncoder 비밀번호를 해시로 바꾸는 도구
      * @param clock 현재 시각을 주는 시계
+     * @param signUpSetting 웹과 함께 사용하는 신규 가입 허용 설정
      */
     EmailSignUpService(AccountRepository accounts, EmailVerificationIssuer issuer,
-            TermsAcceptanceRepository termsAcceptances, PasswordEncoder passwordEncoder, Clock clock) {
+            TermsAcceptanceRepository termsAcceptances, PasswordEncoder passwordEncoder, Clock clock,
+            @Value("${baton.signup.enabled:false}") String signUpSetting) {
         this.accounts = accounts;
         this.issuer = issuer;
         this.termsAcceptances = termsAcceptances;
         this.passwordEncoder = passwordEncoder;
         this.clock = clock;
+        // Next.js와 같은 기준으로 소문자 true만 허용한다. yes, 1 등은 가입을 열지 않는다.
+        this.signUpEnabled = "true".equals(signUpSetting);
     }
 
     /**
@@ -61,11 +67,17 @@ public class EmailSignUpService {
      *
      * @param command 가입 요청
      * @return 새로 만든 회원의 ID
-     * @throws BusinessException 입력값이 규칙에 맞지 않을 때({@code REQUEST_INVALID}),
+     * @throws BusinessException 신규 가입을 중단했을 때({@code ACCOUNT_SIGNUP_DISABLED}),
+     *         입력값이 규칙에 맞지 않을 때({@code REQUEST_INVALID}),
      *         이미 가입된 이메일일 때({@code ACCOUNT_EMAIL_ALREADY_REGISTERED})
      */
     @Transactional
     public EmailSignUpResult signUp(EmailSignUpCommand command) {
+        // 중복 검사보다 먼저 거절해야 기존 이메일도 새 이메일과 같은 응답을 받는다.
+        if (!signUpEnabled) {
+            throw new BusinessException(AccountErrorCode.ACCOUNT_SIGNUP_DISABLED);
+        }
+
         FieldViolations violations = new FieldViolations();
         EmailAddress email = violations.collect("email", () -> new EmailAddress(command.email()));
         violations.check("password", () -> PasswordPolicy.check(command.password()));

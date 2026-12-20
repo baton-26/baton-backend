@@ -47,6 +47,8 @@ export BATON_JWT_PRIVATE_KEY
 
 [데이터용 Compose](compose.data.yml)가 내부 네트워크를 만든 뒤 [앱용 Compose](compose.app.yml)가 백엔드를 해당 네트워크에 연결합니다. 개발용 `baton-local`과는 프로젝트, 포트, 데이터를 공유하지 않습니다.
 
+앱용 Compose는 신규 회원가입을 기본으로 닫습니다. 로컬 통합 시험에서 가입을 열려면 `.env.stack`에 `BATON_SIGNUP_ENABLED=true`를 지정하고 두 앱을 다시 생성합니다. 소문자 `true`만 허용합니다. IDE의 Spring `local` 프로필과 Next.js 개발 서버는 기존처럼 기본으로 가입을 허용합니다. 웹과 API를 함께 닫는 시험은 운영 빌드의 [로컬 배포 시험](../scripts/README.md#5-aws-없이-시험하기)을 사용합니다.
+
 ```sh
 docker compose --env-file .env.stack -f infra/docker/compose.data.yml up -d --wait
 docker compose --env-file .env.stack -f infra/docker/compose.app.yml up -d --wait

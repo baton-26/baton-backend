@@ -8,14 +8,36 @@ fetch_image() {
     timeout 120 docker pull "$1" >/dev/null
 }
 
-# 바뀐 컨테이너의 이미지와 Docker 상태 검사를 모두 확인한다.
+# 이미지, 상태 검사와 가입 설정을 확인한다. 다른 환경변수는 출력하지 않는다.
 verify_image() {
     local service=$1 image=$2 id expected actual
     id=$(app ps -q "$service") || return 1
     [[ -n "$id" ]] || return 1
     expected=$(docker image inspect --format '{{.Id}}' "$image") || return 1
     actual=$(docker inspect --format '{{.Image}} {{.State.Health.Status}} {{.Config.Image}}' "$id") || return 1
-    [[ "$actual" == "$expected healthy $image" ]]
+    [[ "$actual" == "$expected healthy $image" ]] || return 1
+    local flag='{{range .Config.Env}}{{if eq (index (split . "=") 0) "BATON_SIGNUP_ENABLED"}}{{.}}{{end}}{{end}}'
+    actual=$(docker inspect --format "$flag" "$id") || return 1
+    [[ "$actual" == "BATON_SIGNUP_ENABLED=${BATON_SIGNUP_ENABLED:?}" ]]
+}
+
+# 메일 주소 형식, 암호와 약관이 모두 유효하지 않아 가입이 열려 있어도 저장될 수 없는 요청이다.
+# 환경변수만 전달되고 구버전 API가 가입을 계속 받는 경우도 배포 성공으로 판정하지 않는다.
+probe_signup() {
+    local base="http://127.0.0.1:$BATON_HTTP_PORT" body status=403 code=ACCOUNT_SIGNUP_DISABLED
+    if [[ "$1" == true ]]; then
+        status=400
+        code=REQUEST_INVALID
+    fi
+    body=$(curl -sS --max-time 4 -H 'Content-Type: application/json' -w '\n%{http_code}' \
+        --data '{"email":"invalid","password":"","role":"OWNER","agreedTerms":[]}' \
+        "$base/api/v1/accounts") || return 1
+    [[ "${body##*$'\n'}" == "$status" ]] || return 1
+    # 가입이 열렸다면 단순 본문 오류가 아니라 가입 서비스의 이메일 형식 검사까지 도달해야 한다.
+    jq -e --arg code "$code" '
+        .code == $code and .instance == "/api/v1/accounts" and
+        ($code != "REQUEST_INVALID" or any(.errors[]?; .field == "email" and .code == "EMAIL"))
+    ' <<<"${body%$'\n'*}" >/dev/null 2>&1
 }
 
 # 실제 Nginx 경유 응답을 검사한다. 로그인 없이 읽는 업무 API가 없는 동안 로그인하지 않은 요청의 401로 확인한다.
@@ -41,7 +63,8 @@ probe() {
             *) false ;;
         esac >/dev/null 2>&1 || return 1
         code=$(curl -sS --max-time 4 -o /dev/null -w '%{http_code}' "$base/actuator/health") || return 1
-        [[ "$code" == 404 ]]
+        [[ "$code" == 404 ]] || return 1
+        probe_signup "$BATON_SIGNUP_ENABLED"
     fi
 }
 
@@ -86,6 +109,8 @@ record_success() {
 rollout() {
     local service=$1 sha=$2 file="$state/$1" repo="$registry/baton-$1"
     local current=- previous=- extra
+    # 배포 잠금 안에서 한 번만 읽는다. 같은 SHA의 재배포와 자동 복귀에도 이 값을 쓴다.
+    read_signup_setting
     if [[ -f "$file" ]]; then
         read -r current previous extra < "$file" || return 1
         [[ "$current" =~ ^[0-9a-f]{40}$ && -z "$extra" ]] || return 1
@@ -108,6 +133,11 @@ rollout() {
         echo "$service 배포 실패. 이전 정상 버전 복귀 확인 $current" >&2
     else
         echo "$service 배포와 복귀 모두 실패. 운영자 확인이 필요합니다." >&2
+        # 구버전이 가입을 계속 받는다고 확인된 경우에만 멈춘다. 단순 통신 장애와 구분한다.
+        if [[ "$service" == backend && "$BATON_SIGNUP_ENABLED" == false ]] && probe_signup true; then
+            echo "복귀한 API가 가입 중단 설정을 무시해 백엔드를 중지합니다." >&2
+            app stop backend || return 1
+        fi
     fi
     return 1
 }
