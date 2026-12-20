@@ -14,7 +14,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectHome=true
 ProtectSystem=strict
-Environment=PATH=/usr/local/bin:/usr/bin:/bin:/snap/bin
+Environment=PATH=/usr/local/bin:/usr/bin:/bin:/snap/aws-cli/current/bin
 Environment=AWS_MAX_ATTEMPTS=2
 ExecStart=/usr/bin/env python3 -B /opt/baton/monitoring/collector.py --publish
 TimeoutStartSec=55s

@@ -24,7 +24,7 @@ tar -cf - baton-monitoring.service baton-monitoring.timer | docker run --pull=ne
 bash infra/scripts/monitoring/package.sh "$BATON_ACCOUNT_ID" "$INSTANCE_ID" "$DATA_VOLUME_ID"
 ```
 
-2. 해당 EC2 하나에만 승인된 관리자 세션으로 실행한다. 설치 스크립트는 기존 파일을 덮어쓰지 않으며 발송이나 타이머 시작을 하지 않는다. 점검 결과의 FailedChecks, 5개 서비스 상태와 백업·WAL을 확인한다. 다음은 **서버에서 실행하는 명령**이다.
+2. 해당 EC2 하나에만 승인된 관리자 세션으로 실행한다. 설치 전에 [CLI 실행 검사](check-aws-cli.sh)가 임시 systemd 서비스에서 같은 PATH와 보호 옵션으로 `aws --version`을 실행한다. AWS CLI v2를 시작하지 못하면 설치를 중단한다. 기존 파일을 덮어쓰지 않으며 발송이나 타이머 시작을 하지 않는다. 점검 결과의 FailedChecks, 5개 서비스 상태와 백업·WAL을 확인한다. 다음은 **서버에서 실행하는 명령**이다.
 
 ```bash
 python3 -B /opt/baton/monitoring/collector.py
@@ -35,6 +35,14 @@ journalctl -u baton-monitoring.service --since '5 minutes ago'
 
 3. CloudWatch의 `Baton/Production`과 `/baton/prod/monitoring`에서 같은 인스턴스에 수집되는지 대조한다. 수집기는 매분 20초에 한 번 실행한다. 실제 문자 등록·발송·검증은 [운영 반영 순서](../../terraform/monitoring/README.md#운영-반영-순서)를 따른다.
 4. 수집기 복귀는 문자 동작을 먼저 끄고 `systemctl disable --now baton-monitoring.timer`로 예약을 중단한다. 이미 진행 중인 서비스 종료까지 확인한다. 백업·웹·데이터 서비스는 그대로 둔다. 새로 설치한 파일과 IAM 권한의 제거는 변경 계획을 확인한 뒤 진행한다.
+
+## 직접 점검만 성공하고 자동 전송이 실패할 때
+
+직접 실행한 수집기는 기본적으로 AWS에 전송하지 않는다. 설치 전 CLI 검사도 프로그램 시작만 확인한다. 전송 성공은 CloudWatch의 최신 지표와 요약 로그에서 확인한다.
+
+- Ubuntu에서 Snap으로 AWS CLI를 설치했다면 `/snap/bin/aws` 실행기가 홈 디렉터리 보호나 권한 상승 차단에 걸릴 수 있다. 점검 서비스는 일반 설치 경로를 먼저 보고, Snap 설치본은 `/snap/aws-cli/current/bin/aws`를 사용한다. 패키지 갱신 후 경로가 달라지면 실제 설치 위치를 확인한다. 보호 옵션은 유지한다.
+- 기존 서버는 설치 묶음을 다시 실행하지 않는다. 등록된 서비스 파일을 백업하고, [검토한 서비스 파일](baton-monitoring.service)과의 차이가 실행 경로 한 줄인지 확인한다. `systemd-analyze verify`로 검사한 파일을 `/etc/systemd/system/baton-monitoring.service`에 권한 0644로 반영한다.
+- `systemctl daemon-reload` 후 `systemctl start baton-monitoring.service`를 실행한다. 예약 실행에서도 매분 로그가 도착하고 `CollectorHealthy`가 1인지 확인한다. 변경 후 실행 실패 시 백업한 서비스 파일을 복원하고 다시 `systemctl daemon-reload`한다. 다른 서비스는 재시작할 필요가 없다.
 
 ## 첫 경보 기준과 장애 대응
 
