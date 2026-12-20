@@ -45,6 +45,7 @@ public record JobRequest(UUID id, UUID academyId, Integer publicNo, JobStatus st
             Predicate<String> containsName, Predicate<String> validRegion) {
         expect(version);
         return switch (event) {
+            case AUTO_PAUSED -> throw new IllegalArgumentException("자동 중지는 마감 작업에서만 처리합니다.");
             case OPENED, RESUMED -> {
                 if (status == JobStatus.OPEN) yield this;
                 require(status == (event == JobEvent.Type.OPENED ? JobStatus.DRAFT : JobStatus.PAUSED));
@@ -69,7 +70,14 @@ public record JobRequest(UUID id, UUID academyId, Integer publicNo, JobStatus st
         };
     }
 
-    /** 모집 상태와 게시판 설정을 바꿔도 강사와 대조할 조건 버전은 바뀌지 않는다. */
+    /** 마감 연장과 재개는 별개의 결정이다. 연장만으로 중지한 모집을 다시 열지 않는다. */
+    public JobRequest extendDeadline(long version, Instant requested, Instant now) {
+        expect(version);
+        require(status == JobStatus.OPEN || status == JobStatus.PAUSED);
+        return withState(status, details.extendDeadline(requested, now), now);
+    }
+
+    /** 모집 상태·게시판 설정·마감만 바꿔도 강사와 대조할 조건 버전은 바뀌지 않는다. */
     private JobRequest withState(JobStatus next, JobDetails form, Instant now) {
         if (status == next && details.equals(form)) {
             return this;

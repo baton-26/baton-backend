@@ -1,4 +1,8 @@
 baton:
+  job:
+    auto-pause:
+      # 마감 자체는 요청마다 검사한다. 백그라운드 작업은 상태와 알림을 정리한다.
+      delay: PT1M
   signup:
     # 운영에서는 가입을 명시적으로 열기 전까지 새 계정을 만들지 않는다.
     enabled: ${BATON_SIGNUP_ENABLED:false}

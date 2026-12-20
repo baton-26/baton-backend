@@ -8,7 +8,7 @@ public record JobEvent(UUID id, UUID jobRequestId, UUID actorId, Type type, int 
 
     /** 클라이언트가 임의의 사건을 입력하지 못하도록 서버가 요청 경로와 변경 내용으로 결정한다. */
     public enum Type {
-        OPENED, PAUSED, RESUMED, CLOSED, BOARD_ON, BOARD_OFF
+        OPENED, PAUSED, RESUMED, CLOSED, BOARD_ON, BOARD_OFF, AUTO_PAUSED
     }
 
     /** 저장한 공고에서 시각과 버전을 가져와 이력과 일치시킨다. */
