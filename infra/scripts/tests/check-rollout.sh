@@ -7,9 +7,13 @@ source "$bundle/scripts/runtime.sh"
 # shellcheck source=../deploy.sh
 source "$bundle/scripts/deploy.sh"
 
-[[ $# == 2 ]] || { echo "사용법: bash check-rollout.sh <backend-image> <frontend-image>" >&2; exit 2; }
-docker image inspect "$1" "$2" >/dev/null
+[[ $# == 2 || $# == 3 ]] || {
+    echo "사용법: bash check-rollout.sh <backend-image> <frontend-image> [가입 설정 도입 전 backend-image]" >&2
+    exit 2
+}
+docker image inspect "$@" >/dev/null
 root=$(mktemp -d /tmp/baton-cd.XXXXXXXX)
+home="$root"
 tag="baton-cd-$(openssl rand -hex 6)"
 app_project="$tag-app"
 data_project="$tag-data"
@@ -27,9 +31,12 @@ BATON_JWT_PRIVATE_KEY=$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:
     openssl pkcs8 -topk8 -nocrypt -outform DER | openssl base64 -A)
 export BATON_JWT_PRIVATE_KEY
 export BATON_BACKEND_IMAGE="$1" BATON_FRONTEND_IMAGE="$2"
+# 실제 메일을 보내지 않는다. 셸에 남은 가입 허용 값도 표시 파일이 없으면 무시해야 한다.
+export BATON_SES_ENABLED=false BATON_SES_USERNAME="" BATON_SES_PASSWORD="" BATON_SIGNUP_ENABLED=true
 a=$(openssl rand -hex 20)
 b=$(openssl rand -hex 20)
 bad=$(openssl rand -hex 20)
+legacy=$(openssl rand -hex 20)
 
 # 방금 만든 두 프로젝트가 종료된 경우에만 해당 임시 디렉터리를 지운다.
 cleanup() {
@@ -37,6 +44,7 @@ cleanup() {
     data down --timeout 30 >/dev/null 2>&1 || return 1
     docker image rm "$registry/baton-backend:$a" "$registry/baton-frontend:$a" \
         "$registry/baton-frontend:$b" "$registry/baton-backend:$bad" >/dev/null 2>&1 || true
+    docker image rm "$registry/baton-backend:$legacy" >/dev/null 2>&1 || true
     [[ "$root" =~ ^/tmp/baton-cd\.[a-zA-Z0-9]{8}$ ]] && rm -rf -- "$root"
 }
 trap cleanup EXIT
@@ -49,6 +57,27 @@ fetch_image() {
 # ID와 시작 시각을 함께 대조해 재생성과 재시작을 모두 감지한다.
 identity() {
     docker inspect --format '{{.Id}} {{.State.StartedAt}}' "$("$1" ps -q "$2")"
+}
+
+# 격리된 DB에서만 실제 가입 요청을 보낸다. 닫을 때는 방금 가입한 주소도 403이어야 한다.
+check_signup() {
+    local expected=$1 base="http://127.0.0.1:$BATON_HTTP_PORT" page button body result
+    [[ "$BATON_SIGNUP_ENABLED" == "$expected" ]]
+    page=$(curl -fsS --max-time 10 "$base/auth?mode=signup")
+    button=$(grep -Eo '<button[^>]*class="auth-submit"[^>]*>' <<<"$page")
+    [[ "$page" == *'이메일로 가입하기'* ]]
+    body=$(printf '{"email":"%s@example.invalid","password":"test-only-password","role":"OWNER","agreedTerms":[
+        {"type":"SERVICE_TERMS","version":"0.1"},{"type":"PRIVACY_POLICY","version":"0.1"}]}' "$tag")
+    result=$(curl -sS --max-time 10 -H 'Content-Type: application/json' -w '\n%{http_code}' \
+        --data "$body" "$base/api/v1/accounts")
+    if [[ "$expected" == true ]]; then
+        [[ "$button" != *disabled* && "${result##*$'\n'}" == 201 ]]
+        jq -e '.id != null' <<<"${result%$'\n'*}" >/dev/null
+    else
+        [[ "$button" == *disabled* && "${result##*$'\n'}" == 403 ]]
+        jq -e '.code == "ACCOUNT_SIGNUP_DISABLED"' <<<"${result%$'\n'*}" >/dev/null
+    fi
+    echo "가입 화면과 API 일치 확인 ($expected)"
 }
 
 docker tag "$1" "$registry/baton-backend:$a"
@@ -82,6 +111,18 @@ rollout frontend "$b"
 rollout frontend "$b"
 [[ "$(cat "$state/frontend")" == "$b $a" ]]
 [[ "$back" == "$(identity app backend)" ]]
+check_signup false
+
+# 같은 이미지라도 가입 설정을 바꾸면 각 앱을 따로 재배포해 반영할 수 있어야 한다.
+touch "$home/enable-signup"
+rollout backend "$a"
+back=$(identity app backend)
+rollout frontend "$b"
+[[ "$back" == "$(identity app backend)" ]]
+check_signup true
+
+# 닫는 도중 배포가 실패해도 이전 이미지가 새 설정(false)으로 복귀해야 한다.
+rm "$home/enable-signup"
 front=$(identity app frontend)
 if rollout backend "$bad"; then
     echo "응답이 잘못된 배포가 성공했습니다." >&2
@@ -92,6 +133,21 @@ probe backend
 probe frontend
 [[ "$(cat "$state/backend")" == "$a -" ]]
 [[ "$front" == "$(identity app frontend)" && "$proxy" == "$(identity app nginx)" ]]
+rollout frontend "$b"
+check_signup false
+[[ "$(cat "$state/frontend")" == "$b $a" ]]
 [[ "$pg" == "$(identity data postgres)" && "$redis" == "$(identity data redis)" ]]
 [[ "$(data exec -T redis redis-cli GET rehearsal:marker)" == retained ]]
 echo "독립 교체, 같은 버전 재실행, 실패 복귀, PostgreSQL·Redis·Nginx 유지 확인"
+
+# 가입 설정을 지원하지 않는 버전이 마지막 정상 이미지였던 최초 전환 상황을 재현한다.
+if [[ $# == 3 ]]; then
+    docker tag "$3" "$registry/baton-backend:$legacy"
+    record_success "$state/backend" "$legacy" -
+    if rollout backend "$bad"; then exit 1; fi
+    stopped=$(app ps -a -q backend)
+    [[ "$(docker inspect --format '{{.Config.Image}} {{.State.Running}}' "$stopped")" == "$registry/baton-backend:$legacy false" ]]
+    [[ "$(cat "$state/backend")" == "$legacy -" ]]
+    probe frontend
+    echo "가입 중단을 무시하는 구버전 복귀 거부 확인"
+fi

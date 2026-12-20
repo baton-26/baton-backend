@@ -24,10 +24,15 @@ fi
 server_context
 
 if [[ -L "$home/current" ]]; then
-    # 배포 도구만 갱신한다. DB·프록시 설정 변경에는 별도의 운영 절차가 필요하다.
-    diff -qr "$home/current/docker" "$bundle/docker"
-    diff -qr "$home/current/nginx" "$bundle/nginx"
+    # 실행 중인 컨테이너는 그대로 둔다. 새 가입 설정은 각 앱을 배포할 때 적용한다.
+    check_bundle_update "$home/current" "$bundle"
     [[ -s "$BATON_POSTGRES_DATA_DIR/18/docker/PG_VERSION" ]]
+    # 실행 중인 프록시의 마운트와 새 묶음이 어긋나지 않도록 공통 잠금 안에서 검사한다.
+    if [[ -f "$home/enable-https" ]]; then
+        for name in compose.yml nginx.conf; do
+            cmp "$home/current/scripts/https/$name" "$bundle/scripts/https/$name"
+        done
+    fi
 else
     # 이미 사용 중인 서버에 덮어쓰거나 비어 있지 않은 DB를 자동으로 초기화하지 않는다.
     contents=$(ls -A "$BATON_POSTGRES_DATA_DIR")

@@ -40,6 +40,11 @@ variables {
 run "isolated_server" {
   command = plan
 
+  # 로컬 운영 설정과 무관하게 SMTP를 사용하지 않는 경우도 검사한다.
+  variables {
+    enable_ses_smtp = false
+  }
+
   assert {
     condition = (
       aws_instance.server.instance_type == "t3.medium" &&
@@ -58,6 +63,13 @@ run "isolated_server" {
       toset(aws_network_interface.server.security_groups) == toset([aws_security_group.server.id])
     )
     error_message = "수신이 닫힌 보안 그룹과 고정 IP를 같은 인터페이스에 연결하세요."
+  }
+
+  assert {
+    condition = toset([
+      for rule in aws_security_group.server.egress : [rule.protocol, rule.from_port, rule.to_port]
+    ]) == toset([["tcp", 80, 80], ["tcp", 443, 443]])
+    error_message = "SMTP를 끄면 TCP 80·443 발신만 허용해야 합니다."
   }
 
   assert {
@@ -85,6 +97,25 @@ run "isolated_server" {
   }
 }
 
+# SMTP 활성화는 발신 포트만 추가한다. 외부에서 들어오는 연결은 계속 차단한다.
+run "smtp_enabled" {
+  command = plan
+
+  variables {
+    enable_ses_smtp = true
+  }
+
+  assert {
+    condition = (
+      length(aws_security_group.server.ingress) == 0 &&
+      toset([
+        for rule in aws_security_group.server.egress : [rule.protocol, rule.from_port, rule.to_port]
+      ]) == toset([["tcp", 80, 80], ["tcp", 443, 443], ["tcp", 587, 587]])
+    )
+    error_message = "SMTP를 켜면 수신은 차단하고 TCP 80·443·587 발신만 허용해야 합니다."
+  }
+}
+
 run "runtime_permissions" {
   command = plan
 
@@ -97,39 +128,63 @@ run "runtime_permissions" {
     error_message = "앱별 저장소를 분리하고 태그가 붙은 복귀 이미지를 보존하세요."
   }
 
+  # 순서와 관계없이 각 Sid에 허용된 작업과 대상을 따로 대조한다.
+  # IAM은 단일 작업과 리소스를 문자열로도 표현하므로 목록과 같은 집합으로 비교한다.
   assert {
-    condition = (
-      length(jsondecode(aws_iam_role_policy.server.policy).Statement) == 4 &&
-      alltrue([for s in jsondecode(aws_iam_role_policy.server.policy).Statement : s.Effect == "Allow"]) &&
-      toset(jsondecode(aws_iam_role_policy.server.policy).Statement[0].Action) == toset([
-        "ssm:UpdateInstanceInformation",
-        "ssmmessages:CreateControlChannel", "ssmmessages:CreateDataChannel",
-        "ssmmessages:OpenControlChannel", "ssmmessages:OpenDataChannel"
-      ]) &&
-      jsondecode(aws_iam_role_policy.server.policy).Statement[1].Action == "ecr:GetAuthorizationToken"
-    )
-    error_message = "전체 리소스에 허용할 작업은 SSM 채널과 ECR 인증으로 제한합니다."
+    condition = alltrue([
+      for statement in jsondecode(aws_iam_role_policy.server.policy).Statement : statement.Effect == "Allow"
+    ])
+    error_message = "EC2 실행 정책에는 허용할 권한만 명시해야 합니다."
   }
 
   assert {
     condition = (
-      toset(jsondecode(aws_iam_role_policy.server.policy).Statement[2].Resource) == toset([for repo in aws_ecr_repository.app : repo.arn]) &&
-      toset(jsondecode(aws_iam_role_policy.server.policy).Statement[2].Action) == toset([
-        "ecr:BatchCheckLayerAvailability", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"
-      ])
+      {
+        for statement in jsondecode(aws_iam_role_policy.server.policy).Statement :
+        statement.Sid => toset(flatten([statement.Action]))
+      } ==
+      {
+        ManageViaSSM = toset([
+          "ssm:UpdateInstanceInformation",
+          "ssmmessages:CreateControlChannel", "ssmmessages:CreateDataChannel",
+          "ssmmessages:OpenControlChannel", "ssmmessages:OpenDataChannel"
+        ])
+        AuthenticateToECR = toset(["ecr:GetAuthorizationToken"])
+        PullAppImages = toset([
+          "ecr:BatchCheckLayerAvailability", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"
+        ])
+        ReadDatabaseCredentials = toset(["ssm:GetParameter", "ssm:GetParameters"])
+        ReadJwtSigningKey       = toset(["ssm:GetParameter"])
+        ReadSesSmtpCredentials  = toset(["ssm:GetParameter"])
+      }
     )
-    error_message = "EC2는 두 앱의 저장소에서만 이미지를 내려받을 수 있어야 합니다."
+    error_message = "SSM·ECR 작업을 확인하세요. 일괄 조회는 DB·Redis에만 허용하고 JWT·SMTP는 개별 조회만 허용합니다."
   }
 
   assert {
     condition = (
-      toset(jsondecode(aws_iam_role_policy.server.policy).Statement[3].Action) == toset(["ssm:GetParameter", "ssm:GetParameters"]) &&
-      toset(jsondecode(aws_iam_role_policy.server.policy).Statement[3].Resource) == toset([
-        for key in ["BATON_DB_PASSWORD", "BATON_POSTGRES_ADMIN_PASSWORD", "BATON_REDIS_PASSWORD"] :
-        "arn:aws:ssm:ap-northeast-2:123456789012:parameter/baton/prod/${key}"
-      ])
+      {
+        for statement in jsondecode(aws_iam_role_policy.server.policy).Statement :
+        statement.Sid => toset(flatten([statement.Resource]))
+      } ==
+      {
+        ManageViaSSM      = toset(["*"])
+        AuthenticateToECR = toset(["*"])
+        PullAppImages     = toset([for repo in aws_ecr_repository.app : repo.arn])
+        ReadDatabaseCredentials = toset([
+          for key in ["BATON_DB_PASSWORD", "BATON_POSTGRES_ADMIN_PASSWORD", "BATON_REDIS_PASSWORD"] :
+          "arn:aws:ssm:ap-northeast-2:123456789012:parameter/baton/prod/${key}"
+        ])
+        ReadJwtSigningKey = toset([
+          "arn:aws:ssm:ap-northeast-2:123456789012:parameter/baton/prod/BATON_JWT_PRIVATE_KEY"
+        ])
+        ReadSesSmtpCredentials = toset([
+          "arn:aws:ssm:ap-northeast-2:123456789012:parameter/baton/prod/BATON_SES_USERNAME",
+          "arn:aws:ssm:ap-northeast-2:123456789012:parameter/baton/prod/BATON_SES_PASSWORD"
+        ])
+      }
     )
-    error_message = "Parameter Store 권한을 운영용 DB·Redis 비밀번호 세 개의 조회로 제한합니다."
+    error_message = "EC2의 이미지 조회는 두 ECR 저장소로, 비밀값 조회는 DB·Redis 3개, JWT 1개, SMTP 2개의 지정된 경로로 제한해야 합니다."
   }
 }
 

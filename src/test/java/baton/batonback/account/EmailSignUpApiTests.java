@@ -56,7 +56,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * <p>보안 필터, 공통 오류 처리, 트랜잭션, 커밋 뒤 이벤트를 실제 구성 그대로 거친다. 메일을 보내는 창구만
  * 가짜로 바꿔, 언제 어떤 값으로 불렸는지 확인한다. 테스트들이 같은 DB를 함께 쓰므로 이메일은 매번 새로 만든다.
  */
-@SpringBootTest
+@SpringBootTest(properties = "baton.signup.enabled=true")
 @AutoConfigureMockMvc
 @Import(DataStoreTestConfiguration.class)
 @ExtendWith(OutputCaptureExtension.class)
