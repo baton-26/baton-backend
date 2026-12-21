@@ -72,7 +72,7 @@ public class JobMapper {
     }
 
     /** 공고 변경용 도메인 객체로 복원한다. */
-    JobRequest read(JobRequestJpaEntity row) {
+    public JobRequest read(JobRequestJpaEntity row) {
         return new JobRequest(row.id, row.academyId, row.publicNo, row.status, details(row),
                 row.conditionVersion, row.conditionChangedAt, row.rowVersion, row.updatedAt);
     }
