@@ -16,6 +16,16 @@ class JpaAccountContact implements AccountContact {
 
     /** {@inheritDoc} */
     @Override
+    public boolean canReceiveRecommendation(UUID id) {
+        return em.createQuery("""
+                select count(a) from AccountJpaEntity a where a.id = :id and a.status = ACTIVE
+                and a.notifyNewMatch = true and a.notifyEmail = true
+                and a.email is not null and a.emailVerifiedAt is not null
+                """, Long.class).setParameter("id", id).getSingleResult() == 1;
+    }
+
+    /** {@inheritDoc} */
+    @Override
     public boolean canReceiveNotice(UUID id) {
         return em.createQuery("""
                 select count(a) from AccountJpaEntity a where a.id = :id and a.status = :status

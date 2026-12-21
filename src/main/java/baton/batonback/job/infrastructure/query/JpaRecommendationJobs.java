@@ -49,6 +49,13 @@ class JpaRecommendationJobs implements RecommendationJobs {
 
     /** {@inheritDoc} */
     @Override
+    public List<UUID> jobsOf(UUID academyId) {
+        return em.createQuery("select j.id from JobRequestJpaEntity j where j.academyId = :id", UUID.class)
+                .setParameter("id", academyId).getResultList();
+    }
+
+    /** {@inheritDoc} */
+    @Override
     public UUID academyOf(UUID jobId) {
         return em.createQuery("select j.academyId from JobRequestJpaEntity j where j.id = :id", UUID.class)
                 .setParameter("id", jobId).getSingleResult();

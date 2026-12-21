@@ -1,4 +1,9 @@
 baton:
+  matching:
+    capacity: 5
+    response-period: PT48H
+    retry-after: P14D
+    delay: PT10M
   job:
     auto-pause:
       # 마감 자체는 요청마다 검사한다. 백그라운드 작업은 상태와 알림을 정리한다.

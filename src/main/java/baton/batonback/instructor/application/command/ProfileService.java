@@ -3,6 +3,7 @@ package baton.batonback.instructor.application.command;
 import baton.batonback.account.api.InstructorAccounts;
 import baton.batonback.instructor.api.AcademyExcluded;
 import baton.batonback.instructor.api.InstructorConditionsChanged;
+import baton.batonback.instructor.api.SearchStarted;
 import baton.batonback.instructor.domain.ExcludedAcademy;
 import baton.batonback.instructor.domain.InstructorProfile;
 import baton.batonback.instructor.domain.InstructorRepository;
@@ -72,6 +73,9 @@ public class ProfileService {
         var result = previous.search(status, now());
         if (result != previous) {
             repository.save(previous, result);
+            if (status == InstructorProfile.Status.SEARCHING) {
+                events.publishEvent(new SearchStarted(id));
+            }
         }
         return result;
     }
