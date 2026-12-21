@@ -54,6 +54,8 @@ trap cleanup EXIT
 set -E
 trap 'echo "HTTPS 검사 실패 (${BASH_SOURCE[0]}:$LINENO)" >&2' ERR
 mkdir "$root/postgres" "$root/state" "$root/nginx"
+# PostgreSQL 18은 권한을 낮춘 뒤 마운트 지점을 통과한다. 바깥 임시 폴더와 실제 PGDATA는 0700이다.
+chmod 0755 "$root/postgres"
 echo local-https-verify-google-123456 > "$root/state/google-site-verification"
 openssl req -new -newkey rsa:2048 -nodes -x509 -days 2 -subj '/CN=Baton Test CA' \
     -addext basicConstraints=critical,CA:TRUE -keyout "$root/ca.key" -out "$root/ca.crt" 2>/dev/null
