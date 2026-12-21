@@ -119,3 +119,21 @@ bash infra/scripts/tests/check-rollout.sh baton-back:check baton-front:check
 | 배포 실패 | 두 번째 명령에서 잘못된 이미지를 배포하면 해당 앱만 직전 정상 이미지로 돌아온다. |
 
 [복구 시험](tests/recovery.sh)은 실행 직전에 임시 프로젝트와 컨테이너의 소속을 대조한다. 재시작 횟수와 Docker 상태 검사를 최대 120초 기다린 뒤 HTTPS 요청을 확인한다. 출력 시간에는 상태 검사 주기가 포함된다. 실제 EC2 중단 시간이나 복구 보장 시간으로 해석하지 않는다.
+
+### 7-4-3 k6 부하 시험
+
+기존 HTTPS 검사에 쓰는 두 이미지와 로컬 k6를 준비한다. 시험 코드의 Python 검사는 외부 연결을 사용하지 않는다.
+
+```bash
+python3 -B -m unittest discover -s infra/scripts/tests/load
+bash infra/scripts/tests/check-https.sh baton-back:check baton-front:check --load-local
+bash infra/scripts/tests/check-https.sh baton-back:check baton-front:check --load-local-full
+```
+
+첫 번째 Docker 실행은 2명으로 10초간 조회한다. 두 번째는 아래 전체 시나리오다. 두 시험 모두 자동으로 별도 프로젝트를 만들고 종료한다. 개인 k6 설정과 프록시를 비우고, 전용 호스트 `load.baton.invalid`를 루프백으로 지정한다. 로컬 k6에서만 임시 인증서 검증을 끄며, [EC2 시험](../terraform/load-test/README.md)은 사설 IP를 고정하고 임시 CA를 검증한다. 리디렉션을 따라가지 않는다.
+
+1. 원장과 강사의 임시 가입·인증을 확인한다. 새 DB에서 두 가상 계정을 바탕으로 서로 다른 ID를 가진 회원을 준비한다. 운영 데이터와 메일 발송은 사용하지 않는다.
+2. k6는 CSRF 토큰을 받은 뒤 회원별로 로그인하고 각자의 세션을 유지한다. 한 IP의 인증 제한을 지키도록 로그인 사이에 2.05초 쉰다. 로그인 POST 지연은 따로 기록한다.
+3. 10명, 50명, 100명까지 각각 10초간 늘리고 60초간 유지한다. 각 사용자는 홈, 역할별 이용 안내, 내 정보, 지역 목록을 번갈아 조회한다. 요청 사이에 0.8~1.2초 쉰다. 브라우저의 정적 파일 로드와 화면 렌더링은 포함하지 않는다.
+4. [시나리오](tests/load/scenario.js)는 HTTP 상태 외에도 회원 ID·역할과 지역 응답을 확인한다. 유지 구간별 조회 수를 60으로 나눠 초당 요청 수를 구한다. 응답 시간은 전송부터 수신 완료까지의 k6 요청 시간이다. p95는 요청의 95%가 그 시간 안에 끝났다는 뜻이다.
+5. 초기 통과 기준은 유지 구간별 오류율 1% 미만, 전체 조회 p95 1초 미만, 조회 수가 인원수의 4배 이상이다. 준비 후 누적 조회 오류율이 5% 이상이면 조기 종료한다. 이 수치는 시험 기준이며 서비스 보장치로 사용하지 않는다. EC2는 같은 측정 구간에서 [두 서버의 CPU와 가용 메모리](tests/load/sample.py)를 2초마다 확인한다.

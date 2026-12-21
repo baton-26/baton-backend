@@ -1,0 +1,10 @@
+# 일회용 설정만 Nginx에 읽기 전용으로 연결한다.
+services:
+  nginx:
+    volumes:
+      - type: bind
+        source: ${BATON_LOAD_CONF:?}
+        target: /etc/nginx/nginx.conf
+        read_only: true
+        bind:
+          create_host_path: false
