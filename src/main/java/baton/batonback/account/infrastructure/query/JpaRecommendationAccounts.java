@@ -18,9 +18,16 @@ class JpaRecommendationAccounts implements RecommendationAccounts {
     /** {@inheritDoc} */
     @Override
     public boolean activeOwner(UUID owner) {
-        return em.createQuery("""
-                select a.id from AccountJpaEntity a where a.id = :id and a.role = OWNER and a.status = ACTIVE
-                """, UUID.class).setParameter("id", owner).getSingleResultOrNull() != null;
+        return activeOwners(Set.of(owner)).contains(owner);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public Set<UUID> activeOwners(Collection<UUID> owners) {
+        if (owners.isEmpty()) return Set.of();
+        return Set.copyOf(em.createQuery("""
+                select a.id from AccountJpaEntity a where a.id in :ids and a.role = OWNER and a.status = ACTIVE
+                """, UUID.class).setParameter("ids", owners).getResultList());
     }
 
     /** {@inheritDoc} */

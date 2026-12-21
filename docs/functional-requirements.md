@@ -103,7 +103,7 @@
 | MATCH-02 | 과목·수강 대상 조합이나 근무 시간이 전혀 겹치지 않거나 같은 급여 단위가 없으면 제외합니다. 조정 가능한 차이는 해당 항목을 한쪽 이상이 협의할 수 있어야 허용합니다 | 서버 | [조건 대조](sequence/04-matching/01-recommendation-create.md) |
 | MATCH-03 | 차단한 상대, 제재 중인 회원, 제외할 학원, 이미 진행 중인 조합은 추천하지 않습니다 | 서버 | [추천 생성](sequence/04-matching/01-recommendation-create.md) |
 | MATCH-04 | 공고 하나에 자동 추천은 기본 5명까지 동시에 진행합니다. 응답 대기·일정 조율·일정 확정인 매칭을 모두 세고, 면접을 마치고 결과를 기다리는 매칭은 세지 않습니다. 자리가 비면 다음 강사를 추천합니다. 빈자리 보충이 겹치면 드물게 5명을 넘을 수 있으며 이를 허용합니다 | 서버 | [추천 생성](sequence/04-matching/01-recommendation-create.md) |
-| MATCH-05 | 조건 일치, 급여 근접, 확인 필요 중 하나와 어긋난 항목을 표시합니다. 급여만 협의가 필요하고 강사 희망액이 공고 상한을 10% 이내로 초과하면 급여 근접입니다 | 서버 | [추천 생성](sequence/04-matching/01-recommendation-create.md) |
+| MATCH-05 | 조건 일치, 급여 근접, 확인 필요 중 하나와 어긋난 항목을 표시합니다. 급여만 협의가 필요하고 강사 희망액이 공고 상한을 10% 이내로 초과하면 급여 근접입니다 | 서버 | [추천 생성](sequence/04-matching/01-recommendation-create.md) · [익명 추천 조회 API](recommendation-api.md) |
 | MATCH-06 | 받은 추천에 "면접 희망" 또는 "거절"로 응답합니다. 양쪽의 응답 기한은 같습니다 | 모두 | [추천 응답](sequence/04-matching/02-recommendation-response.md) |
 | MATCH-07 | 양쪽 모두 면접을 희망하면 매칭이 성사되어 면접 일정 단계로 갑니다 | 서버 | [추천 응답](sequence/04-matching/02-recommendation-response.md) |
 | MATCH-08 | 거절 시 즉시, 무응답 시 기한에 회차와 매칭을 종료하고 자리를 비웁니다. 양쪽에 결과를 표시하고 모집 중인 공고의 빈자리에 다른 후보 추천을 바로 시도합니다 | 서버 | [응답](sequence/04-matching/02-recommendation-response.md) · [만료](sequence/04-matching/03-response-expiry.md) |
