@@ -18,15 +18,27 @@ public interface MatchRepository {
     /** 기존 매칭을 잠그고 마지막 회차 번호만 읽는다. */
     Optional<MatchCase> lock(UUID job, UUID instructor);
 
+    /** 당사자에게만 잠금 순서상 먼저 필요한 강사 ID를 반환한다. */
+    Optional<UUID> participantInstructor(UUID matchId, UUID member);
+
+    /** 매칭 행을 먼저 잠그고 열린 회차 또는 마지막으로 끝난 회차를 가져온다. */
+    Optional<MatchCase.Current> lockCurrent(UUID matchId);
+
+    /** 최신 응답, 상태, 진행 이력과 성사된 면접을 한 번만 반영한다. */
+    void apply(MatchCase.Current current, MatchCase.Change change, Instant now);
+
     /** 신규 조합이나 매칭 번호가 중복되면 false를 반환한다. */
     boolean save(Recommendation recommendation, boolean first);
 
-    /** 강사 한 명이 응답 중인 추천의 공고를 매칭 ID 순으로 반환한다. */
-    List<UUID> respondingJobs(UUID instructor);
+    /** 학원 제외 여부를 확인할 진행 중 매칭과 공고의 식별자다. */
+    record Ongoing(UUID id, UUID job) {}
 
-    /** 해당 학원의 공고에 응답 중인 강사를 잠금 순서대로 확인한다. */
-    List<UUID> respondingInstructors(List<UUID> jobs);
+    /** 강사의 응답 대기와 면접 진행 매칭을 잠금 순서대로 조회한다. */
+    List<Ongoing> ongoing(UUID instructor);
 
-    /** 학원 제외로 응답을 닫고 알림 중복 방지에 쓸 회차 ID를 돌려준다. */
-    UUID closeExcluded(MatchCase closed, Instant now);
+    /** 학원 식별 정보가 바뀌면 추천·면접 진행 중인 강사를 재검사한다. */
+    List<UUID> ongoingInstructors(List<UUID> jobs);
+
+    /** 매칭을 잠근 뒤 일정 조율 중인 면접만 취소 대상으로 확인한다. */
+    boolean scheduling(UUID caseId);
 }

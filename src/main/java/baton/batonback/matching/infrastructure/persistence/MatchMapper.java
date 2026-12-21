@@ -47,14 +47,42 @@ class MatchMapper {
         return row;
     }
 
-    /** 대기는 이미 무응답 기한이 지났다면 그 기한부터 계산한다. */
-    void close(MatchCase closed, MatchCaseJpaEntity row, MatchRoundJpaEntity round, Instant now) {
-        Instant ended = now.isBefore(round.expiresAt) ? now : round.expiresAt;
-        row.state = closed.state();
-        row.closeReason = "NOT_MATCHED";
+    /** 마지막 회차의 두 응답은 업무 판단에만 쓰며 외부 응답으로 넘기지 않는다. */
+    MatchCase.Current current(MatchCaseJpaEntity row, MatchRoundJpaEntity round) {
+        return new MatchCase.Current(read(row, round.roundNo), round.id, round.sentAt, round.expiresAt,
+                intent(round.ownerIntent), intent(round.instructorIntent), round.closedAt);
+    }
+
+    /** 미응답은 그대로 비워 둔다. */
+    private MatchCase.Intent intent(String value) {
+        return value == null ? null : MatchCase.Intent.valueOf(value);
+    }
+
+    /** 새로 제출한 사람의 응답과 시각만 바꾸며 만료로 기존 응답을 덮어쓰지 않는다. */
+    void apply(MatchCaseJpaEntity row, MatchRoundJpaEntity round, MatchCase.Change change, Instant now) {
+        if (row.ownerId.equals(change.actor())) {
+            round.ownerIntent = change.intent().name();
+            round.ownerIntentAt = change.at();
+        } else if (row.instructorId.equals(change.actor())) {
+            round.instructorIntent = change.intent().name();
+            round.instructorIntentAt = change.at();
+        }
+        row.state = change.state();
         row.updatedAt = now;
-        row.closedAt = ended;
-        round.outcome = "NOT_MATCHED";
-        round.closedAt = ended;
+        if (row.state == MatchCase.State.RESPONDING) return;
+        // 면접 조율 단계의 취소가 이전 회차의 성사 기록을 덮어쓰지 않게 한다.
+        if (change.action() == MatchCase.Action.CANCELLED) {
+            row.closeReason = "INTERVIEW_CANCELLED";
+            row.closedAt = change.at();
+            return;
+        }
+        round.closedAt = change.at();
+        if (row.state == MatchCase.State.INTERVIEWING) {
+            round.outcome = "MATCHED";
+        } else {
+            round.outcome = "NOT_MATCHED";
+            row.closeReason = round.outcome;
+            row.closedAt = change.at();
+        }
     }
 }

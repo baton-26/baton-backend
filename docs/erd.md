@@ -544,7 +544,7 @@ erDiagram
 | `case_id` | 매칭 ID | UUID | FK → `match_case.id` | 선택 | 제약: `CHECK (num_nonnulls(case_id, job_request_id) = 1)` |
 | `job_request_id` | 구인 ID | UUID | FK → `job_request.id` | 선택 | 매칭 없이 공고에만 남기는 이력일 때 채웁니다.<br>제약: `CHECK (num_nonnulls(case_id, job_request_id) = 1)` |
 | `actor_id` | 기록자 ID | UUID | FK → `account.id` | 선택 |  |
-| `event_type` | 사건 종류 | TEXT |  | 필수 | 화면에서 확인한 값: RECOMMENDED(익명 추천 도착) / CONDITION_VIEWED(추천 조건 확인) / REPORTED(신고 접수) / OPERATOR_NOTICE(운영 안내 전송) / INTERNAL_MEMO(내부 메모). 2026-12-17에 추가한 값: EXCLUDED_AUTO_CLOSED(강사의 학원 제외로 매칭 자동 종료. 열람 범위는 항상 OPERATOR_ONLY) / HIRING_DISPUTED(채용 이의 접수) / HIRING_DISPUTE_RESOLVED(운영자 최종 결정. OPERATOR_ONLY로 담당자, 시각, 근거와 결과 기록). 나머지는 구현하면서 추가합니다. |
+| `event_type` | 사건 종류 | TEXT |  | 필수 | 화면에서 확인한 값: RECOMMENDED(익명 추천 도착) / INTENT_RECORDED(첫 희망, 운영자 전용) / MATCHED(면접 조율 시작) / MATCH_ENDED(일반 종료) / CONDITION_VIEWED(추천 조건 확인) / REPORTED(신고 접수) / OPERATOR_NOTICE(운영 안내 전송) / INTERNAL_MEMO(내부 메모). 2026-12-17에 추가한 값: EXCLUDED_AUTO_CLOSED(강사의 학원 제외로 매칭 자동 종료. 열람 범위는 항상 OPERATOR_ONLY) / HIRING_DISPUTED(채용 이의 접수) / HIRING_DISPUTE_RESOLVED(운영자 최종 결정. OPERATOR_ONLY로 담당자, 시각, 근거와 결과 기록). 나머지는 구현하면서 추가합니다. |
 | `visibility` | 열람 범위 | TEXT |  | 필수 | PARTIES(당사자에게 보임) / OPERATOR_ONLY(운영자만) |
 | `occurred_at` | 발생 시각 | TIMESTAMPTZ |  | 필수 |  |
 | `details` | 사건별 내용 | JSONB |  | 필수 |  |
@@ -565,6 +565,8 @@ erDiagram
 ```
 
 #### interview (첫 면접)
+
+6-5에서는 `case_id`, `state`, `schedule_version`을 먼저 생성합니다. 후보·장소·면접 진행 관련 칸은 해당 기능의 마이그레이션에서 추가합니다.
 
 한 매칭의 첫 면접 한 건입니다. 양쪽이 모두 면접을 희망한 시점(match_round.outcome = MATCHED)에 일정 조율 중(SCHEDULING) 상태로 만듭니다. 후보 시간, 선택한 후보, 재조율 회차를 구분합니다. match_case가 다시 추천되어 이 줄을 다시 쓰면 schedule_version을 올리고 선택한 후보·확인 시각·진행 기록을 비웁니다.
 
@@ -720,7 +722,7 @@ erDiagram
 | `id` | 알림 ID | UUID | PK | 필수 |  |
 | `recipient_id` | 수신자 ID | UUID | FK → `account.id` | 필수 | 제약: `UNIQUE (event_key, recipient_id)` |
 | `event_key` | 사건 중복방지 키 | TEXT |  | 필수 | 알림을 만든 사건의 ID와 알림 종류를 합친 값입니다(사건 ID 예: match_round.id, progress_event.id, verification_case.id, abuse_report.id). 같은 사건으로 같은 사람에게 알림이 두 번 만들어지지 않게 합니다.<br>제약: `UNIQUE (event_key, recipient_id)` |
-| `kind` | 알림 종류 | TEXT |  | 필수 | NEW_MATCH(추천 도착) / MATCH_ENDED(추천 종료) / RECONFIRM_REQUEST(조건 변경 뒤 다시 응답 요청) / RESPONSE_DUE_SOON(응답 기한 하루 전) / SLOT_SELECT_REQUEST(면접 후보 시간 선택 요청) / INTERVIEW_CONFIRMED(면접 일정 확정) / CONDITION_CHANGE_NOTICE(조건 변경 안내. 면접은 그대로 진행) / INTERVIEW_PLACE_CHANGED(면접 장소 변경. 강사에게만 보냄) / INTERVIEW_CANCELLED(면접 취소) / RESULT_RECORD_REQUEST(채용 결과 기록 요청) / HIRING_CONFIRM_REQUEST(채용 기록 확인 요청. 원장이 채용을 기록하면 강사에게 보냄) / HIRING_DISPUTED(채용 이의 접수, 원장) / HIRING_DISPUTE_RESOLVED(운영자 최종 결과, 양측) / JOB_AUTO_PAUSED(모집 마감이 지나 모집 중지됨. 원장에게 보냄) / VERIFICATION_RESULT(학원 심사 결과) / PROFILE_CHECK(프로필 확인 필요). 나머지는 구현하면서 추가합니다.<br>자기가 한 일은 본인에게 알리지 않습니다. 상대가 한 일과 서버가 자동으로 처리한 일을 알립니다. |
+| `kind` | 알림 종류 | TEXT |  | 필수 | NEW_MATCH(추천 도착) / MATCHED(양측 희망으로 면접 조율 시작) / MATCH_ENDED(추천 종료) / RECONFIRM_REQUEST(조건 변경 뒤 다시 응답 요청) / RESPONSE_DUE_SOON(응답 기한 하루 전) / SLOT_SELECT_REQUEST(면접 후보 시간 선택 요청) / INTERVIEW_CONFIRMED(면접 일정 확정) / CONDITION_CHANGE_NOTICE(조건 변경 안내. 면접은 그대로 진행) / INTERVIEW_PLACE_CHANGED(면접 장소 변경. 강사에게만 보냄) / INTERVIEW_CANCELLED(면접 취소) / RESULT_RECORD_REQUEST(채용 결과 기록 요청) / HIRING_CONFIRM_REQUEST(채용 기록 확인 요청. 원장이 채용을 기록하면 강사에게 보냄) / HIRING_DISPUTED(채용 이의 접수, 원장) / HIRING_DISPUTE_RESOLVED(운영자 최종 결과, 양측) / JOB_AUTO_PAUSED(모집 마감이 지나 모집 중지됨. 원장에게 보냄) / VERIFICATION_RESULT(학원 심사 결과) / PROFILE_CHECK(프로필 확인 필요). 나머지는 구현하면서 추가합니다.<br>자기가 한 일은 본인에게 알리지 않습니다. 상대가 한 일과 서버가 자동으로 처리한 일을 알립니다. |
 | `case_id` | 관련 매칭 ID | UUID | FK → `match_case.id` | 선택 |  |
 | `job_request_id` | 관련 공고 ID | UUID | FK → `job_request.id` | 선택 | 매칭이 없는 공고 알림(모집 상태, 운영 안내 등)을 공고에 연결합니다. |
 | `verification_id` | 관련 검수 ID | UUID | FK → `verification_case.id` | 선택 |  |
