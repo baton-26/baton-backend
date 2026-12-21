@@ -1,8 +1,8 @@
 #!/bin/bash
 # 새 프로젝트와 임시 CA를 사용한다. 실제 DNS, SES, 회원 데이터에 접근하지 않는다.
 set -euo pipefail
-[[ $# == 2 || ( $# == 3 && $3 == --recovery ) ]] || {
-    echo "check-https.sh <backend-image> <frontend-image> [--recovery]" >&2
+[[ $# == 2 || ( $# == 3 && $3 =~ ^--(recovery|load-local|load-local-full|load-ec2)$ ) ]] || {
+    echo "check-https.sh <backend-image> <frontend-image> [--recovery|--load-local|--load-local-full|--load-ec2]" >&2
     exit 2
 }
 # 로컬 소켓만 사용한다. 원격 Docker에서 장애 시험이나 임시 경로 마운트를 시도하지 않는다.
@@ -13,7 +13,14 @@ export NO_PROXY='*' no_proxy='*'
 cd "$(dirname "$0")/../../.."
 source infra/scripts/https/certificate.sh
 source infra/scripts/https/site.sh
-root=$(mktemp -d /tmp/baton-https.XXXXXXXX)
+# EC2에서만 일회용 데이터 디스크를 사용한다. 운영 서버나 루트 디스크로 대체하지 않는다.
+base=/tmp
+if [[ ${3:-} == --load-ec2 ]]; then
+    [[ -f /run/baton-load-target && ! -e /opt/baton && $(hostname -I) == *"10.74.3.10 "* ]]
+    mountpoint -q /data
+    base=/data
+fi
+root=$(mktemp -d "$base/baton-https.XXXXXXXX")
 home=$root
 app_project=baton-tls-$(openssl rand -hex 6)
 data_project=$app_project-data
@@ -41,12 +48,14 @@ cleanup() {
     if [[ -n $paused_redis ]]; then docker unpause "$paused_redis" >/dev/null 2>&1 || true; fi
     app down --timeout 10 >/dev/null || return 1
     data down --timeout 15 >/dev/null || return 1
-    if [[ $root =~ ^/tmp/baton-https[.][a-zA-Z0-9]{8}$ ]]; then rm -rf -- "$root"; fi
+    if [[ $root =~ ^/(tmp|data)/baton-https[.][a-zA-Z0-9]{8}$ ]]; then rm -rf -- "$root"; fi
 }
 trap cleanup EXIT
 set -E
 trap 'echo "HTTPS 검사 실패 (${BASH_SOURCE[0]}:$LINENO)" >&2' ERR
 mkdir "$root/postgres" "$root/state" "$root/nginx"
+# PostgreSQL 18은 권한을 낮춘 뒤 마운트 지점을 통과한다. 바깥 임시 폴더와 실제 PGDATA는 0700이다.
+chmod 0755 "$root/postgres"
 echo local-https-verify-google-123456 > "$root/state/google-site-verification"
 openssl req -new -newkey rsa:2048 -nodes -x509 -days 2 -subj '/CN=Baton Test CA' \
     -addext basicConstraints=critical,CA:TRUE -keyout "$root/ca.key" -out "$root/ca.crt" 2>/dev/null
@@ -59,7 +68,7 @@ test_pair() {
         -keyout "$folder/privkey.pem" -out "$root/server.csr" 2>/dev/null
     openssl x509 -req -in "$root/server.csr" -CA "$root/ca.crt" -CAkey "$root/ca.key" \
         -set_serial "$2" -days 1 -out "$folder/fullchain.pem" \
-        -extfile <(echo 'subjectAltName=DNS:baton26.kr,DNS:www.baton26.kr') 2>/dev/null
+        -extfile <(echo 'subjectAltName=DNS:baton26.kr,DNS:www.baton26.kr,DNS:load.baton.invalid') 2>/dev/null
     cat "$folder/fullchain.pem" "$folder/privkey.pem" > "$root/$1.pem"
     chmod 644 "$root/$1.pem"
 }
@@ -197,6 +206,11 @@ signup_and_login INSTRUCTOR
 remember_test_accounts
 check_accounts
 echo '원장과 강사 가입, 테스트용 이메일 인증, CSRF 없는 로그인 거부와 세션 격리 확인'
+if [[ ${3:-} == --load-* ]]; then
+    source "$bundle/scripts/tests/load/target.sh"
+    serve_load_test "$3"
+    exit 0
+fi
 serving "$root/first/fullchain.pem"
 activate_pair "$root/second.pem"
 serving "$root/second/fullchain.pem"
