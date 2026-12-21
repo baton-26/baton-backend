@@ -12,6 +12,12 @@
 | 6 | `POST /api/v1/interviews/{id}/confirm` | 해당 원장 | `200` 일정 확정 |
 | 7 | `POST /api/v1/interviews/{id}/reschedule` | 원장·강사 | `200` 기존 일정 해제 |
 | 8 | `POST /api/v1/interviews/{id}/cancel` | 원장·강사 | `200` 면접 취소 |
+| 9 | `GET /api/v1/accounts/me/contact` | 강사 | `200` 본인 연락처와 버전 |
+| 10 | `PATCH /api/v1/accounts/me/contact` | 강사 | `200` 본인 성명·연락처 저장 |
+| 11 | `GET /api/v1/interviews/{id}/disclosure` | 원장·강사 | `200` 본인 미리보기 |
+| 12 | `POST /api/v1/interviews/{id}/disclosure/consent` | 원장·강사 | `200` 본인 동의와 공개 가능 여부 |
+| 13 | `GET /api/v1/interviews/{id}/disclosure/status` | 원장·강사 | `200` 현재 유효한 동의 상태 |
+| 14 | `PATCH /api/v1/interviews/{id}/venue` | 원장 | `200` 변경 후 원장 미리보기 |
 
 `id`는 매칭 UUID다. `matchNo`는 화면에 표시할 익명 번호다. `scheduleVersion`은 이번 면접의 일정 회차로, 추천 회차와 독립적으로 바뀐다.
 
@@ -168,6 +174,7 @@
 
 - 원장 본인의 상세에만 최상위 `venue`가 추가된다. 직접 지정한 장소 또는 학원 주소다. 강사용 상세와 양쪽 목록에 장소·주소·장소 유형 필드는 없다. 양쪽 모두 상대의 이름, 연락처, 회원·학원 ID와 자유 문구는 받지 않는다.
 - 제시가 저장되면 강사에게 `SLOT_SELECT_REQUEST`를 남긴다. 조율 중 마지막 후보까지 만료되면 정기 점검에서 원장에게 `SLOT_REPROPOSE_REQUEST`를 회차당 한 번 남긴다. 점검 전에 다시 제시하거나 확정·취소되면 지난 회차에는 알리지 않는다.
+
 ## 강사의 선택과 다른 일정 요청
 
 | POST 경로 | JSON 요청 | 처리 |
@@ -193,12 +200,67 @@
 두 요청의 본문은 동일하다. 최신 상세에 표시된 값을 그대로 보낸다. 선택한 시간이 없을 때는 `selectedSlotId`가 `null`이다.
 
 ```json
-{"scheduleVersion":1,"state":"CONFIRMED","selectedSlotId":"ca9e1b30-0e3b-4757-9d20-ee913ddccced"}
+{"scheduleVersion":1,"state":"CONFIRMED","selectedSlotId":"d23c2933-9d94-4d12-9c04-504ee17a3aa4"}
 ```
 
 - 강사가 선택한 뒤에는 양측 누구나 재조율할 수 있다. 선택 전에는 강사의 `request-slots`를 사용한다. 기존 일정과 동의가 즉시 해제된다고 요청 전에 안내한다. 성공 시 `SCHEDULING`과 다음 회차를 받는다. 원장 제시, 강사 선택, 원장 확인을 다시 진행한다.
 - 취소는 조율 중이거나 확정 후 시작 전이면 가능하다. 상대의 승인을 기다리지 않는다. 성공 시 `CANCELLED`로 응답하고 매칭을 종료한다. 상대에게만 취소 사실을 알린다. 학원 제외도 시작 전이면 같은 방식으로 취소하되 제외 사실을 알리지 않는다.
 - 두 응답 모두 `id`, `scheduleVersion`, `state`, `selectedSlotId`를 반환한다. 회차·상태·선택이 바뀌었거나 확정한 시간이 시작된 경우 `409`를 받으면 다시 조회한다. 직후 동일한 요청을 반복해도 이력·알림이 늘지 않는다.
+
+## 강사 본인 연락처
+
+`GET /api/v1/accounts/me/contact`의 결과는 아래와 같은 형태다. 가입 직후 `name`과 `phone`은 비어 있을 수 있다. 같은 경로에 `PATCH`로 두 값과 조회했던 `infoVersion`을 보낸다.
+
+```json
+{"infoVersion":1,"name":"테스트강사","phone":"010-0000-0001"}
+```
+
+성명은 80자 이내다. 전화번호는 공백과 하이픈을 지운 8~11자리 숫자로 저장한다. 실제 값이 바뀌면 버전이 오르고 기존 강사 동의가 종료된다. 문자 인증은 하지 않는다. 저장 후 미리보기를 다시 읽어 본인 번호를 확인하고 면접별로 동의한다.
+
+## 정보 공개 동의
+
+1. **본인 미리보기**에서 `own`의 실제 값과 `notice`를 표시한다. `counterpartFields`는 상대가 공개할 항목의 종류다. 원장의 `own`에는 `academyName`, `academyContact`, `venue`만, 강사에게는 `name`, `phone`만 있다. 학원 연락처는 담당자 번호다. `complete`가 거짓이면 본인 정보를 먼저 채운다.
+2. **동의 제출**은 본인이 체크한 뒤 아래처럼 `agree`와 미리보기의 `preview` 객체만 보낸다. 연락처나 장소 원문은 보내지 않는다. 아래는 성명과 연락처를 처음 저장한 강사의 예다.
+3. **상태 조회**와 제출 결과는 `myConsent`와 `bothConsented`뿐이다. 두 번째 동의가 성립할 때 두 사람에게 `DISCLOSURE_READY`를 한 번씩 남긴다. 이 API에서는 양측이 동의해도 상대 원문이 나오지 않는다. 실제 열람은 [7-6의 별도 절차](sequence/05-interviews/06-private-info-read.md)에서 다룬다.
+
+```json
+{
+  "agree": true,
+  "preview": {
+    "scheduleVersion": 1,
+    "slotId": "d23c2933-9d94-4d12-9c04-504ee17a3aa4",
+    "fields": ["NAME", "PHONE"],
+    "noticeVersion": "v1",
+    "accountInfoVersion": 2,
+    "academyInfoVersion": null,
+    "venueVersion": null,
+    "revision": 0
+  }
+}
+```
+
+원장의 `fields`는 `["ACADEMY_NAME","ACADEMY_CONTACT","VENUE"]`이고 학원·장소 버전도 함께 보낸다. `revision`은 해당 당사자의 종료된 동의 수다. 숫자를 직접 만들지 않는다. 이전 동의가 종료되면 같은 내용도 새로 확인해야 한다. 양식·회차·후보·입력 버전이 바뀌면 `409`를 받고 미리보기부터 다시 시작한다.
+
+| 변경 사유 | 기존 동의 처리 |
+| --- | --- |
+| 강사 성명·연락처 또는 학원 담당자 연락처 | 정보를 바꾼 쪽만 종료 |
+| 재조율·면접 취소·학원 제외·학원 재검수 | 양쪽 종료. 제외를 풀거나 재승인해도 자동 복구하지 않는다. |
+| 원장이 면접 장소만 변경 | 기존 동의와 일정 유지. 강사에게 주소 없이 `INTERVIEW_PLACE_CHANGED`로 안내 |
+| 차단·제재·계정 비활성·학원 미승인 | 자격 확인에서 접근을 차단한다. 추후 차단·탈퇴 기능 구현 시 동의 종료도 연결한다. |
+
+## 면접 장소 변경
+
+확정한 면접 시작 전까지 원장이 `PATCH /api/v1/interviews/{id}/venue`에 현재 미리보기의 네 값과 새 장소를 보낸다. 빈 문자열로 보내면 학원 주소를 쓴다. 변경 후 이전 장소를 본 원장이 제출한 동의는 거절한다.
+
+```json
+{
+  "scheduleVersion": 1,
+  "slotId": "d23c2933-9d94-4d12-9c04-504ee17a3aa4",
+  "venueVersion": 0,
+  "academyInfoVersion": 1,
+  "venue": "면접실 2"
+}
+```
 
 ## 오류 처리
 
@@ -206,7 +268,7 @@
 | --- | --- |
 | `400 REQUEST_INVALID` | 후보 수, 시각·길이·겹침, 양의 회차 번호, 페이지 크기와 커서를 확인한다. |
 | `401 AUTH_LOGIN_REQUIRED` | 로그인을 확인한다. |
-| `403 AUTH_FORBIDDEN` | 원장만 후보를 제시하고 강사만 선택하거나 다른 후보를 요청할 수 있다. 운영자는 당사자 조회를 사용할 수 없다. |
+| `403 AUTH_FORBIDDEN` | 원장만 제시·확정·장소 변경을, 강사만 선택·다른 시간 요청·본인 연락처 입력을 할 수 있다. 운영자는 대리 동의할 수 없다. |
 | `404 RESOURCE_NOT_FOUND` | 없는 면접이나 접근할 수 없는 면접을 목록에서 제거한다. 제한 사유를 추측해 표시하지 않는다. |
 | `409 STATE_CONFLICT` | 현재 회차·진행 상태와 후보를 다시 확인한다. 기본 주소가 없으면 직접 장소를 정한다. |
 

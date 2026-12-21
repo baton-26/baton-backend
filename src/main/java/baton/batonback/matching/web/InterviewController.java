@@ -30,7 +30,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-/** 면접이 성사된 당사자의 일정 조회와 원장의 후보 제시를 처리한다. */
+/** 성사된 면접의 조회, 후보 제시와 선택, 확정, 재조율과 취소를 처리한다. */
 @RestController
 @RequestMapping("/api/v1/interviews")
 @RequiredArgsConstructor

@@ -51,6 +51,6 @@ public final class InterviewResult {
         var job = snapshot.offer();
         return new Summary(row.id(), row.matchNo(), row.matchedAt(), row.state(), row.version(),
                 job.region(), job.subjects(), job.grades(), schedule.needsProposal(now), times, selected, scheduling && selected != null,
-                row.ownerConfirmedAt(), "CONFIRMED".equals(row.state()));
+                row.ownerConfirmedAt(), "CONFIRMED".equals(row.state()) && !"UNDER_REVIEW".equals(row.hiringOutcome()));
     }
 }

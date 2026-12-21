@@ -18,7 +18,7 @@ public interface RecommendationViews {
     record Viewer(UUID id, boolean owner) {
 
         /** 클라이언트가 지정한 필터나 역할을 사용하지 않는다. */
-        static Viewer from(CurrentUser user) {
+        public static Viewer from(CurrentUser user) {
             return switch (user.role()) {
                 case "OWNER" -> new Viewer(user.id(), true);
                 case "INSTRUCTOR" -> new Viewer(user.id(), false);

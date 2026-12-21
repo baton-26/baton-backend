@@ -1,6 +1,6 @@
 # 바톤 ERD v3
 
-설계 도면 기준일 2026-12-19 · 구현 설명 갱신 2026-12-21 · PostgreSQL · 테이블 29개, 칸 304개, 외래 키 59개
+설계 도면 기준일 2026-12-19 · 구현 설명 갱신 2026-12-22 · PostgreSQL · 테이블 29개, 칸 304개, 외래 키 59개
 
 이 문서는 [ERDCloud의 바톤 MVP v3](https://www.erdcloud.com/d/Mpda2qQJioX3scryQ)의 설계 도면을 바탕으로 작성했습니다. 표의 집계는 원본 설계 기준이며, 단계별 구현 내용과 알림·이력 값은 백엔드 기준으로 덧붙였습니다. 실제 테이블은 [Flyway 마이그레이션](../src/main/resources/db/migration)에서 확인할 수 있습니다.
 
@@ -544,7 +544,7 @@ erDiagram
 | `case_id` | 매칭 ID | UUID | FK → `match_case.id` | 선택 | 제약: `CHECK (num_nonnulls(case_id, job_request_id) = 1)` |
 | `job_request_id` | 구인 ID | UUID | FK → `job_request.id` | 선택 | 매칭 없이 공고에만 남기는 이력일 때 채웁니다.<br>제약: `CHECK (num_nonnulls(case_id, job_request_id) = 1)` |
 | `actor_id` | 기록자 ID | UUID | FK → `account.id` | 선택 |  |
-| `event_type` | 사건 종류 | TEXT |  | 필수 | 화면에서 확인한 값: RECOMMENDED(익명 추천 도착) / INTENT_RECORDED(첫 희망, 운영자 전용) / MATCHED(면접 조율 시작) / SLOTS_PROPOSED(후보 제시) / SLOTS_EXPIRED(후보 전체 만료 안내) / MATCH_ENDED(일반 종료) / CONDITION_VIEWED(추천 조건 확인) / REPORTED(신고 접수) / OPERATOR_NOTICE(운영 안내 전송) / INTERNAL_MEMO(내부 메모). 2026-12-17에 추가한 값: EXCLUDED_AUTO_CLOSED(강사의 학원 제외로 매칭 자동 종료. 열람 범위는 항상 OPERATOR_ONLY) / HIRING_DISPUTED(채용 이의 접수) / HIRING_DISPUTE_RESOLVED(운영자 최종 결정. OPERATOR_ONLY로 담당자, 시각, 근거와 결과 기록). 나머지는 구현하면서 추가합니다. |
+| `event_type` | 사건 종류 | TEXT |  | 필수 | 화면에서 확인한 값: RECOMMENDED(익명 추천 도착) / INTENT_RECORDED(첫 희망, 운영자 전용) / MATCHED(면접 조율 시작) / SLOTS_PROPOSED(후보 제시) / SLOTS_EXPIRED(후보 전체 만료 안내) / SLOT_SELECTED(강사 선택) / OTHER_SLOTS_REQUESTED(다른 후보 요청) / INTERVIEW_CONFIRMED(일정 확정) / INTERVIEW_RESCHEDULED(재조율) / INTERVIEW_CANCELLED(직접 취소) / INTERVIEW_PLACE_CHANGED(장소 변경) / MATCH_ENDED(일반 종료) / CONDITION_VIEWED(추천 조건 확인) / REPORTED(신고 접수) / OPERATOR_NOTICE(운영 안내 전송) / INTERNAL_MEMO(내부 메모). 2026-12-17에 추가한 값: EXCLUDED_AUTO_CLOSED(강사의 학원 제외로 매칭 자동 종료. 열람 범위는 항상 OPERATOR_ONLY) / HIRING_DISPUTED(채용 이의 접수) / HIRING_DISPUTE_RESOLVED(운영자 최종 결정. OPERATOR_ONLY로 담당자, 시각, 근거와 결과 기록). 나머지는 구현하면서 추가합니다. |
 | `visibility` | 열람 범위 | TEXT |  | 필수 | PARTIES(당사자에게 보임) / OPERATOR_ONLY(운영자만) |
 | `occurred_at` | 발생 시각 | TIMESTAMPTZ |  | 필수 |  |
 | `details` | 사건별 내용 | JSONB |  | 필수 |  |
@@ -603,6 +603,8 @@ erDiagram
 
 #### disclosure_consent (정보 공개 동의)
 
+[7-5 마이그레이션](../src/main/resources/db/migration/matching/V20261221235800__create_disclosure_consent.sql)에서 매칭·후보 복합 외래 키와 매칭·당사자별 활성 동의 한 건 제약을 적용합니다. [동의 API](interview-api.md)의 `revision`은 해당 측의 종료 동의 수, `venueVersion`은 이 매칭의 장소 변경 이력 수입니다. 미리보기 검사에 쓰며 개인정보와 별도 버전 칸을 추가하지 않습니다.
+
 한 당사자가 특정 상대·일정·정보 버전에 대해 직접 동의한 기록입니다. 원장과 강사의 동의를 각각 저장합니다. 별도 열람 권한 테이블 없이 현재 양측 동의·일정·정보 버전과 이용 상태로 열람 가능 여부를 판단합니다. 면접 장소(interview.venue)를 바꾸는 것은 동의를 종료하지 않습니다. 채용 이의 접수 시 양측의 유효한 동의를 종료하며, 운영자 결정 뒤에도 복구하지 않습니다.
 
 | 칸 | 뜻 | 타입 | 키 | 필수 | 설명 |
@@ -610,7 +612,7 @@ erDiagram
 | `id` | 공개 동의 ID | UUID | PK | 필수 |  |
 | `case_id` | 매칭 ID | UUID | FK → `match_case.id` | 필수 |  |
 | `side` | 동의자 측 | TEXT |  | 필수 | OWNER(원장) / INSTRUCTOR(강사) |
-| `slot_id` | 동의한 일정 ID | UUID | FK → `interview_slot.id` | 필수 |  |
+| `slot_id` | 동의한 일정 ID | UUID | 복합 FK | 필수 | `(case_id, slot_id)` → `interview_slot(case_id, id)` |
 | `fields` | 공개 허용 항목 | TEXT[] |  | 필수 | 동의할 때 화면에 보여 준 공개 항목 목록입니다. 첫 버전은 묶음 동의라 원장은 학원명·학원 연락처·면접 장소, 강사는 이름·연락처로 고정이며 항목을 고르는 기능은 없습니다. |
 | `notice_version` | 안내문 버전 | TEXT |  | 필수 |  |
 | `account_info_version` | 계정 정보 버전 | INTEGER |  | 필수 |  |
@@ -724,7 +726,7 @@ erDiagram
 | `id` | 알림 ID | UUID | PK | 필수 |  |
 | `recipient_id` | 수신자 ID | UUID | FK → `account.id` | 필수 | 제약: `UNIQUE (event_key, recipient_id)` |
 | `event_key` | 사건 중복방지 키 | TEXT |  | 필수 | 알림을 만든 사건의 ID와 알림 종류를 합친 값입니다(사건 ID 예: match_round.id, progress_event.id, verification_case.id, abuse_report.id). 같은 사건으로 같은 사람에게 알림이 두 번 만들어지지 않게 합니다.<br>제약: `UNIQUE (event_key, recipient_id)` |
-| `kind` | 알림 종류 | TEXT |  | 필수 | NEW_MATCH(추천 도착) / MATCHED(양측 희망으로 면접 조율 시작) / MATCH_ENDED(추천 종료) / RECONFIRM_REQUEST(조건 변경 뒤 다시 응답 요청) / RESPONSE_DUE_SOON(응답 기한 하루 전) / SLOT_SELECT_REQUEST(강사에게 면접 후보 시간 선택 요청) / SLOT_REPROPOSE_REQUEST(전체 만료 뒤 원장에게 새 후보 요청) / SLOT_SELECTED(강사의 시간 선택) / OTHER_SLOTS_REQUESTED(강사의 다른 일정 요청) / INTERVIEW_CONFIRMED(면접 일정 확정) / CONDITION_CHANGE_NOTICE(조건 변경 안내. 면접은 그대로 진행) / INTERVIEW_PLACE_CHANGED(면접 장소 변경. 강사에게만 보냄) / INTERVIEW_CANCELLED(면접 취소) / RESULT_RECORD_REQUEST(채용 결과 기록 요청) / HIRING_CONFIRM_REQUEST(채용 기록 확인 요청. 원장이 채용을 기록하면 강사에게 보냄) / HIRING_DISPUTED(채용 이의 접수, 원장) / HIRING_DISPUTE_RESOLVED(운영자 최종 결과, 양측) / JOB_AUTO_PAUSED(모집 마감이 지나 모집 중지됨. 원장에게 보냄) / VERIFICATION_RESULT(학원 심사 결과) / PROFILE_CHECK(프로필 확인 필요). 나머지는 구현하면서 추가합니다.<br>자기가 한 일은 본인에게 알리지 않습니다. 상대가 한 일과 서버가 자동으로 처리한 일을 알립니다. |
+| `kind` | 알림 종류 | TEXT |  | 필수 | NEW_MATCH(추천 도착) / MATCHED(양측 희망으로 면접 조율 시작) / MATCH_ENDED(추천 종료) / RECONFIRM_REQUEST(조건 변경 뒤 다시 응답 요청) / RESPONSE_DUE_SOON(응답 기한 하루 전) / SLOT_SELECT_REQUEST(강사에게 면접 후보 시간 선택 요청) / SLOT_REPROPOSE_REQUEST(전체 만료 뒤 원장에게 새 후보 요청) / SLOT_SELECTED(강사의 시간 선택) / OTHER_SLOTS_REQUESTED(강사의 다른 일정 요청) / INTERVIEW_CONFIRMED(면접 일정 확정) / INTERVIEW_RESCHEDULED(재조율) / DISCLOSURE_READY(양측 동의 성립) / CONDITION_CHANGE_NOTICE(조건 변경 안내. 면접은 그대로 진행) / INTERVIEW_PLACE_CHANGED(면접 장소 변경. 강사에게만 보냄) / INTERVIEW_CANCELLED(면접 취소) / RESULT_RECORD_REQUEST(채용 결과 기록 요청) / HIRING_CONFIRM_REQUEST(채용 기록 확인 요청. 원장이 채용을 기록하면 강사에게 보냄) / HIRING_DISPUTED(채용 이의 접수, 원장) / HIRING_DISPUTE_RESOLVED(운영자 최종 결과, 양측) / JOB_AUTO_PAUSED(모집 마감이 지나 모집 중지됨. 원장에게 보냄) / VERIFICATION_RESULT(학원 심사 결과) / PROFILE_CHECK(프로필 확인 필요). 나머지는 구현하면서 추가합니다.<br>자기가 한 일은 본인에게 알리지 않습니다. 상대가 한 일과 서버가 자동으로 처리한 일을 알립니다. |
 | `case_id` | 관련 매칭 ID | UUID | FK → `match_case.id` | 선택 |  |
 | `job_request_id` | 관련 공고 ID | UUID | FK → `job_request.id` | 선택 | 매칭이 없는 공고 알림(모집 상태, 운영 안내 등)을 공고에 연결합니다. |
 | `verification_id` | 관련 검수 ID | UUID | FK → `verification_case.id` | 선택 |  |

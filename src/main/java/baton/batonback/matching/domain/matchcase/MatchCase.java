@@ -26,7 +26,7 @@ public record MatchCase(UUID id, UUID jobId, UUID owner, UUID instructor, int nu
 
     /** 매칭 잠금 뒤 읽은 최신 회차다. 응답 판단에 익명 조건 사본 전체는 필요하지 않다. */
     public record Current(MatchCase match, UUID roundId, Instant sentAt, Instant expiresAt,
-            Intent ownerIntent, Intent instructorIntent, Instant closedAt) {
+            Intent ownerIntent, Intent instructorIntent, Instant closedAt, String hiringOutcome) {
 
         /** 로그인한 당사자의 응답만 고른다. */
         public Intent choice(UUID member) {
@@ -63,13 +63,41 @@ public record MatchCase(UUID id, UUID jobId, UUID owner, UUID instructor, int nu
         /** 현재 성사된 매칭에서만 기존 선택이나 확정 일정을 해제한다. */
         public InterviewSchedule reschedule(InterviewSchedule schedule, InterviewSchedule.Seen seen, Instant now) {
             requireMatched();
+            if (hiringOutcome != null) throw new BusinessException(CommonErrorCode.STATE_CONFLICT);
             return schedule.reschedule(seen, now);
         }
 
         /** 당사자가 취소할 때도 최신 면접의 진행 상태를 검사한다. */
         public InterviewSchedule cancel(InterviewSchedule schedule, InterviewSchedule.Seen seen, Instant now) {
             requireMatched();
+            if (hiringOutcome != null) throw new BusinessException(CommonErrorCode.STATE_CONFLICT);
             return schedule.cancel(seen, now);
+        }
+
+        /** 현재 성사된 확정 일정과 양쪽 확인이 있어야 한다. 채용 이의 검토 중에는 공개하지 않는다. */
+        public void requireDisclosure(InterviewSchedule schedule) {
+            requireMatched();
+            if ("UNDER_REVIEW".equals(hiringOutcome) || !"CONFIRMED".equals(schedule.state())
+                    || schedule.selectedSlotId() == null || schedule.ownerConfirmedAt() == null
+                    || schedule.instructorConfirmedAt() == null
+                    || schedule.slots().stream().noneMatch(s -> s.id().equals(schedule.selectedSlotId()))) {
+                throw new BusinessException(CommonErrorCode.STATE_CONFLICT);
+            }
+        }
+
+        /** 확정 후보와 두 계정, 해당 학원의 정보 버전을 같은 매칭에 묶는다. */
+        public Disclosure disclosure(InterviewSchedule schedule, int ownerVersion, int instructorVersion,
+                int academyVersion, List<Disclosure.Consent> active) {
+            requireDisclosure(schedule);
+            return new Disclosure(match.id(), schedule.version(), schedule.selectedSlotId(), ownerVersion,
+                    instructorVersion, academyVersion, List.copyOf(active));
+        }
+
+        /** 면접 전 장소 변경은 양측이 확인한 시간 자체를 바꾸지 않는다. */
+        public InterviewSchedule relocate(InterviewSchedule schedule, int version, UUID slot, String venue, Instant now) {
+            requireDisclosure(schedule);
+            if (hiringOutcome != null) throw new BusinessException(CommonErrorCode.STATE_CONFLICT);
+            return schedule.relocate(version, slot, venue, now);
         }
 
         /** 과거의 면접이 남아 있어도 최신 추천이 성사된 경우만 허용한다. */
@@ -99,7 +127,7 @@ public record MatchCase(UUID id, UUID jobId, UUID owner, UUID instructor, int nu
             return new Change(Action.EXPIRED, State.CLOSED, null, null, expiresAt);
         }
 
-        /** 학원 제외는 응답 중이면 거절, 면접을 조율 중이면 취소다. 이미 기한이 지났다면 만료가 우선한다. */
+        /** 학원 제외는 응답 중이면 거절, 면접 시작 전이면 취소다. 이미 기한이 지났다면 만료가 우선한다. */
         public Change exclude(Instant now) {
             if (due(now)) return expire(now);
             if (open()) return new Change(Action.EXCLUDED, State.CLOSED, match.instructor, Intent.DECLINE, now);
@@ -131,6 +159,14 @@ public record MatchCase(UUID id, UUID jobId, UUID owner, UUID instructor, int nu
 
     /** 한 번에 저장할 매칭과 신규 회차다. */
     public record Recommendation(MatchCase match, Round round) {}
+
+    /** 정보 변경은 그 정보를 제공하는 당사자의 동의만 끝낸다. 나머지 사유는 양측에 적용한다. */
+    public List<Disclosure.Consent> ending(List<Disclosure.Consent> active, Disclosure.End reason, UUID actor) {
+        return active.stream().filter(c -> c.caseId().equals(id))
+                .filter(c -> reason != Disclosure.End.INFO_CHANGED
+                        || actor.equals(c.side() == Disclosure.Side.OWNER ? owner : instructor))
+                .toList();
+    }
 
     /** 처음 추천하는 조합에는 새 매칭 ID와 익명 번호를 부여한다. */
     public static MatchCase begin(UUID job, UUID owner, UUID instructor, int number, Instant now) {
