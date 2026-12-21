@@ -1,5 +1,6 @@
 package baton.batonback.matching.web;
 
+import baton.batonback.matching.application.command.InterviewDecisions;
 import baton.batonback.matching.application.command.InterviewProposals;
 import baton.batonback.matching.application.query.InterviewQuery;
 import baton.batonback.matching.application.query.InterviewResult.Detail;
@@ -34,6 +35,27 @@ class InterviewController {
 
     private final InterviewQuery query;
     private final InterviewProposals proposals;
+    private final InterviewDecisions decisions;
+
+    /** 화면에서 본 회차와 서버가 발급한 후보 ID다. */
+    record Choice(@NotNull @Positive Integer scheduleVersion, @NotNull UUID slotId) {}
+
+    /** 새 후보를 요청할 현재 회차다. */
+    record Round(@NotNull @Positive Integer scheduleVersion) {}
+
+    /** 강사가 한 후보를 선택해 원장의 확인을 기다린다. */
+    @PostMapping("/{id}/select-slot")
+    InterviewDecisions.Result select(@AuthenticationPrincipal CurrentUser user, @PathVariable UUID id,
+            @Valid @RequestBody Choice body) {
+        return decisions.select(user, id, body.scheduleVersion(), body.slotId());
+    }
+
+    /** 어느 시간도 맞지 않는 강사가 다른 후보를 요청한다. */
+    @PostMapping("/{id}/request-slots")
+    InterviewDecisions.Result requestOthers(@AuthenticationPrincipal CurrentUser user, @PathVariable UUID id,
+            @Valid @RequestBody Round body) {
+        return decisions.requestOthers(user, id, body.scheduleVersion());
+    }
 
     /** 한 후보의 시작과 종료는 시간대가 포함된 시각으로 받는다. */
     record Interval(@NotNull Instant startAt, @NotNull Instant endAt) {}

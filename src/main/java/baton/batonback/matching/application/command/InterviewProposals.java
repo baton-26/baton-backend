@@ -1,7 +1,6 @@
 package baton.batonback.matching.application.command;
 
 import baton.batonback.academy.api.OwnedAcademies;
-import baton.batonback.instructor.api.RecommendationInstructors;
 import baton.batonback.matching.application.query.InterviewAccess;
 import baton.batonback.matching.domain.matchcase.InterviewSchedule.Time;
 import baton.batonback.matching.domain.matchcase.InterviewSchedules;
@@ -26,7 +25,7 @@ public class InterviewProposals {
 
     private final MatchRepository matches;
     private final InterviewSchedules schedules;
-    private final RecommendationInstructors instructors;
+    private final InterviewLock lock;
     private final InterviewAccess access;
     private final OwnedAcademies academies;
     private final MatchNotifications notifications;
@@ -39,28 +38,21 @@ public class InterviewProposals {
     @Transactional
     public Result propose(CurrentUser user, UUID id, int version, List<Time> times, String venue) {
         var owner = user.require("OWNER");
-        var teacher = matches.participantInstructor(id, owner)
-                .orElseThrow(() -> new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND));
-        if (!instructors.lock(teacher)) throw new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND);
-        var current = matches.lockCurrent(id)
-                .orElseThrow(() -> new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND));
+        var locked = lock.acquire(user, id);
+        var current = locked.current();
         var match = current.match();
-        if (!owner.equals(match.owner())) throw new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND);
-        var academy = access.approvedAcademy(match, clock.instant());
-        if (academy == null) throw new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND);
-        var schedule = schedules.current(id)
-                .orElseThrow(() -> new BusinessException(CommonErrorCode.STATE_CONFLICT));
+        var schedule = locked.schedule();
 
         // 비어 있는 장소는 해당 공고의 학원 주소를 참조한다. 주소를 후보마다 복사하지 않는다.
         if (venue == null || venue.isBlank()) {
-            var address = academies.interviewAddress(owner, academy);
+            var address = academies.interviewAddress(owner, locked.academy());
             if (address == null || address.isBlank()) throw new BusinessException(CommonErrorCode.STATE_CONFLICT);
         }
         var now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         var proposal = current.propose(schedule, version, times, venue, now);
         if (!proposal.equals(schedule)) {
             schedules.save(match, proposal, now);
-            notifications.selectSlot(id, proposal.version(), teacher, now);
+            notifications.selectSlot(id, proposal.version(), match.instructor(), now);
         }
         return new Result(id, proposal.version(), proposal.slots().stream().map(slot -> slot.id()).toList());
     }

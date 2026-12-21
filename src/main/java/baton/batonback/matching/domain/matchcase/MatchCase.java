@@ -38,8 +38,25 @@ public record MatchCase(UUID id, UUID jobId, UUID owner, UUID instructor, int nu
         /** 현재 회차의 양측 희망을 확인한 매칭에서만 원장이 면접 일정을 제시한다. */
         public InterviewSchedule propose(InterviewSchedule schedule, int version, List<InterviewSchedule.Time> times,
                 String venue, Instant now) {
-            if (!matched()) throw new BusinessException(CommonErrorCode.STATE_CONFLICT);
+            requireMatched();
             return schedule.propose(version, times, venue, now);
+        }
+
+        /** 강사의 선택은 해당 후보에 대한 강사 본인의 일정 확인이다. */
+        public InterviewSchedule select(InterviewSchedule schedule, int version, UUID slot, Instant now) {
+            requireMatched();
+            return schedule.select(version, slot, now);
+        }
+
+        /** 선택할 시간이 없으면 원장이 새로 제시할 수 있게 한다. */
+        public InterviewSchedule requestOthers(InterviewSchedule schedule, int version, Instant now) {
+            requireMatched();
+            return schedule.requestOthers(version, now);
+        }
+
+        /** 과거의 면접이 남아 있어도 최신 추천이 성사된 경우만 허용한다. */
+        public void requireMatched() {
+            if (!matched()) throw new BusinessException(CommonErrorCode.STATE_CONFLICT);
         }
 
         /** 예전에 성사됐던 면접이 새 추천 회차에 섞이지 않도록 최신 응답도 대조한다. */
