@@ -4,6 +4,8 @@ baton:
     response-period: PT48H
     retry-after: P14D
     delay: PT10M
+    # 기한은 응답할 때도 검사한다. 이 주기는 사전 안내와 만료 정리에만 쓴다.
+    deadline-delay: PT1M
   job:
     auto-pause:
       # 마감 자체는 요청마다 검사한다. 백그라운드 작업은 상태와 알림을 정리한다.
