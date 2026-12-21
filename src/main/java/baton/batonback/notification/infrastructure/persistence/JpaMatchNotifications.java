@@ -97,6 +97,12 @@ class JpaMatchNotifications implements MatchNotifications {
         insert(owner, match, "SLOT_REPROPOSE_REQUEST", match + ":" + version, now);
     }
 
+    /** 수신자가 동일해도 실제 진행 이력이 다르면 별개의 결정이다. */
+    @Override
+    public void interview(UUID match, UUID event, UUID recipient, InterviewNotice kind, Instant now) {
+        insert(recipient, match, kind.name(), event, now);
+    }
+
     /** 제외 여부는 일반 면접 취소와 구별하지 않는다. */
     @Override
     public void cancelled(UUID match, UUID recipient, UUID round, Instant now) {

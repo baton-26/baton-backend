@@ -33,15 +33,15 @@ class JpaInterviewSchedules implements InterviewSchedules {
                 """, InterviewSlotJpaEntity.class).setParameter("id", caseId)
                 .setParameter("version", row.scheduleVersion).getResultList().stream()
                 .map(s -> new Slot(s.id, new Time(s.startAt, s.endAt))).toList();
-        return Optional.of(new InterviewSchedule(row.state, row.scheduleVersion, row.venue, slots));
+        return Optional.of(new InterviewSchedule(row.state, row.scheduleVersion, row.venue, slots,
+                row.selectedSlotId, row.instructorConfirmedAt));
     }
 
     /** 일정 회차와 장소를 반영하고 새로 제시한 후보만 추가한다. */
     @Override
     public void save(MatchCase match, InterviewSchedule schedule, Instant now) {
         var row = em.find(InterviewJpaEntity.class, match.id());
-        row.scheduleVersion = schedule.version();
-        row.venue = schedule.venue();
+        write(row, schedule);
         for (var slot : schedule.slots()) {
             var candidate = new InterviewSlotJpaEntity();
             candidate.id = slot.id();
@@ -61,6 +61,43 @@ class JpaInterviewSchedules implements InterviewSchedules {
                 """).setParameter("id", UUID.randomUUID()).setParameter("caseId", match.id())
                 .setParameter("actor", match.owner()).setParameter("now", now)
                 .setParameter("version", schedule.version()).executeUpdate();
+    }
+
+    /** 새 후보 제시와 일정 변경에 같은 매핑을 사용해 지난 회차의 선택이 남지 않게 한다. */
+    private void write(InterviewJpaEntity row, InterviewSchedule schedule) {
+        row.state = schedule.state();
+        row.scheduleVersion = schedule.version();
+        row.venue = schedule.venue();
+        row.selectedSlotId = schedule.selectedSlotId();
+        row.instructorConfirmedAt = schedule.instructorConfirmedAt();
+    }
+
+    /** 과거 회차의 후보를 수정하지 않고 변경 결과의 회차와 선택만 이력에 남긴다. */
+    @Override
+    public UUID update(UUID caseId, InterviewSchedule schedule, UUID actor, InterviewSchedule.Event event, Instant now) {
+        write(em.find(InterviewJpaEntity.class, caseId), schedule);
+        var id = UUID.randomUUID();
+        em.createNativeQuery("""
+                insert into progress_event (id, case_id, actor_id, event_type, visibility, occurred_at, details)
+                values (:id, :caseId, :actor, :event, 'PARTIES', :now,
+                    jsonb_strip_nulls(jsonb_build_object('scheduleVersion', cast(:version as integer),
+                                                        'slotId', cast(:slot as uuid))))
+                """).setParameter("id", id).setParameter("caseId", caseId).setParameter("actor", actor)
+                .setParameter("event", event.name()).setParameter("now", now)
+                .setParameter("version", schedule.version()).setParameter("slot", schedule.selectedSlotId())
+                .executeUpdate();
+        return id;
+    }
+
+    /** 요청 직후의 같은 회차·처리자·행동인 경우만 재전송으로 판단한다. */
+    @Override
+    public boolean recorded(UUID caseId, int version, UUID actor, InterviewSchedule.Event event) {
+        return em.createNativeQuery("""
+                select 1 from progress_event where case_id = :caseId and actor_id = :actor and event_type = :event
+                    and details->>'scheduleVersion' = :version limit 1
+                """).setParameter("caseId", caseId).setParameter("actor", actor)
+                .setParameter("event", event.name()).setParameter("version", Integer.toString(version))
+                .getSingleResultOrNull() != null;
     }
 
     /** 같은 회차를 다시 점검해도 최초의 만료 이력과 알림만 남긴다. */

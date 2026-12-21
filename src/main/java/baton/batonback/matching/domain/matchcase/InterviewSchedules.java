@@ -13,6 +13,12 @@ public interface InterviewSchedules {
     /** 원장이 제시한 장소, 후보 세 개와 진행 이력을 저장한다. */
     void save(MatchCase match, InterviewSchedule schedule, Instant now);
 
+    /** 현재 일정과 이력을 함께 반영하고 알림 중복 방지에 쓸 사건 ID를 돌려준다. */
+    UUID update(UUID caseId, InterviewSchedule schedule, UUID actor, InterviewSchedule.Event event, Instant now);
+
+    /** 회차를 바꾼 직후 같은 사람이 보낸 재전송인지 확인한다. */
+    boolean recorded(UUID caseId, int version, UUID actor, InterviewSchedule.Event event);
+
     /** 아직 처리하지 않은 일정 회차에서만 만료 이력을 기록한다. */
     boolean recordExpiry(UUID caseId, int version, Instant now);
 }

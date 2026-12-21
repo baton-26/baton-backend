@@ -42,7 +42,7 @@ class JpaInterviewViews implements InterviewViews {
         String cursor = after == null ? "" : " and (r.closedAt, r.id) < (:time, :round)";
         var query = em.createQuery("""
                 select m.id, r.id, m.jobRequestId, m.ownerId, m.instructorId, m.matchNo,
-                       r.closedAt, i.state, i.scheduleVersion
+                       r.closedAt, i.state, i.scheduleVersion, i.selectedSlotId, i.instructorConfirmedAt
                 from MatchCaseJpaEntity m join InterviewJpaEntity i on i.caseId = m.id
                     join MatchRoundJpaEntity r on r.caseId = m.id
                 where %s = :viewer and m.state = INTERVIEWING and i.state in ('SCHEDULING', 'CONFIRMED')

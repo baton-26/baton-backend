@@ -1,5 +1,6 @@
 package baton.batonback.matching;
 
+import baton.batonback.matching.application.command.InterviewDecisions;
 import baton.batonback.matching.application.command.InterviewProposals;
 import baton.batonback.matching.application.command.RecommendationBatch;
 import baton.batonback.matching.application.command.RecommendationResponses;
@@ -9,9 +10,12 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 /** 실제 추천과 양측 응답을 거친 테스트 전용 면접 한 건을 준비한다. */
 abstract class InterviewSupport extends RecommendationSupport {
@@ -21,6 +25,7 @@ abstract class InterviewSupport extends RecommendationSupport {
     @Autowired protected RecommendationBatch batch;
     @Autowired protected RecommendationResponses responses;
     @Autowired protected InterviewProposals proposals;
+    @Autowired protected InterviewDecisions decisions;
     protected UUID id;
     protected Instant start;
     protected List<Time> times;
@@ -48,6 +53,19 @@ abstract class InterviewSupport extends RecommendationSupport {
         responses.respond(owner, caseId, round, Intent.WANT);
         responses.respond(instructor(), caseId, round, Intent.WANT);
         return caseId;
+    }
+
+    /** 로그인한 당사자의 면접 변경 요청을 실제 인증 필터로 보낸다. */
+    protected ResultActions decision(UUID actor, String action, String body) throws Exception {
+        return mvc.perform(post("/api/v1/interviews/" + id + "/" + action)
+                .header("Authorization", bearer(actor)).contentType(MediaType.APPLICATION_JSON).content(body));
+    }
+
+    /** 강사와 원장이 같은 시간과 회차를 지목하도록 요청 본문을 만든다. */
+    protected String choice(int version, UUID slot) {
+        return """
+                {"scheduleVersion":%d,"slotId":"%s"}
+                """.formatted(version, slot);
     }
 
     /** 다른 테스트의 매칭을 제외한 결과만 센다. */

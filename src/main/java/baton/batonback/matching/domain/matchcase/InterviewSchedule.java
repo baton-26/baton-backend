@@ -9,7 +9,16 @@ import java.util.Objects;
 import java.util.UUID;
 
 /** 매칭에 속한 면접의 현재 일정이다. 장소가 비어 있으면 해당 학원의 주소를 사용한다. */
-public record InterviewSchedule(String state, int version, String venue, List<Slot> slots) {
+public record InterviewSchedule(String state, int version, String venue, List<Slot> slots,
+        UUID selectedSlotId, Instant instructorConfirmedAt) {
+
+    /** 원장에게서 새 후보를 받은 직후에는 선택이 없다. */
+    public InterviewSchedule(String state, int version, String venue, List<Slot> slots) {
+        this(state, version, venue, slots, null, null);
+    }
+
+    /** 진행 이력으로 남길 일정 변경 종류다. */
+    public enum Event { SLOT_SELECTED, OTHER_SLOTS_REQUESTED }
 
     private static final int SLOT_COUNT = 3;
     private static final int HALF_HOUR_SECONDS = 30 * 60;
@@ -45,6 +54,45 @@ public record InterviewSchedule(String state, int version, String venue, List<Sl
         }
     }
 
+    /** 확정 전에 시작한 선택은 효력을 잃는다. 남은 후보는 점검 작업을 기다리지 않고 선택할 수 있다. */
+    public UUID effectiveSelection(Instant now) {
+        if (selectedSlotId == null || !"SCHEDULING".equals(state)) return selectedSlotId;
+        return slots.stream().anyMatch(slot -> slot.id().equals(selectedSlotId) && slot.upcoming(now))
+                ? selectedSlotId : null;
+    }
+
+    /** 현재 제시된 후보 하나를 선택한다. 유효한 선택을 다른 후보로 덮어쓰지 않는다. */
+    InterviewSchedule select(int expected, UUID slotId, Instant now) {
+        requireScheduling(expected);
+        var chosen = effectiveSelection(now);
+        if (slotId != null && slotId.equals(chosen)) return this;
+        if (chosen != null || slots.stream().noneMatch(slot -> slot.id().equals(slotId) && slot.upcoming(now))) {
+            throw new BusinessException(CommonErrorCode.STATE_CONFLICT);
+        }
+        return new InterviewSchedule(state, version, venue, slots, slotId, now);
+    }
+
+    /** 제시된 후보 중 선택할 시간이 없는 강사가 원장에게 새 회차를 요청한다. */
+    InterviewSchedule requestOthers(int expected, Instant now) {
+        requireScheduling(expected);
+        if (needsProposal(now) || effectiveSelection(now) != null) {
+            throw new BusinessException(CommonErrorCode.STATE_CONFLICT);
+        }
+        return nextRound();
+    }
+
+    /** 이전 후보는 저장소에 보존하고 새 회차에 대한 응답만 초기화한다. */
+    private InterviewSchedule nextRound() {
+        return new InterviewSchedule("SCHEDULING", version + 1, null, List.of());
+    }
+
+    /** 이미 끝나거나 교체된 회차의 요청으로 현재 일정을 바꿀 수 없다. */
+    private void requireScheduling(int expected) {
+        if (!"SCHEDULING".equals(state) || version != expected) {
+            throw new BusinessException(CommonErrorCode.STATE_CONFLICT);
+        }
+    }
+
     /** 아직 후보를 제시하지 않은 회차와 모두 만료된 회차를 구분한다. */
     public boolean expired(Instant now) {
         return "SCHEDULING".equals(state) && !slots.isEmpty() && !slots.getLast().upcoming(now);
@@ -57,9 +105,7 @@ public record InterviewSchedule(String state, int version, String venue, List<Sl
 
     /** 같은 제출은 기존 후보 ID를 돌려준다. 모두 만료된 뒤 새로 제시할 때만 회차를 올린다. */
     InterviewSchedule propose(int expectedVersion, List<Time> times, String place, Instant now) {
-        if (!"SCHEDULING".equals(state) || expectedVersion != version) {
-            throw new BusinessException(CommonErrorCode.STATE_CONFLICT);
-        }
+        requireScheduling(expectedVersion);
         if (times == null || times.size() != SLOT_COUNT || times.stream().anyMatch(Objects::isNull)) {
             throw new BusinessException(CommonErrorCode.REQUEST_INVALID);
         }

@@ -27,6 +27,8 @@
       "subjects": ["ART"],
       "grades": ["ELEM_HIGH", "ELEM_LOW"],
       "needsProposal": true,
+      "selectedSlotId": null,
+      "awaitingOwnerConfirmation": false,
       "slots": []
     }
   ],
@@ -37,7 +39,7 @@
 | 화면에서 확인할 값 | 의미 |
 | --- | --- |
 | `SCHEDULING`과 빈 `slots` | 아직 후보를 제시하지 않았다. 원장은 새 후보를 입력할 수 있다. |
-| `available` | 조율 중이고 현재 시각이 해당 후보 시작 전이면 참이다. |
+| `available` | 조율 중에 유효한 선택이 없고 현재 시각이 해당 후보 시작 전이면 참이다. |
 | `needsProposal` | 조율 중이며 아직 제시하지 않았거나 모든 후보가 만료됐다. 원장에게 입력 화면을 열어 준다. |
 | `CONFIRMED` | 일정이 확정되어 추가 제시와 선택을 할 수 없다. 확정 처리 자체는 후속 단계다. |
 
@@ -88,6 +90,8 @@
     "subjects": ["ART"],
     "grades": ["ELEM_HIGH", "ELEM_LOW"],
     "needsProposal": false,
+    "selectedSlotId": null,
+    "awaitingOwnerConfirmation": false,
     "slots": [
       {
         "id": "ca9e1b30-0e3b-4757-9d20-ee913ddccced",
@@ -155,7 +159,18 @@
 
 - 원장 본인의 상세에만 최상위 `venue`가 추가된다. 직접 지정한 장소 또는 학원 주소다. 강사용 상세와 양쪽 목록에 장소·주소·장소 유형 필드는 없다. 양쪽 모두 상대의 이름, 연락처, 회원·학원 ID와 자유 문구는 받지 않는다.
 - 제시가 저장되면 강사에게 `SLOT_SELECT_REQUEST`를 남긴다. 조율 중 마지막 후보까지 만료되면 정기 점검에서 원장에게 `SLOT_REPROPOSE_REQUEST`를 회차당 한 번 남긴다. 점검 전에 다시 제시하거나 확정·취소되면 지난 회차에는 알리지 않는다.
-- 7-1은 서비스 내 알림까지 처리한다. 강사의 선택, 원장의 최종 확정, 일반 재조율과 정보 공개 동의는 후속 기능이다.
+## 강사의 선택과 다른 일정 요청
+
+| POST 경로 | JSON 요청 | 처리 |
+| --- | --- | --- |
+| `/api/v1/interviews/{id}/select-slot` | `{"scheduleVersion":1,"slotId":"d23c2933-9d94-4d12-9c04-504ee17a3aa4"}` | 현재 후보 중 하나를 고르고 원장의 확인을 기다린다. |
+| `/api/v1/interviews/{id}/request-slots` | `{"scheduleVersion":1}` | 선택 가능한 후보가 남았지만 모두 맞지 않을 때 다음 회차로 넘어간다. |
+
+두 요청 모두 성공하면 `200`과 `id`, `scheduleVersion`, `state`, `selectedSlotId`를 반환한다. 당사자인 강사만 제출할 수 있다. 다른 면접의 후보, 이전 회차, 시작된 후보, 유효한 선택을 바꾸는 요청은 `409`로 거절한다.
+
+- 선택 후에도 상태는 `SCHEDULING`이다. 목록과 상세에서 `awaitingOwnerConfirmation`이 참이 되고 `selectedSlotId`에 선택한 ID가 표시된다. 같은 선택을 반복해도 알림은 한 번만 저장한다.
+- 선택한 시간이 확정 전에 시작하면 선택 표시가 사라진다. 남은 유효 후보를 고르거나 다른 일정을 요청할 수 있다. 전부 만료되면 기존 재제시 절차를 따른다.
+- 다른 일정 요청은 회차를 하나 올리고 선택과 장소를 비운다. 원장은 새 번호로 후보를 제시한다. 새 회차에 후보가 등록되기 전 같은 요청을 재전송해도 회차가 다시 올라가지 않는다.
 
 ## 오류 처리
 
@@ -163,7 +178,7 @@
 | --- | --- |
 | `400 REQUEST_INVALID` | 후보 수, 시각·길이·겹침, 양의 회차 번호, 페이지 크기와 커서를 확인한다. |
 | `401 AUTH_LOGIN_REQUIRED` | 로그인을 확인한다. |
-| `403 AUTH_FORBIDDEN` | 원장만 후보를 제시할 수 있다. 운영자는 당사자 조회를 사용할 수 없다. |
+| `403 AUTH_FORBIDDEN` | 원장만 후보를 제시하고 강사만 선택하거나 다른 후보를 요청할 수 있다. 운영자는 당사자 조회를 사용할 수 없다. |
 | `404 RESOURCE_NOT_FOUND` | 없는 면접이나 접근할 수 없는 면접을 목록에서 제거한다. 제한 사유를 추측해 표시하지 않는다. |
 | `409 STATE_CONFLICT` | 현재 회차·진행 상태와 후보를 다시 확인한다. 기본 주소가 없으면 직접 장소를 정한다. |
 
