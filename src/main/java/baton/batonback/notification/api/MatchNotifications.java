@@ -1,6 +1,8 @@
 package baton.batonback.notification.api;
 
 import java.time.Instant;
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 /** 매칭 상태를 바꾸는 트랜잭션 안에서 양측의 추천 알림을 기록한다. */
@@ -9,8 +11,17 @@ public interface MatchNotifications {
     /** 이메일 발송 대기 시각이 없으면 서비스 안에서만 표시한다. */
     void recommended(UUID match, UUID round, UUID owner, UUID instructor, Instant now, Instant emailAt);
 
+    /** 안내가 저장된 회차를 묶어서 확인한다. */
+    Set<UUID> reminded(List<UUID> rounds);
+
+    /** 응답 기한 안내를 한 사람에게 한 번만 저장한다. */
+    boolean remind(UUID match, UUID round, UUID recipient, Instant now, Instant emailAt);
+
     /** 본인이 이미 응답한 회차의 미발송 안내만 취소한다. */
-    void answered(UUID round, UUID recipient, Instant now);
+    void answered(UUID match, UUID round, UUID recipient, Instant now);
+
+    /** 종료·대체된 회차에 한해 양쪽의 발송 대기를 취소한다. */
+    void stopRequests(UUID match, UUID round, Instant now);
 
     /** 양쪽이 함께 결정한 면접 조율 시작을 알린다. */
     void matched(UUID match, UUID round, UUID owner, UUID instructor, Instant now);
@@ -18,6 +29,6 @@ public interface MatchNotifications {
     /** 일정 조율 중인 면접이 취소된 사실만 상대에게 알린다. */
     void cancelled(UUID match, UUID recipient, UUID round, Instant now);
 
-    /** 학원 제외 등 내부 사유는 전달하지 않고 발송 전인 추천 이메일도 중지한다. */
+    /** 종료 알림은 학원 제외 등 내부 사유를 담지 않는다. */
     void ended(UUID match, UUID recipient, UUID round, Instant now);
 }

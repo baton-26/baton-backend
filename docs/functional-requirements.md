@@ -157,7 +157,7 @@
 | --- | --- | --- | --- |
 | NOTI-01 | 알림함에서 내 알림을 보고 읽음 처리합니다. 알림을 누르면 관련 화면으로 이동합니다 | 모두 | [알림함](sequence/08-notifications/01-in-app-notifications.md) |
 | NOTI-02 | 자기가 한 일은 본인에게 알리지 않습니다. 상대가 한 일과 서버가 자동으로 처리한 일을 알립니다. 예를 들어 내가 바꾼 조건이나 면접 장소에 대한 알림은 나에게 오지 않습니다 | 서버 | [알림함](sequence/08-notifications/01-in-app-notifications.md) |
-| NOTI-03 | 추천 도착, 추천 종료, 다시 응답 요청, 응답 기한 하루 전, 면접 후보 시간 선택 요청, 면접 일정 확정, 조건 변경 안내, 면접 장소 변경, 면접 취소, 채용 결과 기록 요청, 채용 기록 확인 요청, 채용 이의 접수 및 최종 결과, 모집 자동 중지, 계정·인증 안내를 알립니다 | 서버 | [알림함](sequence/08-notifications/01-in-app-notifications.md) |
+| NOTI-03 | 추천 도착, 추천 종료, 다시 응답 요청, [응답 기한 하루 전 안내](sequence/04-matching/03-response-expiry.md)(처음 응답 기간이 24시간을 넘는 회차의 미응답자에게 한 번), 면접 후보 시간 선택 요청, 면접 일정 확정, 조건 변경 안내, 면접 장소 변경, 면접 취소, 채용 결과 기록 요청, 채용 기록 확인 요청, 채용 이의 접수 및 최종 결과, 모집 자동 중지, 계정·인증 안내를 알립니다 | 서버 | [알림함](sequence/08-notifications/01-in-app-notifications.md) |
 | NOTI-04 | 중요한 알림은 이메일로도 보냅니다. 서비스 안 알림은 항상 만들고 이메일은 회원의 설정을 따릅니다 | 서버 | [이메일 발송](sequence/08-notifications/02-external-delivery.md) |
 | NOTI-05 | 회원이 알림 종류별로 이메일 수신 여부를 정합니다. 계정·인증 안내는 항상 받습니다 | 모두 | [이메일 발송](sequence/08-notifications/02-external-delivery.md) |
 | NOTI-06 | 이메일 발송이 실패하면 다시 시도합니다. 받는 사람이 읽지 않았다는 이유로는 다시 보내지 않습니다. 끝내 실패한 알림은 운영자 화면에 보여 주고 운영자가 다시 보낼 수 있습니다 | 서버, 운영자 | [이메일 발송](sequence/08-notifications/02-external-delivery.md) |

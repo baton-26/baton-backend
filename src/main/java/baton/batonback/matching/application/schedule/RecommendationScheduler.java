@@ -1,6 +1,7 @@
 package baton.batonback.matching.application.schedule;
 
 import baton.batonback.matching.application.command.RecommendationBatch;
+import baton.batonback.matching.application.command.ResponseDeadlineSweep;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
@@ -17,6 +18,7 @@ import org.springframework.stereotype.Component;
 class RecommendationScheduler {
 
     private final RecommendationBatch recommendations;
+    private final ResponseDeadlineSweep deadlines;
 
     /** 추천 때문에 모집 요청과 인증 메일이 지연되지 않도록 별도 작업자 하나를 둔다. */
     @Bean(defaultCandidate = false)
@@ -27,6 +29,12 @@ class RecommendationScheduler {
         pool.setMaxPoolSize(1);
         pool.setQueueCapacity(100);
         return pool;
+    }
+
+    /** 모집 대상 전체를 대조하는 작업과 별도 주기로 기한 안내와 무응답 종료를 확인한다. */
+    @Scheduled(fixedDelayString = "${baton.matching.deadline-delay:PT1M}")
+    public void checkDeadlines() {
+        deadlines.run();
     }
 
     /** 서버 간 중복은 DB에서 검사하며 한 번 끝난 뒤 다음 주기를 기다린다. */

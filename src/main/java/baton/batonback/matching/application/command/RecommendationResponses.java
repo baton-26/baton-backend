@@ -6,6 +6,7 @@ import baton.batonback.matching.domain.matchcase.MatchCase.Action;
 import baton.batonback.matching.domain.matchcase.MatchCase.Current;
 import baton.batonback.matching.domain.matchcase.MatchCase.Intent;
 import baton.batonback.matching.domain.matchcase.MatchRepository;
+import baton.batonback.matching.domain.policy.ResponseWindow;
 import baton.batonback.notification.api.MatchNotifications;
 import baton.batonback.platform.CurrentUser;
 import baton.batonback.shared.BusinessException;
@@ -51,6 +52,44 @@ public class RecommendationResponses {
         return Optional.of(new Result(id, roundId, intent, change.state()));
     }
 
+    /** 후보를 읽은 뒤 이어진 응답·재추천을 덮어쓰지 않도록 최신 회차를 잠그고 대조한다. */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public boolean checkDeadline(UUID id, UUID roundId) {
+        var current = matches.lockCurrent(id).orElse(null);
+        if (current == null) return false;
+        var now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        if (!current.open() || !current.roundId().equals(roundId)) {
+            // 점검 대상을 읽은 뒤 회차가 교체됐다면 지난 회차의 발송 대기만 취소한다.
+            notifications.stopRequests(id, roundId, now);
+            return false;
+        }
+        if (now.isBefore(current.expiresAt())) {
+            if (!ResponseWindow.reminderDue(current.sentAt(), current.expiresAt(), now)) return false;
+            if (!access.allowed(current.match(), now)) return false;
+            // 자격 확인 중에 기한이 지나면 안내 대신 종료한다.
+            now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        }
+        if (current.due(now)) {
+            apply(current, current.expire(now), now);
+            return true;
+        }
+        return remind(current, now);
+    }
+
+    /** 미응답자 전원에게 한 트랜잭션에서 안내하고, 이미 저장한 안내는 반복하지 않는다. */
+    private boolean remind(Current current, Instant now) {
+        var match = current.match();
+        var emailAt = ResponseWindow.reminderEmailAt(now, current.expiresAt());
+        boolean created = false;
+        for (var recipient : new UUID[]{match.owner(), match.instructor()}) {
+            if (current.choice(recipient) == null
+                    && notifications.remind(match.id(), current.roundId(), recipient, now, emailAt)) {
+                created = true;
+            }
+        }
+        return created;
+    }
+
     /** 제3자를 먼저 걸러내고 학원 제외와 동일하게 강사 프로필, 매칭 순서로 잠근다. */
     private Current lockParticipant(CurrentUser user, UUID id) {
         if (!user.role().equals("OWNER") && !user.role().equals("INSTRUCTOR")) {
@@ -82,9 +121,10 @@ public class RecommendationResponses {
         var round = current.roundId();
         matches.apply(current, change, now);
         switch (change.action()) {
-            case WAITING -> notifications.answered(round, change.actor(), now);
+            case WAITING -> notifications.answered(match.id(), round, change.actor(), now);
             case MATCHED -> notifications.matched(match.id(), round, match.owner(), match.instructor(), now);
             case DECLINED, EXPIRED, EXCLUDED -> {
+                notifications.stopRequests(match.id(), round, now);
                 for (var recipient : new UUID[]{match.owner(), match.instructor()}) {
                     if (!recipient.equals(change.actor())) notifications.ended(match.id(), recipient, round, now);
                 }
