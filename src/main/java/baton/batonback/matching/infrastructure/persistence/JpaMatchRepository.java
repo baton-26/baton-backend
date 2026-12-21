@@ -55,6 +55,67 @@ class JpaMatchRepository implements MatchRepository {
         return Optional.of(mapper.read(row, last));
     }
 
+    /** 제3자의 요청으로 다른 회원의 프로필을 잠그지 않는다. */
+    @Override
+    public Optional<UUID> participantInstructor(UUID matchId, UUID member) {
+        return Optional.ofNullable(em.createQuery("""
+                select m.instructorId from MatchCaseJpaEntity m where m.id=:id
+                  and (m.ownerId=:member or m.instructorId=:member)
+                """, UUID.class).setParameter("id", matchId).setParameter("member", member).getSingleResultOrNull());
+    }
+
+    /** 행 잠금을 얻고 나서 최신 회차를 읽어 대기 중 끝났거나 교체된 회차를 구분한다. */
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<MatchCase.Current> lockCurrent(UUID matchId) {
+        var row = em.find(MatchCaseJpaEntity.class, matchId, LockModeType.PESSIMISTIC_WRITE);
+        if (row == null) return Optional.empty();
+        var latest = em.createQuery("""
+                select r from MatchRoundJpaEntity r where r.caseId=:id order by r.roundNo desc
+                """, MatchRoundJpaEntity.class).setParameter("id", matchId).setMaxResults(1).getSingleResultOrNull();
+        return Optional.ofNullable(latest).map(round -> mapper.current(row, round));
+    }
+
+    /** 희망 대기 중인 사람과 거절한 쪽을 상대방의 진행 이력에 남기지 않는다. */
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void apply(MatchCase.Current current, MatchCase.Change change, Instant now) {
+        var id = current.match().id();
+        var row = em.find(MatchCaseJpaEntity.class, id);
+        var round = em.find(MatchRoundJpaEntity.class, current.roundId());
+        mapper.apply(row, round, change, now);
+        switch (change.action()) {
+            case WAITING -> event(id, round.id, "INTENT_RECORDED", "OPERATOR_ONLY", now);
+            case MATCHED -> {
+                schedule(id);
+                event(id, round.id, "MATCHED", "PARTIES", now);
+            }
+            case DECLINED, EXPIRED -> event(id, round.id, "MATCH_ENDED", "PARTIES", change.at());
+            case EXCLUDED, CANCELLED -> {
+                if (change.action() == MatchCase.Action.CANCELLED) {
+                    em.find(InterviewJpaEntity.class, id).state = "CANCELLED";
+                }
+                event(id, round.id, "EXCLUDED_AUTO_CLOSED", "OPERATOR_ONLY", now);
+            }
+            case REPLAY -> throw new IllegalStateException("이미 반영한 응답입니다.");
+        }
+    }
+
+    /** 재추천이 성사되면 기존 면접의 일정 회차를 올려 지난 후보와 구분한다. */
+    private void schedule(UUID caseId) {
+        var interview = em.find(InterviewJpaEntity.class, caseId);
+        if (interview == null) {
+            interview = new InterviewJpaEntity();
+            interview.caseId = caseId;
+            interview.scheduleVersion = 1;
+            interview.state = "SCHEDULING";
+            em.persist(interview);
+        } else {
+            interview.scheduleVersion++;
+            interview.state = "SCHEDULING";
+        }
+    }
+
     /** 신규 매칭 번호가 겹쳐도 트랜잭션을 실패시키지 않고 재시도할 수 있게 한다. */
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
@@ -84,33 +145,28 @@ class JpaMatchRepository implements MatchRepository {
 
     /** {@inheritDoc} */
     @Override
-    public List<UUID> respondingJobs(UUID instructor) {
+    public List<Ongoing> ongoing(UUID instructor) {
         return em.createQuery("""
-                select m.jobRequestId from MatchCaseJpaEntity m
-                where m.instructorId = :id and m.state = RESPONDING order by m.id
-                """, UUID.class).setParameter("id", instructor).getResultList();
+                select m.id, m.jobRequestId from MatchCaseJpaEntity m
+                where m.instructorId = :id and m.state <> CLOSED order by m.id
+                """, Ongoing.class).setParameter("id", instructor).getResultList();
     }
 
     /** {@inheritDoc} */
     @Override
-    public List<UUID> respondingInstructors(List<UUID> jobs) {
+    public List<UUID> ongoingInstructors(List<UUID> jobs) {
         if (jobs.isEmpty()) return List.of();
         return em.createQuery("""
                 select distinct m.instructorId from MatchCaseJpaEntity m where m.jobRequestId in :jobs
-                and m.state = RESPONDING order by m.instructorId
+                and m.state <> CLOSED order by m.instructorId
                 """, UUID.class).setParameter("jobs", jobs).getResultList();
     }
 
-    /** 응답 중인 매칭과 그 회차를 같은 시각으로 종료한다. */
+    /** 면접이 진행된 건과 일정 조율 이외의 단계는 이 경로에서 덮어쓰지 않는다. */
     @Override
-    @Transactional(propagation = Propagation.MANDATORY)
-    public UUID closeExcluded(MatchCase closed, Instant now) {
-        var round = em.createQuery("""
-                select r from MatchRoundJpaEntity r where r.caseId = :id and r.closedAt is null
-                """, MatchRoundJpaEntity.class).setParameter("id", closed.id()).getSingleResult();
-        mapper.close(closed, em.find(MatchCaseJpaEntity.class, closed.id()), round, now);
-        event(closed.id(), round.id, "EXCLUDED_AUTO_CLOSED", "OPERATOR_ONLY", now);
-        return round.id;
+    public boolean scheduling(UUID caseId) {
+        var interview = em.find(InterviewJpaEntity.class, caseId);
+        return interview != null && "SCHEDULING".equals(interview.state);
     }
 
     /** 당사자에게 보이는 이력에는 회차 ID만 기록한다. */

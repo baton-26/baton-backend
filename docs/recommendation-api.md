@@ -1,4 +1,4 @@
-# 익명 추천 목록과 상세 조회 API
+# 익명 추천 조회와 응답 API
 
 로그인한 원장과 강사 본인이 응답할 수 있는 추천을 확인한다. [공통 규칙](convention/api-convention.md)에 따라 웹은 로그인 쿠키, 앱은 Bearer 토큰을 보낸다. 사용자 ID나 역할은 입력하지 않는다.
 
@@ -101,14 +101,45 @@
 - `job`과 `instructor`는 추천 시점의 익명 조건 사본에서 가져온다. `minimumPay`는 공고의 `payUnit`에 해당하는 희망액만 반환한다. 지역은 `workRegionId`로 읍·면·동까지만 표시한다.
 - 날짜와 시간은 [API 규칙](convention/api-convention.md)을 따른다. 예시의 추천 시각은 한국 시간 22시다. 다음 날 오전 9시부터 서버가 정한 응답 기간을 적용하며 양쪽 모두 공고 마감까지만 응답할 수 있다. 화면에서는 `expiresAt`을 사용한다.
 
+## 면접 희망·거절
+
+`POST /api/v1/recommendations/{id}/respond`에서 경로의 `id`는 매칭 ID다. 본문에는 화면에서 확인한 회차 ID와 본인 선택만 보낸다. 쿠키로 요청하는 웹은 CSRF 헤더가 필요하다.
+
+```json
+{
+  "roundId": "6d4947d4-71f1-4d46-9e19-758a8058f77d",
+  "intent": "WANT"
+}
+```
+
+성공하면 200으로 현재 상태를 반환한다.
+
+```json
+{
+  "id": "5faf8cf3-564f-44ce-8114-a99431fa1dce",
+  "roundId": "6d4947d4-71f1-4d46-9e19-758a8058f77d",
+  "myIntent": "WANT",
+  "state": "RESPONDING"
+}
+```
+
+| 요청 | 결과 |
+| --- | --- |
+| 한쪽만 면접 희망(`WANT`) | `RESPONDING`으로 기다린다. 상대가 답하기 전이고 기한이 남아 있으면 거절로 바꿀 수 있다. |
+| 양쪽 모두 희망 | `INTERVIEWING`으로 바뀌고 면접 일정 조율을 시작한다. 연락처는 계속 비공개다. |
+| 거절(`DECLINE`) | 즉시 `CLOSED`로 끝난다. 상대에게는 일반 종료 사실만 알린다. |
+
+같은 최신 회차에 같은 선택을 재전송하면 알림을 반복하지 않고 현재 상태를 반환한다. 기한 정각부터 새 응답은 받지 않는다. 이미 끝난 회차에 다른 선택을 제출하거나 이전 회차를 사용하면 409로 응답한다. 이 경우 목록을 새로 읽는다. [응답 처리 순서](sequence/04-matching/02-recommendation-response.md)를 참조한다.
+
 ## 오류
 
 | 상태 | 코드 | 예시 |
 | --- | --- | --- |
-| 400 | `REQUEST_INVALID` | 크기 범위 오류, 잘못된 UUID, 본인의 회차가 아닌 커서 |
+| 400 | `REQUEST_INVALID` | 크기 범위 오류, 잘못된 UUID·응답 값, 본인의 회차가 아닌 커서 |
 | 401 | `AUTH_LOGIN_REQUIRED`, `AUTH_ACCESS_EXPIRED` | 인증 필요 또는 접근 토큰 만료 |
 | 403 | `AUTH_FORBIDDEN`, `ACCOUNT_SUSPENDED` | 운영자 역할로 개인 목록 요청 또는 계정 정지 |
-| 404 | `RESOURCE_NOT_FOUND` | 존재하지 않거나 접근할 수 없는 추천 상세 |
+| 404 | `RESOURCE_NOT_FOUND` | 존재하지 않거나 접근할 수 없는 추천 |
+| 409 | `STATE_CONFLICT` | 기한 도달, 회차 변경 또는 종료 후 새로운 응답 |
 
 다른 회원의 추천 상세에 접근하면 존재하지 않는 매칭과 같은 404를 반환한다.
 

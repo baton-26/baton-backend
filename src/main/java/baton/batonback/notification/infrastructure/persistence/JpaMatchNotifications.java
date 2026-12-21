@@ -37,15 +37,47 @@ class JpaMatchNotifications implements MatchNotifications {
         }
     }
 
-    /** 현재 매칭의 미발송 안내를 취소하고 원장에게 일반 종료 알림만 제공한다. */
+    /** 응답을 마친 사람에게 보낼 예정이던 안내만 중지한다. */
     @Override
-    public void ended(UUID match, UUID owner, UUID round, Instant now) {
-        em.createNativeQuery("""
-                update notification_delivery d set delivery_state='SKIPPED', next_attempt_at=null, updated_at=:now
-                where d.delivery_state='PENDING' and exists (select 1 from notification n
-                    where n.id=d.notification_id and n.case_id=:match and n.kind='NEW_MATCH')
-                """).setParameter("match", match).setParameter("now", now).executeUpdate();
-        insert(owner, match, "MATCH_ENDED", round, now);
+    public void answered(UUID round, UUID recipient, Instant now) {
+        stopRequests(round, recipient, now);
+    }
+
+    /** 면접 조율 시작은 양측의 선택으로 성립한 결과다. */
+    @Override
+    public void matched(UUID match, UUID round, UUID owner, UUID instructor, Instant now) {
+        stopRequests(round, null, now);
+        insert(owner, match, "MATCHED", round, now);
+        insert(instructor, match, "MATCHED", round, now);
+    }
+
+    /** 제외 여부는 일반 면접 취소와 구별하지 않는다. */
+    @Override
+    public void cancelled(UUID match, UUID recipient, UUID round, Instant now) {
+        insert(recipient, match, "INTERVIEW_CANCELLED", round, now);
+    }
+
+    /** 종료 사유나 누가 응답했는지 알림에 포함하지 않는다. */
+    @Override
+    public void ended(UUID match, UUID recipient, UUID round, Instant now) {
+        stopRequests(round, null, now);
+        insert(recipient, match, "MATCH_ENDED", round, now);
+    }
+
+    /** 같은 매칭의 후속 회차에 영향을 주지 않도록 회차별 사건 키로 취소한다. */
+    private void stopRequests(UUID round, UUID recipient, Instant now) {
+        String filter = recipient == null ? "" : " and n.recipient_id=:recipient";
+        var query = em.createNativeQuery("""
+                update notification_delivery d set delivery_state='SKIPPED', next_attempt_at=null,
+                    lease_until=null, updated_at=:now
+                where d.delivery_state='PENDING' and d.notification_id in (
+                    select n.id from notification n where n.event_key in (:keys)
+                """ + filter + ")")
+                .setParameter("keys", List.of("NEW_MATCH:" + round, "RECONFIRM_REQUEST:" + round,
+                        "RESPONSE_DUE_SOON:" + round))
+                .setParameter("now", now);
+        if (recipient != null) query.setParameter("recipient", recipient);
+        query.executeUpdate();
     }
 
     /** 같은 회차의 같은 수신자에게 중복 알림을 만들지 않는다. */

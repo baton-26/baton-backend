@@ -2,15 +2,79 @@ package baton.batonback.matching.domain.matchcase;
 
 import baton.batonback.matching.domain.policy.ConditionMatch.Grade;
 import baton.batonback.matching.domain.policy.ResponseWindow;
+import baton.batonback.shared.BusinessException;
+import baton.batonback.shared.CommonErrorCode;
 import java.time.Instant;
 import java.util.UUID;
 
-/** 공고와 강사 한 쌍의 매칭이다. 새 회차를 열거나 제외로 닫는 상태 변경을 한 곳에서 판단한다. */
+/** 공고와 강사 한 쌍의 매칭이다. 추천, 응답, 면접 조율과 종료를 한 곳에서 판단한다. */
 public record MatchCase(UUID id, UUID jobId, UUID owner, UUID instructor, int number, State state,
         int lastRound, Instant createdAt) {
 
     /** 면접 의사 확인부터 종료까지의 상태다. */
     public enum State { RESPONDING, INTERVIEWING, CLOSED }
+
+    /** 본인이 선택할 수 있는 면접 의사다. */
+    public enum Intent { WANT, DECLINE }
+
+    /** 저장할 변화다. 재전송은 이력과 알림을 다시 만들지 않는다. */
+    public enum Action { WAITING, MATCHED, DECLINED, EXPIRED, EXCLUDED, CANCELLED, REPLAY }
+
+    /** 자동 만료에는 응답자가 없으며 at은 작업 시각이 아닌 원래 만료 시각이다. */
+    public record Change(Action action, State state, UUID actor, Intent intent, Instant at) {}
+
+    /** 매칭 잠금 뒤 읽은 최신 회차다. 응답 판단에 익명 조건 사본 전체는 필요하지 않다. */
+    public record Current(MatchCase match, UUID roundId, Instant sentAt, Instant expiresAt,
+            Intent ownerIntent, Intent instructorIntent, Instant closedAt) {
+
+        /** 로그인한 당사자의 응답만 고른다. */
+        public Intent choice(UUID member) {
+            if (match.owner.equals(member)) return ownerIntent;
+            if (match.instructor.equals(member)) return instructorIntent;
+            throw new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND);
+        }
+
+        /** 열린 최신 회차만 응답·만료 처리할 수 있다. */
+        public boolean open() {
+            return match.state == State.RESPONDING && closedAt == null;
+        }
+
+        /** 기한 정각부터는 미응답을 확정한다. 닫힌 회차를 다시 종료하지 않는다. */
+        public boolean due(Instant now) {
+            return open() && !now.isBefore(expiresAt) && (ownerIntent == null || instructorIntent == null);
+        }
+
+        /** 지연된 실행으로 재추천 대기가 길어지지 않게 양쪽 종료 시각을 기한으로 맞춘다. */
+        public Change expire(Instant now) {
+            if (!due(now)) throw new IllegalStateException("만료할 수 있는 회차가 아닙니다.");
+            return new Change(Action.EXPIRED, State.CLOSED, null, null, expiresAt);
+        }
+
+        /** 학원 제외는 응답 중이면 거절, 면접을 조율 중이면 취소다. 이미 기한이 지났다면 만료가 우선한다. */
+        public Change exclude(Instant now) {
+            if (due(now)) return expire(now);
+            if (open()) return new Change(Action.EXCLUDED, State.CLOSED, match.instructor, Intent.DECLINE, now);
+            if (match.state == State.INTERVIEWING) return new Change(Action.CANCELLED, State.CLOSED, null, null, now);
+            throw new IllegalStateException("종료한 매칭입니다.");
+        }
+
+        /** 상대가 답하기 전까지 희망을 거절로 바꿀 수 있다. 이미 성사된 면접은 이 요청으로 취소하지 않는다. */
+        public Change respond(UUID requestedRound, UUID member, Intent intent, Instant now) {
+            Intent mine = choice(member);
+            if (!roundId.equals(requestedRound)) throw new BusinessException(CommonErrorCode.STATE_CONFLICT);
+            if (due(now)) return expire(now);
+            if (mine == intent) return new Change(Action.REPLAY, match.state, member, intent, now);
+            if (!open() || !now.isBefore(expiresAt)) throw new BusinessException(CommonErrorCode.STATE_CONFLICT);
+
+            Intent other = match.owner.equals(member) ? instructorIntent : ownerIntent;
+            if (mine != null && !(mine == Intent.WANT && intent == Intent.DECLINE && other == null)) {
+                throw new BusinessException(CommonErrorCode.STATE_CONFLICT);
+            }
+            if (intent == Intent.DECLINE) return new Change(Action.DECLINED, State.CLOSED, member, intent, now);
+            if (other == Intent.WANT) return new Change(Action.MATCHED, State.INTERVIEWING, member, intent, now);
+            return new Change(Action.WAITING, State.RESPONDING, member, intent, now);
+        }
+    }
 
     /** 새 회차에서만 쓰는 전송 정보다. 이전 회차의 사본과 응답은 변경하지 않는다. */
     public record Round(UUID id, int sequence, int jobVersion, int instructorVersion,
@@ -33,11 +97,5 @@ public record MatchCase(UUID id, UUID jobId, UUID owner, UUID instructor, int nu
         var next = new MatchCase(id, jobId, owner, instructor, number, State.RESPONDING, lastRound + 1, createdAt);
         return new Recommendation(next, new Round(UUID.randomUUID(), next.lastRound(), jobVersion,
                 instructorVersion, snapshot, grade, window));
-    }
-
-    /** 학원 제외는 응답 중인 추천을 즉시 닫고 당사자에게 일반 종료로만 표시한다. */
-    public MatchCase closeExcluded() {
-        if (state != State.RESPONDING) throw new IllegalStateException("응답 중인 매칭만 닫을 수 있습니다.");
-        return new MatchCase(id, jobId, owner, instructor, number, State.CLOSED, lastRound, createdAt);
     }
 }
