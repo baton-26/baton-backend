@@ -21,7 +21,8 @@ public final class InterviewResult {
     /** 양측이 보는 목록에는 익명 조건과 현재 회차의 후보만 표시한다. */
     public record Summary(UUID id, int matchNo, Instant matchedAt, String state, int scheduleVersion,
             String workRegionId, List<String> subjects, List<String> grades, boolean needsProposal,
-            List<Candidate> slots, UUID selectedSlotId, boolean awaitingOwnerConfirmation) {}
+            List<Candidate> slots, UUID selectedSlotId, boolean awaitingOwnerConfirmation,
+            Instant confirmedAt, boolean canReviewDisclosure) {}
 
     /** 상세 응답은 인증된 역할에 따라 결정한다. */
     public sealed interface Detail permits InstructorDetail, OwnerDetail {}
@@ -42,13 +43,14 @@ public final class InterviewResult {
     /** 일정 제시와 같은 기준으로 조회 시점에 만료 여부를 계산한다. */
     static Summary summary(Row row, AnonymousSnapshot snapshot, List<InterviewSchedule.Slot> slots, Instant now) {
         var schedule = new InterviewSchedule(row.state(), row.version(), null, slots,
-                row.selectedSlotId(), row.instructorConfirmedAt());
+                row.selectedSlotId(), row.instructorConfirmedAt(), row.ownerConfirmedAt(), row.firstConfirmedAt());
         var selected = schedule.effectiveSelection(now);
         boolean scheduling = "SCHEDULING".equals(row.state());
         var times = schedule.slots().stream().map(slot -> new Candidate(slot.id(), slot.time().startAt(),
                 slot.time().endAt(), scheduling && selected == null && slot.upcoming(now))).toList();
         var job = snapshot.offer();
         return new Summary(row.id(), row.matchNo(), row.matchedAt(), row.state(), row.version(),
-                job.region(), job.subjects(), job.grades(), schedule.needsProposal(now), times, selected, scheduling && selected != null);
+                job.region(), job.subjects(), job.grades(), schedule.needsProposal(now), times, selected, scheduling && selected != null,
+                row.ownerConfirmedAt(), "CONFIRMED".equals(row.state()));
     }
 }

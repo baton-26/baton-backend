@@ -55,6 +55,14 @@ abstract class InterviewSupport extends RecommendationSupport {
         return caseId;
     }
 
+    /** 실제 원장과 강사가 첫 후보를 차례로 확인한다. */
+    protected UUID confirmInterview() {
+        var slot = proposals.propose(owner, id, 1, times, VENUE).slotIds().getFirst();
+        decisions.select(instructor(), id, 1, slot);
+        decisions.confirm(owner, id, 1, slot);
+        return slot;
+    }
+
     /** 로그인한 당사자의 면접 변경 요청을 실제 인증 필터로 보낸다. */
     protected ResultActions decision(UUID actor, String action, String body) throws Exception {
         return mvc.perform(post("/api/v1/interviews/" + id + "/" + action)

@@ -18,7 +18,8 @@ public interface InterviewViews {
 
     /** 목록 조회에 필요한 내부 번호와 상태다. 장소와 연락처는 조회하지 않는다. */
     record Row(UUID id, UUID roundId, UUID job, UUID owner, UUID instructor, int matchNo,
-            Instant matchedAt, String state, int version, UUID selectedSlotId, Instant instructorConfirmedAt) {
+            Instant matchedAt, String state, int version, UUID selectedSlotId, Instant instructorConfirmedAt,
+            Instant ownerConfirmedAt, Instant firstConfirmedAt) {
 
         /** 소유권과 회원 상태 확인에만 쓸 번호를 고른다. */
         Parties parties() {

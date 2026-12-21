@@ -17,6 +17,8 @@ class InterviewJpaEntity {
     String venue;
     UUID selectedSlotId;
     Instant instructorConfirmedAt;
+    Instant ownerConfirmedAt;
+    Instant firstConfirmedAt;
 
     /** 매칭 저장소와 JPA가 생성한다. */
     protected InterviewJpaEntity() {}

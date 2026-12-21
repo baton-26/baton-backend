@@ -47,6 +47,21 @@ public class InterviewDecisions {
         return Result.of(id, next, now);
     }
 
+    /** 양측이 같은 시간을 확인한 시점에 확정 사실을 알린다. 개인정보 공개는 별도 절차다. */
+    public Result confirm(CurrentUser user, UUID id, int version, UUID slot) {
+        user.require("OWNER");
+        var locked = lock.acquire(user, id);
+        var now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        var next = locked.current().confirm(locked.schedule(), version, slot, now);
+        if (!next.equals(locked.schedule())) {
+            var event = schedules.update(id, next, user.id(), Event.INTERVIEW_CONFIRMED, now);
+            var match = locked.current().match();
+            notifications.interview(id, event, match.instructor(), InterviewNotice.INTERVIEW_CONFIRMED, now);
+            notifications.interview(id, event, match.owner(), InterviewNotice.INTERVIEW_CONFIRMED, now);
+        }
+        return Result.of(id, next, now);
+    }
+
     /** 다른 일정 요청 직후의 재전송이 새 후보를 지우거나 회차를 또 올리지 않게 한다. */
     public Result requestOthers(CurrentUser user, UUID id, int version) {
         user.require("INSTRUCTOR");

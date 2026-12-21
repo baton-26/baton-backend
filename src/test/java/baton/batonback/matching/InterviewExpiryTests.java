@@ -78,16 +78,16 @@ class InterviewExpiryTests extends InterviewSupport {
                 .isEqualTo(2);
     }
 
-    /** 대상을 읽은 직후 재제시·확정·취소되면 오래된 작업이 원장에게 알리지 않는다. */
+    /** 대상을 읽은 직후 재제시·취소되면 오래된 작업이 원장에게 알리지 않는다. */
     @Test
-    void skipsSupersededConfirmedAndCancelledSchedules() {
+    void skipsSupersededAndCancelledSchedules() {
         proposals.propose(owner, id, 1, times, null);
         expireAll();
         assertThat(due()).isTrue();
         proposals.propose(owner, id, 1, times, VENUE);
         assertThat(proposals.checkExpiry(id, 1)).isFalse();
         expireAll();
-        for (var state : List.of("CONFIRMED", "CANCELLED", "CLOSED")) {
+        for (var state : List.of("CANCELLED", "CLOSED")) {
             db.update("update interview set state=? where case_id=?", state, id);
             assertThat(due()).isFalse();
             assertThat(proposals.checkExpiry(id, 2)).isFalse();

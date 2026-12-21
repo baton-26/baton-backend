@@ -566,7 +566,7 @@ erDiagram
 
 #### interview (첫 면접)
 
-6-5에서 `case_id`, `state`, `schedule_version`을 만들고 [7-1 마이그레이션](../src/main/resources/db/migration/matching/V20261221222300__create_interview_slots.sql)에서 `venue`와 `interview_slot`을 추가합니다. 7-2에서는 강사 선택과 확인 시각을 함께 기록하고 아래 복합 외래 키로 후보의 매칭·회차를 검사합니다.
+6-5에서 `case_id`, `state`, `schedule_version`을 만들고 [7-1 마이그레이션](../src/main/resources/db/migration/matching/V20261221222300__create_interview_slots.sql)에서 `venue`와 `interview_slot`을 추가합니다. 7-2에서는 강사 선택과 확인 시각을 함께 기록하고 아래 복합 외래 키로 후보의 매칭·회차를 검사합니다. [7-3 마이그레이션](../src/main/resources/db/migration/matching/V20261221234800__confirm_interview.sql)부터 확정 상태는 강사의 선택과 양측 확인 시각이 있어야 합니다. 재조율해도 최초 확정 시각은 보존합니다.
 
 한 매칭의 첫 면접 한 건입니다. 양쪽이 모두 면접을 희망한 시점(match_round.outcome = MATCHED)에 일정 조율 중(SCHEDULING) 상태로 만듭니다. 후보 시간, 선택한 후보, 재조율 회차를 구분합니다. match_case가 다시 추천되어 이 줄을 다시 쓰면 schedule_version을 올리고 선택한 후보·확인 시각·진행 기록을 비웁니다.
 
