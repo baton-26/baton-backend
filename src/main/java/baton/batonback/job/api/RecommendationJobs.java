@@ -1,0 +1,30 @@
+package baton.batonback.job.api;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+/** 모집 중 공고에서 익명 조건과 추천 자격 판단에 필요한 값만 반환한다. */
+public interface RecommendationJobs {
+
+    /** 게시판 공개 여부와 무관하게 마감 전 공고를 ID 순서로 읽는다. */
+    List<UUID> openAfter(UUID cursor, Instant now, int limit);
+
+    /** 초안·중지·종료 또는 마감된 공고와 불완전한 공고는 반환하지 않는다. */
+    Optional<Opening> findOpen(UUID id, Instant now);
+
+    /** 학원 제외 처리에 사용할 공고의 학원 번호다. */
+    UUID academyOf(UUID jobId);
+
+    /** 매주 반복되는 한 근무 구간이다. */
+    record Slot(int weekday, int startMin, int endMin) {}
+
+    /** 공고의 버전과 익명 근무 조건이다. 자유 입력 문구는 전송하지 않는다. */
+    record Opening(UUID id, UUID academyId, int version, Instant changedAt, Instant closesAt,
+            List<String> subjects, List<String> grades, String workType, String region, List<Slot> slots,
+            String term, LocalDate start, boolean flexibleStart, LocalDate end, String payUnit,
+            long payMin, long payMax, int career, List<String> duties, Map<String, String> adjustments) {}
+}
