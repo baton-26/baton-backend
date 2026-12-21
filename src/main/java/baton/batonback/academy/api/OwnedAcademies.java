@@ -13,6 +13,9 @@ public interface OwnedAcademies {
     /** 모집 자동 중지 알림의 수신자만 찾는다. 학원명과 연락처는 조회하지 않는다. */
     UUID ownerOf(UUID academyId);
 
+    /** 승인된 소유 학원의 원장에게 기본 면접 장소를 표시할 때만 사용한다. */
+    String interviewAddress(UUID ownerId, UUID academyId);
+
     /** 저장이 끝날 때까지 소유 학원의 승인 상태와 학원명 검사 기준을 고정한다. */
     WriteRules forWrite(UUID ownerId, UUID academyId);
 

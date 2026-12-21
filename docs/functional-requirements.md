@@ -115,7 +115,8 @@
 
 | 번호 | 요구사항 | 누가 | 상세 |
 | --- | --- | --- | --- |
-| INTV-01 | 원장이 면접 후보 시간 3개와 면접 장소를 정해 보냅니다. 장소의 기본값은 공고를 등록한 학원의 주소이고 다른 장소로 바꿀 수 있습니다 | 원장 | [후보 시간 제시](sequence/05-interviews/01-slots-propose.md) |
+| INTV-01 | 양측이 면접을 희망하면 내 면접에서 익명 조건과 현재 일정을 봅니다. 원장은 겹치지 않는 미래 후보 3개를 제시합니다. 시작과 종료는 30분 단위이고 각 후보는 최소 30분입니다. 장소는 공고를 등록한 학원의 주소가 기본이며 원장이 따로 지정할 수 있습니다 | 모두 | [면접 API](interview-api.md) · [후보 시간 제시](sequence/05-interviews/01-slots-propose.md) |
+| INTV-01a | 각 후보는 시작 전까지만 유효합니다. 확정되지 않은 후보가 모두 만료되면 회차마다 원장에게 한 번 새 후보를 요청합니다. 원장이 새 후보를 등록하면 회차를 올리고 이전 후보를 보존합니다 | 서버 | [전체 만료 후 재제시](sequence/05-interviews/01-slots-propose.md) |
 | INTV-02 | 강사가 후보 가운데 하나를 고르거나 다른 일정을 요청합니다. 강사에게 면접 장소는 아직 보이지 않습니다 | 강사 | [후보 시간 선택](sequence/05-interviews/02-slot-select.md) |
 | INTV-03 | 원장이 강사가 고른 시간을 최종 확인하면 면접 일정이 확정됩니다 | 원장 | [일정 최종 확인](sequence/05-interviews/03-schedule-confirm.md) |
 | INTV-04 | 일정을 다시 잡을 수 있습니다. 일정이 바뀌면 이미 한 정보 공개 동의는 끝나고 새 일정에 다시 동의합니다 | 모두 | [재조율과 취소](sequence/05-interviews/04-reschedule-cancel.md) |
@@ -157,7 +158,7 @@
 | --- | --- | --- | --- |
 | NOTI-01 | 알림함에서 내 알림을 보고 읽음 처리합니다. 알림을 누르면 관련 화면으로 이동합니다 | 모두 | [알림함](sequence/08-notifications/01-in-app-notifications.md) |
 | NOTI-02 | 자기가 한 일은 본인에게 알리지 않습니다. 상대가 한 일과 서버가 자동으로 처리한 일을 알립니다. 예를 들어 내가 바꾼 조건이나 면접 장소에 대한 알림은 나에게 오지 않습니다 | 서버 | [알림함](sequence/08-notifications/01-in-app-notifications.md) |
-| NOTI-03 | 추천 도착, 추천 종료, 다시 응답 요청, [응답 기한 하루 전 안내](sequence/04-matching/03-response-expiry.md)(처음 응답 기간이 24시간을 넘는 회차의 미응답자에게 한 번), 면접 후보 시간 선택 요청, 면접 일정 확정, 조건 변경 안내, 면접 장소 변경, 면접 취소, 채용 결과 기록 요청, 채용 기록 확인 요청, 채용 이의 접수 및 최종 결과, 모집 자동 중지, 계정·인증 안내를 알립니다 | 서버 | [알림함](sequence/08-notifications/01-in-app-notifications.md) |
+| NOTI-03 | 추천 도착, 추천 종료, 다시 응답 요청, [응답 기한 하루 전 안내](sequence/04-matching/03-response-expiry.md)(처음 응답 기간이 24시간을 넘는 회차의 미응답자에게 한 번), 면접 후보 시간 선택 요청, 전체 만료 후 새 후보 요청, 면접 일정 확정, 조건 변경 안내, 면접 장소 변경, 면접 취소, 채용 결과 기록 요청, 채용 기록 확인 요청, 채용 이의 접수 및 최종 결과, 모집 자동 중지, 계정·인증 안내를 알립니다 | 서버 | [알림함](sequence/08-notifications/01-in-app-notifications.md) |
 | NOTI-04 | 중요한 알림은 이메일로도 보냅니다. 서비스 안 알림은 항상 만들고 이메일은 회원의 설정을 따릅니다 | 서버 | [이메일 발송](sequence/08-notifications/02-external-delivery.md) |
 | NOTI-05 | 회원이 알림 종류별로 이메일 수신 여부를 정합니다. 계정·인증 안내는 항상 받습니다 | 모두 | [이메일 발송](sequence/08-notifications/02-external-delivery.md) |
 | NOTI-06 | 이메일 발송이 실패하면 다시 시도합니다. 받는 사람이 읽지 않았다는 이유로는 다시 보내지 않습니다. 끝내 실패한 알림은 운영자 화면에 보여 주고 운영자가 다시 보낼 수 있습니다 | 서버, 운영자 | [이메일 발송](sequence/08-notifications/02-external-delivery.md) |

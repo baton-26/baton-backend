@@ -2,6 +2,7 @@ package baton.batonback.matching.application.query;
 
 import baton.batonback.matching.application.query.RecommendationViews.Content;
 import baton.batonback.matching.application.query.RecommendationViews.Key;
+import baton.batonback.matching.domain.matchcase.AnonymousSnapshot;
 import baton.batonback.matching.domain.policy.ConditionMatch.Grade;
 import baton.batonback.matching.domain.policy.ConditionMatch.Reason;
 import java.time.Instant;
@@ -70,19 +71,27 @@ public final class RecommendationResult {
 
     /** 현재 회차의 공고·강사 조건에서 화면에 공개할 값만 고른다. */
     static Detail detail(Key key, Content data) {
-        var job = data.snapshot().offer();
-        var teacher = data.snapshot().preference();
+        return new Detail(summary(key, data), job(data.snapshot()), instructor(data.snapshot()));
+    }
+
+    /** 추천과 면접에서 같은 익명 구인 조건을 제공한다. */
+    static Job job(AnonymousSnapshot snapshot) {
+        var job = snapshot.offer();
         var period = job.period();
+        return new Job(job.workType(), job.payUnit(), job.payMin(), job.payMax(), job.minCareerMonths(),
+                job.slots().stream().map(s -> new Time(s.weekday(), s.startMin(), s.endMin())).toList(),
+                new Term(period.type(), period.start(), period.flexibleStart(), period.end()),
+                job.duties(), job.adjustments());
+    }
+
+    /** 면접에서도 강사의 신원과 다른 급여 단위의 희망액을 공개하지 않는다. */
+    static Teacher instructor(AnonymousSnapshot snapshot) {
+        var teacher = snapshot.preference();
         var available = teacher.period();
-        return new Detail(summary(key, data),
-                new Job(job.workType(), job.payUnit(), job.payMin(), job.payMax(), job.minCareerMonths(),
-                        job.slots().stream().map(s -> new Time(s.weekday(), s.startMin(), s.endMin())).toList(),
-                        new Term(period.type(), period.start(), period.flexibleStart(), period.end()),
-                        job.duties(), job.adjustments()),
-                new Teacher(teacher.teaching().stream().map(t -> new Teaching(t.subject(), t.grade())).toList(),
-                        teacher.workTypes(), teacher.minimumPay().get(job.payUnit()), teacher.careerMonths(),
-                        teacher.slots().stream().map(s -> new Time(s.weekday(), s.startMin(), s.endMin())).toList(),
-                        new Term(available.type(), available.start(), available.flexibleStart(), available.end()),
-                        teacher.duties(), teacher.adjustments()));
+        return new Teacher(teacher.teaching().stream().map(t -> new Teaching(t.subject(), t.grade())).toList(),
+                teacher.workTypes(), teacher.minimumPay().get(snapshot.offer().payUnit()), teacher.careerMonths(),
+                teacher.slots().stream().map(s -> new Time(s.weekday(), s.startMin(), s.endMin())).toList(),
+                new Term(available.type(), available.start(), available.flexibleStart(), available.end()),
+                teacher.duties(), teacher.adjustments());
     }
 }

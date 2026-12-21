@@ -112,6 +112,7 @@ class JpaMatchRepository implements MatchRepository {
             em.persist(interview);
         } else {
             interview.scheduleVersion++;
+            interview.venue = null;
             interview.state = "SCHEDULING";
         }
     }

@@ -5,6 +5,7 @@ import baton.batonback.matching.domain.policy.ResponseWindow;
 import baton.batonback.shared.BusinessException;
 import baton.batonback.shared.CommonErrorCode;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 /** 공고와 강사 한 쌍의 매칭이다. 추천, 응답, 면접 조율과 종료를 한 곳에서 판단한다. */
@@ -32,6 +33,19 @@ public record MatchCase(UUID id, UUID jobId, UUID owner, UUID instructor, int nu
             if (match.owner.equals(member)) return ownerIntent;
             if (match.instructor.equals(member)) return instructorIntent;
             throw new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND);
+        }
+
+        /** 현재 회차의 양측 희망을 확인한 매칭에서만 원장이 면접 일정을 제시한다. */
+        public InterviewSchedule propose(InterviewSchedule schedule, int version, List<InterviewSchedule.Time> times,
+                String venue, Instant now) {
+            if (!matched()) throw new BusinessException(CommonErrorCode.STATE_CONFLICT);
+            return schedule.propose(version, times, venue, now);
+        }
+
+        /** 예전에 성사됐던 면접이 새 추천 회차에 섞이지 않도록 최신 응답도 대조한다. */
+        public boolean matched() {
+            return match.state == State.INTERVIEWING && closedAt != null
+                    && ownerIntent == Intent.WANT && instructorIntent == Intent.WANT;
         }
 
         /** 열린 최신 회차만 응답·만료 처리할 수 있다. */
