@@ -137,3 +137,16 @@ bash infra/scripts/tests/check-https.sh baton-back:check baton-front:check --loa
 3. 10명, 50명, 100명까지 각각 10초간 늘리고 60초간 유지한다. 각 사용자는 홈, 역할별 이용 안내, 내 정보, 지역 목록을 번갈아 조회한다. 요청 사이에 0.8~1.2초 쉰다. 브라우저의 정적 파일 로드와 화면 렌더링은 포함하지 않는다.
 4. [시나리오](tests/load/scenario.js)는 HTTP 상태 외에도 회원 ID·역할과 지역 응답을 확인한다. 유지 구간별 조회 수를 60으로 나눠 초당 요청 수를 구한다. 응답 시간은 전송부터 수신 완료까지의 k6 요청 시간이다. p95는 요청의 95%가 그 시간 안에 끝났다는 뜻이다.
 5. 초기 통과 기준은 유지 구간별 오류율 1% 미만, 전체 조회 p95 1초 미만, 조회 수가 인원수의 4배 이상이다. 준비 후 누적 조회 오류율이 5% 이상이면 조기 종료한다. 이 수치는 시험 기준이며 서비스 보장치로 사용하지 않는다. EC2는 같은 측정 구간에서 [두 서버의 CPU와 가용 메모리](tests/load/sample.py)를 2초마다 확인한다.
+
+### 7-4-4 재구축 예행연습
+
+Docker, Compose v2, Python 3.10 이상, AWS CLI v2, jq와 OpenSSL을 사용한다. 저장소 루트에서 양쪽 release 커밋으로 빌드한 로컬 이미지 이름을 넘긴다. 실제 AWS 계정 설정은 MinIO에 전달되지 않는다.
+
+```bash
+python3 -B -m unittest discover -s infra/scripts/tests/rebuild
+docker pull "$(cd infra/scripts/backup && python3 -B -c 'from postgres import IMAGE;print(IMAGE)')"
+docker pull "$(cd infra/scripts/backup && python3 -B -c 'from drill import MINIO;print(MINIO)')"
+python3 -B infra/scripts/tests/rebuild/local.py "${BACKEND_IMAGE:?}" "${FRONTEND_IMAGE:?}"
+```
+
+가상 회원 두 명을 가진 임시 DB를 생성하고 백업 후에만 추가한 지역 행으로 WAL 재생을 확인한다. 원본 DB가 사라진 뒤 새 DB로 구조와 공개 데이터만 옮긴다. 회원 테이블이 비어 있는지 확인한 다음 일회용 인증서와 새 계정으로 로그인·세션 분리와 지역 API를 검증한다. 실제 S3와 ECR은 [승인된 AWS 재구축 훈련](../terraform/rebuild/README.md)에서만 사용한다.

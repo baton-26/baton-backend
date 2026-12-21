@@ -1,8 +1,8 @@
 #!/bin/bash
 # 새 프로젝트와 임시 CA를 사용한다. 실제 DNS, SES, 회원 데이터에 접근하지 않는다.
 set -euo pipefail
-[[ $# == 2 || ( $# == 3 && $3 =~ ^--(recovery|load-local|load-local-full|load-ec2)$ ) ]] || {
-    echo "check-https.sh <backend-image> <frontend-image> [--recovery|--load-local|--load-local-full|--load-ec2]" >&2
+[[ $# == 2 || ( $# == 3 && $3 =~ ^--(recovery|load-local|load-local-full|load-ec2|rebuild-seed|rebuild)$ ) ]] || {
+    echo "check-https.sh <backend-image> <frontend-image> [--recovery|--load-local|--load-local-full|--load-ec2|--rebuild-seed|--rebuild]" >&2
     exit 2
 }
 # 로컬 소켓만 사용한다. 원격 Docker에서 장애 시험이나 임시 경로 마운트를 시도하지 않는다.
@@ -19,6 +19,13 @@ if [[ ${3:-} == --load-ec2 ]]; then
     [[ -f /run/baton-load-target && ! -e /opt/baton && $(hostname -I) == *"10.74.3.10 "* ]]
     mountpoint -q /data
     base=/data
+fi
+if [[ ${3:-} == --rebuild* ]]; then
+    [[ -d ${BATON_REBUILD_DIR:?} && ! -L $BATON_REBUILD_DIR && ! -e /opt/baton ]]
+    if [[ -f /run/baton-rebuild ]]; then
+        mountpoint -q /data
+        base=/data
+    fi
 fi
 root=$(mktemp -d "$base/baton-https.XXXXXXXX")
 home=$root
@@ -77,6 +84,11 @@ test_pair second 2
 chmod 755 "$root/nginx"
 activate_pair "$root/first.pem"
 start_base
+if [[ ${3:-} == --rebuild ]]; then
+    # 격리된 복원본으로부터 전달받은 구조와 공개 자료만 빈 앱 DB에 가져온다.
+    source infra/scripts/tests/rebuild/import.sh
+    import_catalog
+fi
 app up -d --wait --wait-timeout 150 --no-deps backend frontend
 backend_id=$(app ps -q backend)
 data_ids=$(data ps -q | sort)
@@ -206,6 +218,17 @@ signup_and_login INSTRUCTOR
 remember_test_accounts
 check_accounts
 echo '원장과 강사 가입, 테스트용 이메일 인증, CSRF 없는 로그인 거부와 세션 격리 확인'
+if [[ ${3:-} == --rebuild-seed ]]; then
+    # 로컬 예행연습에만 쓸 가상 회원이 담긴 원본을 만든다.
+    [[ ! -e /run/baton-rebuild && ! -e $BATON_REBUILD_DIR/seed ]]
+    data exec -T postgres pg_dump -Fc --no-owner --no-acl -U postgres baton > "$BATON_REBUILD_DIR/seed"
+    exit 0
+elif [[ ${3:-} == --rebuild ]]; then
+    "${client[@]}" -fb "$root/OWNER.cookies" "$www/api/v1/regions" | jq -e '.items[0].level == "SIDO"' >/dev/null
+    check_accounts
+    echo 'REBUILD_WEB_OK'
+    exit 0
+fi
 if [[ ${3:-} == --load-* ]]; then
     source "$bundle/scripts/tests/load/target.sh"
     serve_load_test "$3"
