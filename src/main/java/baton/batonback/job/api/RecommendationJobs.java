@@ -19,6 +19,9 @@ public interface RecommendationJobs {
     /** 학원 제외 처리에 사용할 공고의 학원 번호다. */
     UUID academyOf(UUID jobId);
 
+    /** 학원의 식별 정보가 변경되면 모집이 멈춘 기존 공고까지 함께 검사한다. */
+    List<UUID> jobsOf(UUID academyId);
+
     /** 매주 반복되는 한 근무 구간이다. */
     record Slot(int weekday, int startMin, int endMin) {}
 

@@ -1,6 +1,7 @@
 package baton.batonback.job.application.command;
 
 import baton.batonback.academy.api.OwnedAcademies;
+import baton.batonback.job.api.RecruitmentOpened;
 import baton.batonback.job.application.query.JobViews;
 import baton.batonback.job.application.query.JobViews.Detail;
 import baton.batonback.job.application.query.JobViews.Summary;
@@ -17,6 +18,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,6 +34,7 @@ public class JobService {
     private final JobRepository jobs;
     private final JobViews views;
     private final Clock clock;
+    private final ApplicationEventPublisher events;
 
     /** 소유 학원 전체에서 요청한 상태의 공고만 조회한다. */
     @Transactional(readOnly = true)
@@ -72,6 +75,9 @@ public class JobService {
         }
         var saved = jobs.update(next);
         jobs.record(JobEvent.recorded(saved, owner, event));
+        if (event == JobEvent.Type.OPENED || event == JobEvent.Type.RESUMED) {
+            events.publishEvent(new RecruitmentOpened(id));
+        }
         return Detail.saved(saved);
     }
 
