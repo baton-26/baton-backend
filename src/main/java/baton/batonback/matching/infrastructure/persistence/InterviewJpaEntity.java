@@ -13,6 +13,7 @@ class InterviewJpaEntity {
     @Id UUID caseId;
     String state;
     int scheduleVersion;
+    String venue;
 
     /** 매칭 저장소와 JPA가 생성한다. */
     protected InterviewJpaEntity() {}

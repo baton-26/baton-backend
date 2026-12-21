@@ -85,6 +85,18 @@ class JpaMatchNotifications implements MatchNotifications {
         insert(instructor, match, "MATCHED", round, now);
     }
 
+    /** 면접의 일정 회차는 추천 회차와 별개다. */
+    @Override
+    public void selectSlot(UUID match, int version, UUID instructor, Instant now) {
+        insert(instructor, match, "SLOT_SELECT_REQUEST", match + ":" + version, now);
+    }
+
+    /** 새 후보가 필요하다는 사실만 원장에게 알린다. */
+    @Override
+    public void requestNewSlots(UUID match, int version, UUID owner, Instant now) {
+        insert(owner, match, "SLOT_REPROPOSE_REQUEST", match + ":" + version, now);
+    }
+
     /** 제외 여부는 일반 면접 취소와 구별하지 않는다. */
     @Override
     public void cancelled(UUID match, UUID recipient, UUID round, Instant now) {
@@ -116,6 +128,11 @@ class JpaMatchNotifications implements MatchNotifications {
 
     /** 같은 회차의 같은 수신자에게 중복 알림을 만들지 않는다. */
     private UUID insert(UUID member, UUID match, String kind, UUID event, Instant now) {
+        return insert(member, match, kind, event.toString(), now);
+    }
+
+    /** 알림 종류와 해당 회차의 식별자로 사건 키를 만든다. */
+    private UUID insert(UUID member, UUID match, String kind, String event, Instant now) {
         var id = UUID.randomUUID();
         int inserted = em.createNativeQuery("""
                 insert into notification (id, recipient_id, event_key, kind, case_id, created_at)

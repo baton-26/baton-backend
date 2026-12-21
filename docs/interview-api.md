@@ -1,0 +1,170 @@
+# 면접 조회와 후보 시간 제시 API
+
+[추천](recommendation-api.md)에 양쪽 모두 면접 희망으로 답하면 같은 매칭 ID로 면접이 열린다. 로그인한 당사자만 이용한다. [공통 규칙](convention/api-convention.md)에 따라 웹은 쿠키와 변경 요청의 CSRF 토큰을, 앱은 Bearer 토큰을 사용한다.
+
+| 순서 | 요청 | 대상 | 성공 |
+| --- | --- | --- | --- |
+| 1 | `GET /api/v1/interviews?size=10` | 원장·강사 | `200` 내 면접 목록 |
+| 2 | `GET /api/v1/interviews/{id}` | 원장·강사 | `200` 현재 일정과 익명 조건 |
+| 3 | `POST /api/v1/interviews/{id}/slots` | 해당 원장 | `201` 저장된 일정 회차와 후보 ID |
+
+`id`는 매칭 UUID다. `matchNo`는 화면에 표시할 익명 번호다. `scheduleVersion`은 이번 면접의 일정 회차로, 추천 회차와 독립적으로 바뀐다.
+
+## 양측 면접 희망 직후
+
+목록은 최근에 면접이 성사된 순으로 정렬한다. 시각이 같으면 성사된 추천 회차 ID의 내림차순이다. `size`는 기본 10, 허용 범위 1~50이다. 다음 요청은 받은 `nextCursor`를 그대로 `cursor`에 넣는다. 값이 `null`이면 마지막 페이지다.
+
+```json
+{
+  "items": [
+    {
+      "id": "5faf8cf3-564f-44ce-8114-a99431fa1dce",
+      "matchNo": 482131,
+      "matchedAt": "2026-12-22T02:00:00Z",
+      "state": "SCHEDULING",
+      "scheduleVersion": 1,
+      "workRegionId": "4719010100",
+      "subjects": ["ART"],
+      "grades": ["ELEM_HIGH", "ELEM_LOW"],
+      "needsProposal": true,
+      "slots": []
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+| 화면에서 확인할 값 | 의미 |
+| --- | --- |
+| `SCHEDULING`과 빈 `slots` | 아직 후보를 제시하지 않았다. 원장은 새 후보를 입력할 수 있다. |
+| `available` | 조율 중이고 현재 시각이 해당 후보 시작 전이면 참이다. |
+| `needsProposal` | 조율 중이며 아직 제시하지 않았거나 모든 후보가 만료됐다. 원장에게 입력 화면을 열어 준다. |
+| `CONFIRMED` | 일정이 확정되어 추가 제시와 선택을 할 수 없다. 확정 처리 자체는 후속 단계다. |
+
+취소·종료한 면접과 조회 자격을 잃은 면접은 목록에서 빠진다. 양측의 계정 상태, 제재, 양방향 차단, 학원 승인·소유권, 강사의 학원 제외를 다시 확인한다.
+
+## 원장이 후보 3개 제시
+
+상세에서 읽은 `summary.scheduleVersion`을 보낸다. 시각은 UTC 기준 ISO 8601 형식이다. 아래 첫 후보는 한국 시간 12월 24일 오후 2시부터 2시 30분까지다.
+
+```json
+{
+  "scheduleVersion": 1,
+  "slots": [
+    {"startAt": "2026-12-24T05:00:00Z", "endAt": "2026-12-24T05:30:00Z"},
+    {"startAt": "2026-12-24T05:30:00Z", "endAt": "2026-12-24T06:30:00Z"},
+    {"startAt": "2026-12-25T07:00:00Z", "endAt": "2026-12-25T07:30:00Z"}
+  ]
+}
+```
+
+- 시작과 종료는 정각 또는 30분이며 한 후보는 최소 30분이다. 모두 미래에 시작해야 한다. 중복과 겹침은 거절하며 끝나는 시각에 다음 후보가 시작할 수 있다.
+- 요청 본문 최상위의 `venue`를 생략하거나 비우면 공고를 등록한 학원 주소를 쓴다. 다른 장소를 지정할 때만 `"venue": "별관 상담실"`처럼 함께 보낸다. 원장이 직접 지정한 장소는 앞뒤 공백을 제거한다.
+- 최초 제시는 현재 회차에 저장한다. 한 후보라도 남아 있으면 다른 후보나 장소로 바꿀 수 없다. 전부 만료되면 현재 회차 번호로 새 후보를 제출하고 서버가 회차를 하나 올린다. 이전 후보는 보존한다.
+
+성공 응답의 `slotIds`는 시작 시각 순서다. 현재 회차에 같은 시간·장소를 다시 보내면 순서가 달라도 같은 ID를 반환하며 이력과 알림을 다시 만들지 않는다. 재제시 후 회차가 바뀌었다면 이전 번호로 보낸 재시도는 `409`이므로 상세를 다시 읽는다.
+
+```json
+{
+  "id": "5faf8cf3-564f-44ce-8114-a99431fa1dce",
+  "scheduleVersion": 1,
+  "slotIds": ["ca9e1b30-0e3b-4757-9d20-ee913ddccced", "d23c2933-9d94-4d12-9c04-504ee17a3aa4", "fa30a079-59d2-4e9c-b007-41c9e434ba4e"]
+}
+```
+
+## 강사가 상세에서 후보 확인
+
+12월 24일 05:00 UTC에 조회한 예시다. 첫 후보는 시작 시각에 도달해 선택할 수 없다. `summary.slots`는 면접 후보이고 `job.slots`와 `instructor.slots`는 추천 당시 주간 수업 조건이다.
+
+```json
+{
+  "summary": {
+    "id": "5faf8cf3-564f-44ce-8114-a99431fa1dce",
+    "matchNo": 482131,
+    "matchedAt": "2026-12-22T02:00:00Z",
+    "state": "SCHEDULING",
+    "scheduleVersion": 1,
+    "workRegionId": "4719010100",
+    "subjects": ["ART"],
+    "grades": ["ELEM_HIGH", "ELEM_LOW"],
+    "needsProposal": false,
+    "slots": [
+      {
+        "id": "ca9e1b30-0e3b-4757-9d20-ee913ddccced",
+        "startAt": "2026-12-24T05:00:00Z",
+        "endAt": "2026-12-24T05:30:00Z",
+        "available": false
+      },
+      {
+        "id": "d23c2933-9d94-4d12-9c04-504ee17a3aa4",
+        "startAt": "2026-12-24T05:30:00Z",
+        "endAt": "2026-12-24T06:30:00Z",
+        "available": true
+      },
+      {
+        "id": "fa30a079-59d2-4e9c-b007-41c9e434ba4e",
+        "startAt": "2026-12-25T07:00:00Z",
+        "endAt": "2026-12-25T07:30:00Z",
+        "available": true
+      }
+    ]
+  },
+  "job": {
+    "workType": "REGULAR",
+    "payUnit": "HOURLY",
+    "payMin": 22000,
+    "payMax": 30000,
+    "minCareerMonths": 0,
+    "slots": [
+      {"weekday": 2, "startMin": 900, "endMin": 1020}
+    ],
+    "term": {"type": "LONG", "startOn": null, "startNegotiable": true, "endOn": null},
+    "extraDuties": ["NONE"],
+    "adjustments": {
+      "teaching": "REQUIRED",
+      "schedule": "REQUIRED",
+      "term": "NEGOTIABLE",
+      "pay": "REQUIRED",
+      "career": "NEGOTIABLE",
+      "duties": "REQUIRED"
+    }
+  },
+  "instructor": {
+    "teaching": [
+      {"subject": "ART", "grade": "ELEM_HIGH"},
+      {"subject": "ART", "grade": "ELEM_LOW"}
+    ],
+    "workTypes": ["REGULAR"],
+    "minimumPay": 32500,
+    "careerMonths": 12,
+    "slots": [
+      {"weekday": 2, "startMin": 840, "endMin": 1080}
+    ],
+    "term": {"type": "LONG", "startOn": null, "startNegotiable": true, "endOn": null},
+    "extraDuties": ["NONE"],
+    "adjustments": {
+      "teaching": "REQUIRED",
+      "region": "REQUIRED",
+      "schedule": "REQUIRED",
+      "pay": "NEGOTIABLE",
+      "duties": "REQUIRED"
+    }
+  }
+}
+```
+
+- 원장 본인의 상세에만 최상위 `venue`가 추가된다. 직접 지정한 장소 또는 학원 주소다. 강사용 상세와 양쪽 목록에 장소·주소·장소 유형 필드는 없다. 양쪽 모두 상대의 이름, 연락처, 회원·학원 ID와 자유 문구는 받지 않는다.
+- 제시가 저장되면 강사에게 `SLOT_SELECT_REQUEST`를 남긴다. 조율 중 마지막 후보까지 만료되면 정기 점검에서 원장에게 `SLOT_REPROPOSE_REQUEST`를 회차당 한 번 남긴다. 점검 전에 다시 제시하거나 확정·취소되면 지난 회차에는 알리지 않는다.
+- 7-1은 서비스 내 알림까지 처리한다. 강사의 선택, 원장의 최종 확정, 일반 재조율과 정보 공개 동의는 후속 기능이다.
+
+## 오류 처리
+
+| 응답 | 화면에서 할 일 |
+| --- | --- |
+| `400 REQUEST_INVALID` | 후보 수, 시각·길이·겹침, 양의 회차 번호, 페이지 크기와 커서를 확인한다. |
+| `401 AUTH_LOGIN_REQUIRED` | 로그인을 확인한다. |
+| `403 AUTH_FORBIDDEN` | 원장만 후보를 제시할 수 있다. 운영자는 당사자 조회를 사용할 수 없다. |
+| `404 RESOURCE_NOT_FOUND` | 없는 면접이나 접근할 수 없는 면접을 목록에서 제거한다. 제한 사유를 추측해 표시하지 않는다. |
+| `409 STATE_CONFLICT` | 현재 회차·진행 상태와 후보를 다시 확인한다. 기본 주소가 없으면 직접 장소를 정한다. |
+
+[기능 요구사항](functional-requirements.md) · [처리 흐름](sequence/05-interviews/01-slots-propose.md) · [ERD](erd.md)

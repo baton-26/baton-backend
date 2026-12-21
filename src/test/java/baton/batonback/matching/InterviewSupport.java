@@ -1,0 +1,65 @@
+package baton.batonback.matching;
+
+import baton.batonback.matching.application.command.InterviewProposals;
+import baton.batonback.matching.application.command.RecommendationBatch;
+import baton.batonback.matching.application.command.RecommendationResponses;
+import baton.batonback.matching.domain.matchcase.InterviewSchedule.Time;
+import baton.batonback.matching.domain.matchcase.MatchCase.Intent;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.springframework.beans.factory.annotation.Autowired;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/** 실제 추천과 양측 응답을 거친 테스트 전용 면접 한 건을 준비한다. */
+abstract class InterviewSupport extends RecommendationSupport {
+
+    protected static final String ADDRESS = "테스트로 77길 3층";
+    protected static final String VENUE = "비공개 화상 면접실";
+    @Autowired protected RecommendationBatch batch;
+    @Autowired protected RecommendationResponses responses;
+    @Autowired protected InterviewProposals proposals;
+    protected UUID id;
+    protected Instant start;
+    protected List<Time> times;
+
+    /** 세 후보는 현재 시각보다 한 시간 이상 뒤에 시작하도록 맞춘다. */
+    @BeforeEach
+    void arrangeInterview() {
+        db.update("update academy set address=? where id=?", ADDRESS, academy);
+        id = match(job);
+        start = Instant.ofEpochSecond((Instant.now().getEpochSecond() / 1800 + 4) * 1800);
+        times = List.of(time(0, 30), time(30, 90), time(120, 150));
+    }
+
+    /** 첫 번째 후보가 끝나는 시각에 두 번째 후보가 시작해도 겹치지 않는다. */
+    protected Time time(int from, int to) {
+        return new Time(start.plusSeconds(from * 60L), start.plusSeconds(to * 60L));
+    }
+
+    /** 공고 한 건을 양측 희망 단계까지 진행한다. */
+    protected UUID match(UUID jobId) {
+        assertThat(batch.fill(jobId)).isOne();
+        var caseId = db.queryForObject("select id from match_case where job_request_id=?", UUID.class, jobId);
+        var round = db.queryForObject("select id from match_round where case_id=? and closed_at is null",
+                UUID.class, caseId);
+        responses.respond(owner, caseId, round, Intent.WANT);
+        responses.respond(instructor(), caseId, round, Intent.WANT);
+        return caseId;
+    }
+
+    /** 다른 테스트의 매칭을 제외한 결과만 센다. */
+    protected int count(String sql) {
+        return db.queryForObject(sql, Integer.class, id);
+    }
+
+    /** 시간을 기다리지 않고 현재 회차의 모든 후보를 과거로 이동한다. */
+    protected void expireAll() {
+        db.update("""
+                update interview_slot s set start_at=start_at-interval '1 day', end_at=end_at-interval '1 day'
+                from interview i where i.case_id=s.case_id and s.schedule_version=i.schedule_version and s.case_id=?
+                """, id);
+    }
+}

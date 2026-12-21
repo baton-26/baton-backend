@@ -36,6 +36,16 @@ class JpaOwnedAcademies implements OwnedAcademies {
                 .setParameter("id", academyId).getSingleResult();
     }
 
+    /** 소유권과 승인을 다시 검사하고 학원의 다른 식별 정보는 반환하지 않는다. */
+    @Override
+    public String interviewAddress(UUID ownerId, UUID academyId) {
+        return em.createQuery("""
+                select a.address from AcademyJpaEntity a
+                where a.id = :id and a.ownerId = :owner and a.verificationStatus = :approved
+                """, String.class).setParameter("id", academyId).setParameter("owner", ownerId)
+                .setParameter("approved", ReviewStatus.APPROVED).getSingleResultOrNull();
+    }
+
     /** 학원 삭제의 쓰기 잠금과 짝을 이룬다. 여러 초안을 동시에 생성할 수 있다. */
     @Override
     @Transactional(propagation = Propagation.MANDATORY)

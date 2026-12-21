@@ -26,6 +26,12 @@ public interface MatchNotifications {
     /** 양쪽이 함께 결정한 면접 조율 시작을 알린다. */
     void matched(UUID match, UUID round, UUID owner, UUID instructor, Instant now);
 
+    /** 강사에게 장소를 공개하지 않고 이번 일정의 시간 선택을 요청한다. */
+    void selectSlot(UUID match, int version, UUID instructor, Instant now);
+
+    /** 현재 후보가 모두 만료되면 원장에게 재제시를 요청한다. */
+    void requestNewSlots(UUID match, int version, UUID owner, Instant now);
+
     /** 일정 조율 중인 면접이 취소된 사실만 상대에게 알린다. */
     void cancelled(UUID match, UUID recipient, UUID round, Instant now);
 

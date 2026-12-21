@@ -1,0 +1,75 @@
+package baton.batonback.matching.application.query;
+
+import baton.batonback.academy.api.OwnedAcademies;
+import baton.batonback.matching.application.query.InterviewResult.Detail;
+import baton.batonback.matching.application.query.InterviewResult.Summary;
+import baton.batonback.matching.application.query.InterviewViews.Row;
+import baton.batonback.matching.application.query.RecommendationViews.Viewer;
+import baton.batonback.platform.CurrentUser;
+import baton.batonback.shared.BusinessException;
+import baton.batonback.shared.CommonErrorCode;
+import baton.batonback.shared.Slice;
+import java.time.Clock;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
+
+/** 자격 검사와 실제 일정 조회가 같은 시점의 매칭을 보도록 한다. */
+@Service
+@RequiredArgsConstructor
+@Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+public class InterviewQuery {
+
+    private final InterviewViews views;
+    private final InterviewAccess access;
+    private final OwnedAcademies academies;
+    private final Clock clock;
+
+    /** 최근 성사된 순서로 조회하고, 접근이 제한된 면접은 건너뛰어 페이지를 채운다. */
+    public Slice<Summary> list(CurrentUser user, UUID cursor, int size) {
+        var viewer = Viewer.from(user);
+        int limit = Slice.limit(size);
+        var after = cursor == null ? null : views.cursor(viewer, cursor)
+                .orElseThrow(() -> new BusinessException(CommonErrorCode.REQUEST_INVALID));
+        var now = clock.instant();
+        List<Row> visible = new ArrayList<>();
+        while (visible.size() < limit) {
+            var rows = views.active(viewer, null, after, limit);
+            var allowed = access.allowed(viewer.id(), rows.stream().map(Row::parties).toList(), now);
+            rows.stream().filter(row -> allowed.containsKey(row.id())).forEach(visible::add);
+            if (rows.size() < limit) break;
+            var last = rows.getLast();
+            after = new InterviewViews.Cursor(last.matchedAt(), last.roundId());
+        }
+        var page = Slice.from(visible, size, Row::roundId);
+        var snapshots = views.snapshots(page.items().stream().map(Row::roundId).toList());
+        var slots = views.slots(page.items().stream().map(Row::id).toList());
+        var items = page.items().stream().map(row -> InterviewResult.summary(row, snapshots.get(row.roundId()),
+                slots.getOrDefault(row.id(), List.of()), now)).toList();
+        return new Slice<>(items, page.nextCursor());
+    }
+
+    /** 강사는 장소를 전혀 조회하지 않는다. 원장에게만 공고를 등록한 학원의 주소를 기본값으로 제공한다. */
+    public Detail detail(CurrentUser user, UUID id) {
+        var viewer = Viewer.from(user);
+        var row = views.active(viewer, id, null, 1).stream().findFirst()
+                .orElseThrow(() -> new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND));
+        var now = clock.instant();
+        var academy = access.allowed(viewer.id(), List.of(row.parties()), now).get(id);
+        if (academy == null) throw new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND);
+        var snapshot = views.snapshots(List.of(row.roundId())).get(row.roundId());
+        var slots = views.slots(List.of(id)).getOrDefault(id, List.of());
+        var summary = InterviewResult.summary(row, snapshot, slots, now);
+        var job = RecommendationResult.job(snapshot);
+        var teacher = RecommendationResult.instructor(snapshot);
+        if (!viewer.owner()) return new InterviewResult.InstructorDetail(summary, job, teacher);
+
+        var venue = views.ownerVenue(viewer.id(), id);
+        if (venue == null) venue = academies.interviewAddress(viewer.id(), academy);
+        return new InterviewResult.OwnerDetail(summary, job, teacher, venue);
+    }
+}

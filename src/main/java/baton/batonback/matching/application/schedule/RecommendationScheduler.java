@@ -1,5 +1,6 @@
 package baton.batonback.matching.application.schedule;
 
+import baton.batonback.matching.application.command.InterviewDeadlineSweep;
 import baton.batonback.matching.application.command.RecommendationBatch;
 import baton.batonback.matching.application.command.ResponseDeadlineSweep;
 import lombok.RequiredArgsConstructor;
@@ -19,6 +20,7 @@ class RecommendationScheduler {
 
     private final RecommendationBatch recommendations;
     private final ResponseDeadlineSweep deadlines;
+    private final InterviewDeadlineSweep interviews;
 
     /** 추천 때문에 모집 요청과 인증 메일이 지연되지 않도록 별도 작업자 하나를 둔다. */
     @Bean(defaultCandidate = false)
@@ -35,6 +37,12 @@ class RecommendationScheduler {
     @Scheduled(fixedDelayString = "${baton.matching.deadline-delay:PT1M}")
     public void checkDeadlines() {
         deadlines.run();
+    }
+
+    /** 응답 기한과 같은 간격으로 면접 후보의 만료를 별도로 점검한다. */
+    @Scheduled(fixedDelayString = "${baton.matching.deadline-delay:PT1M}")
+    public void checkInterviewSlots() {
+        interviews.run();
     }
 
     /** 서버 간 중복은 DB에서 검사하며 한 번 끝난 뒤 다음 주기를 기다린다. */
