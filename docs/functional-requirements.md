@@ -119,7 +119,7 @@
 | INTV-01a | 각 후보는 시작 전까지만 유효합니다. 확정되지 않은 후보가 모두 만료되면 회차마다 원장에게 한 번 새 후보를 요청합니다. 원장이 새 후보를 등록하면 회차를 올리고 이전 후보를 보존합니다 | 서버 | [전체 만료 후 재제시](sequence/05-interviews/01-slots-propose.md) |
 | INTV-02 | 강사가 후보 가운데 하나를 고르거나 다른 일정을 요청합니다. 강사에게 면접 장소는 아직 보이지 않습니다 | 강사 | [후보 시간 선택](sequence/05-interviews/02-slot-select.md) |
 | INTV-03 | 원장이 강사가 고른 시간을 최종 확인하면 면접 일정이 확정됩니다 | 원장 | [일정 최종 확인](sequence/05-interviews/03-schedule-confirm.md) |
-| INTV-04 | 일정을 다시 잡을 수 있습니다. 일정이 바뀌면 이미 한 정보 공개 동의는 끝나고 새 일정에 다시 동의합니다 | 모두 | [재조율과 취소](sequence/05-interviews/04-reschedule-cancel.md) |
+| INTV-04 | 강사의 선택 이후 확정 일정 시작 전까지 한쪽이 재조율을 요청하면 기존 약속이 즉시 해제됩니다. 일정이 바뀌면 이미 한 정보 공개 동의는 끝나고 새 일정에 다시 동의합니다 | 모두 | [재조율과 취소](sequence/05-interviews/04-reschedule-cancel.md) |
 | INTV-05 | 면접 전에는 원장과 강사 누구나 면접을 바로 취소할 수 있습니다. 상대에게 알림이 가고 양쪽 모두 상대 정보를 더 볼 수 없습니다 | 모두 | [재조율과 취소](sequence/05-interviews/04-reschedule-cancel.md) |
 | INTV-06 | 면접이 잡힌 뒤 중요 조건을 바꾸면, 바꾼 항목이 양쪽 모두 필수이고 서로 맞지 않을 때만 면접이 취소됩니다. 그 밖에는 면접을 유지하고 상대에게 변경 전·후를 알립니다 | 서버 | [면접 단계의 조건 변경](sequence/04-matching/05-continue-check.md) |
 | INTV-07 | 조건을 바꾸려는 사람에게 저장 전에 "면접 N건 취소, M건 유지"를 보여 주고 확인받습니다 | 모두 | [면접 단계의 조건 변경](sequence/04-matching/05-continue-check.md) |

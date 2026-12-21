@@ -39,6 +39,6 @@ public interface MatchRepository {
     /** 학원 식별 정보가 바뀌면 추천·면접 진행 중인 강사를 재검사한다. */
     List<UUID> ongoingInstructors(List<UUID> jobs);
 
-    /** 매칭을 잠근 뒤 일정 조율 중인 면접만 취소 대상으로 확인한다. */
-    boolean scheduling(UUID caseId);
+    /** 마지막 추천의 성사 결과를 보존한 채 면접 취소로 매칭을 종료한다. */
+    void closeInterview(UUID caseId, Instant now);
 }

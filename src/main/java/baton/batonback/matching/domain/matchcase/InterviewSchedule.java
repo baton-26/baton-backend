@@ -18,7 +18,11 @@ public record InterviewSchedule(String state, int version, String venue, List<Sl
     }
 
     /** 진행 이력으로 남길 일정 변경 종류다. */
-    public enum Event { SLOT_SELECTED, OTHER_SLOTS_REQUESTED, INTERVIEW_CONFIRMED }
+    public enum Event { SLOT_SELECTED, OTHER_SLOTS_REQUESTED, INTERVIEW_CONFIRMED,
+        INTERVIEW_RESCHEDULED, INTERVIEW_CANCELLED }
+
+    /** 화면에 표시했던 세 값을 모두 비교해 강사의 선택과 원장의 확정이 덮이지 않게 한다. */
+    public record Seen(int version, String state, UUID selectedSlotId) {}
 
     private static final int SLOT_COUNT = 3;
     private static final int HALF_HOUR_SECONDS = 30 * 60;
@@ -91,6 +95,34 @@ public record InterviewSchedule(String state, int version, String venue, List<Sl
             throw new BusinessException(CommonErrorCode.STATE_CONFLICT);
         }
         return nextRound();
+    }
+
+    /** 이미 시작한 확정 면접은 학원 제외로도 단순 취소하지 않는다. */
+    public boolean canCancel(Instant now) {
+        if ("SCHEDULING".equals(state)) return true;
+        return "CONFIRMED".equals(state)
+                && slots.stream().anyMatch(slot -> slot.id().equals(selectedSlotId) && slot.upcoming(now));
+    }
+
+    /** 재조율로 기존 약속을 즉시 해제한다. 선택 전에는 다른 후보 요청 절차를 이용한다. */
+    InterviewSchedule reschedule(Seen seen, Instant now) {
+        requireChangeable(seen, now);
+        if (effectiveSelection(now) == null) throw new BusinessException(CommonErrorCode.STATE_CONFLICT);
+        return nextRound();
+    }
+
+    /** 취소 시 확정됐던 후보와 시각은 과거 이력으로 보존한다. */
+    InterviewSchedule cancel(Seen seen, Instant now) {
+        requireChangeable(seen, now);
+        return new InterviewSchedule("CANCELLED", version, venue, slots, selectedSlotId,
+                instructorConfirmedAt, ownerConfirmedAt, firstConfirmedAt);
+    }
+
+    /** 조회 뒤 강사 선택이 만료되거나 확정됐으면 최신 화면을 다시 보도록 한다. */
+    private void requireChangeable(Seen seen, Instant now) {
+        if (!canCancel(now) || !new Seen(version, state, effectiveSelection(now)).equals(seen)) {
+            throw new BusinessException(CommonErrorCode.STATE_CONFLICT);
+        }
     }
 
     /** 이전 후보는 저장소에 보존하고 새 회차에 대한 응답만 초기화한다. */

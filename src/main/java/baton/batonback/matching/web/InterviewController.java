@@ -1,15 +1,18 @@
 package baton.batonback.matching.web;
 
+import baton.batonback.matching.application.command.InterviewChanges;
 import baton.batonback.matching.application.command.InterviewDecisions;
 import baton.batonback.matching.application.command.InterviewProposals;
 import baton.batonback.matching.application.query.InterviewQuery;
 import baton.batonback.matching.application.query.InterviewResult.Detail;
 import baton.batonback.matching.application.query.InterviewResult.Summary;
+import baton.batonback.matching.domain.matchcase.InterviewSchedule.Seen;
 import baton.batonback.matching.domain.matchcase.InterviewSchedule.Time;
 import baton.batonback.platform.CurrentUser;
 import baton.batonback.shared.Slice;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
@@ -36,6 +39,7 @@ class InterviewController {
     private final InterviewQuery query;
     private final InterviewProposals proposals;
     private final InterviewDecisions decisions;
+    private final InterviewChanges changes;
 
     /** 화면에서 본 회차와 서버가 발급한 후보 ID다. */
     record Choice(@NotNull @Positive Integer scheduleVersion, @NotNull UUID slotId) {}
@@ -62,6 +66,30 @@ class InterviewController {
     InterviewDecisions.Result requestOthers(@AuthenticationPrincipal CurrentUser user, @PathVariable UUID id,
             @Valid @RequestBody Round body) {
         return decisions.requestOthers(user, id, body.scheduleVersion());
+    }
+
+    /** 화면에 보인 상태와 선택 후보를 함께 받아 늦게 도착한 변경을 거절한다. */
+    record Change(@NotNull @Positive Integer scheduleVersion,
+            @NotNull @Pattern(regexp = "SCHEDULING|CONFIRMED") String state, UUID selectedSlotId) {
+
+        /** 요청 값을 매칭의 일정 변경 전제 조건으로 옮긴다. */
+        Seen seen() {
+            return new Seen(scheduleVersion, state, selectedSlotId);
+        }
+    }
+
+    /** 새 후보를 받기 위해 기존에 확인한 일정을 즉시 해제한다. */
+    @PostMapping("/{id}/reschedule")
+    InterviewDecisions.Result reschedule(@AuthenticationPrincipal CurrentUser user, @PathVariable UUID id,
+            @Valid @RequestBody Change body) {
+        return changes.reschedule(user, id, body.seen());
+    }
+
+    /** 상대의 승인을 기다리지 않고 해당 면접을 취소한다. */
+    @PostMapping("/{id}/cancel")
+    InterviewDecisions.Result cancel(@AuthenticationPrincipal CurrentUser user, @PathVariable UUID id,
+            @Valid @RequestBody Change body) {
+        return changes.cancel(user, id, body.seen());
     }
 
     /** 한 후보의 시작과 종료는 시간대가 포함된 시각으로 받는다. */

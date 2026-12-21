@@ -1,6 +1,7 @@
 package baton.batonback.matching.application.command;
 
 import baton.batonback.instructor.api.RecommendationInstructors;
+import baton.batonback.matching.domain.matchcase.InterviewSchedules;
 import baton.batonback.matching.domain.matchcase.MatchCase;
 import baton.batonback.matching.domain.matchcase.MatchCase.Action;
 import baton.batonback.matching.domain.matchcase.MatchCase.Current;
@@ -28,6 +29,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class RecommendationResponses {
 
     private final MatchRepository matches;
+    private final InterviewSchedules schedules;
     private final RecommendationInstructors instructors;
     private final RecommendationAccess access;
     private final MatchNotifications notifications;
@@ -108,10 +110,9 @@ public class RecommendationResponses {
     @Transactional(propagation = Propagation.MANDATORY)
     public void exclude(UUID id) {
         var current = matches.lockCurrent(id).orElseThrow();
-        if (!current.open() && !(current.match().state() == MatchCase.State.INTERVIEWING && matches.scheduling(id))) {
-            return;
-        }
+        var schedule = current.matched() ? schedules.current(id).orElse(null) : null;
         var now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        if (!current.open() && (schedule == null || !schedule.canCancel(now))) return;
         apply(current, current.exclude(now), now);
     }
 

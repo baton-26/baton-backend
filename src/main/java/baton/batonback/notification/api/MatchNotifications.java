@@ -33,12 +33,13 @@ public interface MatchNotifications {
     void requestNewSlots(UUID match, int version, UUID owner, Instant now);
 
     /** 시간과 장소를 본문에 넣지 않는 면접 관련 알림 종류다. */
-    enum InterviewNotice { SLOT_SELECTED, OTHER_SLOTS_REQUESTED, INTERVIEW_CONFIRMED }
+    enum InterviewNotice { SLOT_SELECTED, OTHER_SLOTS_REQUESTED, INTERVIEW_CONFIRMED,
+        INTERVIEW_RESCHEDULED, INTERVIEW_CANCELLED }
 
     /** 진행 이력 한 건을 기준으로 필요한 당사자에게만 알린다. */
     void interview(UUID match, UUID event, UUID recipient, InterviewNotice kind, Instant now);
 
-    /** 일정 조율 중인 면접이 취소된 사실만 상대에게 알린다. */
+    /** 학원 제외로 면접이 취소된 사실만 상대에게 알린다. */
     void cancelled(UUID match, UUID recipient, UUID round, Instant now);
 
     /** 종료 알림은 학원 제외 등 내부 사유를 담지 않는다. */
