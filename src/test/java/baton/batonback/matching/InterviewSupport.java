@@ -1,5 +1,6 @@
 package baton.batonback.matching;
 
+import baton.batonback.matching.application.command.InterviewChanges;
 import baton.batonback.matching.application.command.InterviewDecisions;
 import baton.batonback.matching.application.command.InterviewProposals;
 import baton.batonback.matching.application.command.RecommendationBatch;
@@ -9,6 +10,9 @@ import baton.batonback.matching.domain.matchcase.MatchCase.Intent;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.ResultActions;
@@ -26,6 +30,7 @@ abstract class InterviewSupport extends RecommendationSupport {
     @Autowired protected RecommendationResponses responses;
     @Autowired protected InterviewProposals proposals;
     @Autowired protected InterviewDecisions decisions;
+    @Autowired protected InterviewChanges changes;
     protected UUID id;
     protected Instant start;
     protected List<Time> times;
@@ -74,6 +79,28 @@ abstract class InterviewSupport extends RecommendationSupport {
         return """
                 {"scheduleVersion":%d,"slotId":"%s"}
                 """.formatted(version, slot);
+    }
+
+    /** 두 요청이 서로 다른 트랜잭션을 열도록 시작점만 동기화한다. */
+    protected List<Boolean> race(Runnable first, Runnable second) throws Exception {
+        var gate = new CyclicBarrier(2);
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            var left = pool.submit(() -> runAtGate(gate, first));
+            var right = pool.submit(() -> runAtGate(gate, second));
+            return List.of(left.get(15, TimeUnit.SECONDS), right.get(15, TimeUnit.SECONDS));
+        }
+    }
+
+    /** 먼저 처리된 요청으로 인한 상태 충돌만 예상한 실패로 인정한다. */
+    private boolean runAtGate(CyclicBarrier gate, Runnable action) throws Exception {
+        gate.await(5, TimeUnit.SECONDS);
+        try {
+            action.run();
+            return true;
+        } catch (baton.batonback.shared.BusinessException conflict) {
+            assertThat(conflict.errorCode()).isEqualTo(baton.batonback.shared.CommonErrorCode.STATE_CONFLICT);
+            return false;
+        }
     }
 
     /** 다른 테스트의 매칭을 제외한 결과만 센다. */

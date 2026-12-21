@@ -10,6 +10,8 @@
 | 4 | `POST /api/v1/interviews/{id}/select-slot` | 해당 강사 | `200` 후보 선택 |
 | 5 | `POST /api/v1/interviews/{id}/request-slots` | 해당 강사 | `200` 다른 후보 요청 |
 | 6 | `POST /api/v1/interviews/{id}/confirm` | 해당 원장 | `200` 일정 확정 |
+| 7 | `POST /api/v1/interviews/{id}/reschedule` | 원장·강사 | `200` 기존 일정 해제 |
+| 8 | `POST /api/v1/interviews/{id}/cancel` | 원장·강사 | `200` 면접 취소 |
 
 `id`는 매칭 UUID다. `matchNo`는 화면에 표시할 익명 번호다. `scheduleVersion`은 이번 면접의 일정 회차로, 추천 회차와 독립적으로 바뀐다.
 
@@ -185,6 +187,18 @@
 
 - 성공하면 `200`과 `id`, `scheduleVersion`, `state: CONFIRMED`, `selectedSlotId`를 돌려준다. 같은 확정을 반복해도 진행 이력과 양측의 `INTERVIEW_CONFIRMED` 알림은 추가되지 않는다.
 - 목록과 상세에서 `confirmedAt`은 원장의 현재 확정 시각이다. `canReviewDisclosure`가 참이면 **본인 정보 공개 동의 절차**로 안내한다. 이 값만으로는 상대 정보를 열람할 수 없다.
+
+## 재조율과 취소
+
+두 요청의 본문은 동일하다. 최신 상세에 표시된 값을 그대로 보낸다. 선택한 시간이 없을 때는 `selectedSlotId`가 `null`이다.
+
+```json
+{"scheduleVersion":1,"state":"CONFIRMED","selectedSlotId":"ca9e1b30-0e3b-4757-9d20-ee913ddccced"}
+```
+
+- 강사가 선택한 뒤에는 양측 누구나 재조율할 수 있다. 선택 전에는 강사의 `request-slots`를 사용한다. 기존 일정과 동의가 즉시 해제된다고 요청 전에 안내한다. 성공 시 `SCHEDULING`과 다음 회차를 받는다. 원장 제시, 강사 선택, 원장 확인을 다시 진행한다.
+- 취소는 조율 중이거나 확정 후 시작 전이면 가능하다. 상대의 승인을 기다리지 않는다. 성공 시 `CANCELLED`로 응답하고 매칭을 종료한다. 상대에게만 취소 사실을 알린다. 학원 제외도 시작 전이면 같은 방식으로 취소하되 제외 사실을 알리지 않는다.
+- 두 응답 모두 `id`, `scheduleVersion`, `state`, `selectedSlotId`를 반환한다. 회차·상태·선택이 바뀌었거나 확정한 시간이 시작된 경우 `409`를 받으면 다시 조회한다. 직후 동일한 요청을 반복해도 이력·알림이 늘지 않는다.
 
 ## 오류 처리
 

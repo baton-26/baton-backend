@@ -60,6 +60,18 @@ public record MatchCase(UUID id, UUID jobId, UUID owner, UUID instructor, int nu
             return schedule.requestOthers(version, now);
         }
 
+        /** 현재 성사된 매칭에서만 기존 선택이나 확정 일정을 해제한다. */
+        public InterviewSchedule reschedule(InterviewSchedule schedule, InterviewSchedule.Seen seen, Instant now) {
+            requireMatched();
+            return schedule.reschedule(seen, now);
+        }
+
+        /** 당사자가 취소할 때도 최신 면접의 진행 상태를 검사한다. */
+        public InterviewSchedule cancel(InterviewSchedule schedule, InterviewSchedule.Seen seen, Instant now) {
+            requireMatched();
+            return schedule.cancel(seen, now);
+        }
+
         /** 과거의 면접이 남아 있어도 최신 추천이 성사된 경우만 허용한다. */
         public void requireMatched() {
             if (!matched()) throw new BusinessException(CommonErrorCode.STATE_CONFLICT);

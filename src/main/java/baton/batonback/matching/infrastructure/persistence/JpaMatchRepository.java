@@ -167,11 +167,11 @@ class JpaMatchRepository implements MatchRepository {
                 """, UUID.class).setParameter("jobs", jobs).getResultList();
     }
 
-    /** 면접이 진행된 건과 일정 조율 이외의 단계는 이 경로에서 덮어쓰지 않는다. */
+    /** 잠근 매칭만 종료한다. 취소 이력은 일정 저장과 함께 남긴다. */
     @Override
-    public boolean scheduling(UUID caseId) {
-        var interview = em.find(InterviewJpaEntity.class, caseId);
-        return interview != null && "SCHEDULING".equals(interview.state);
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void closeInterview(UUID caseId, Instant now) {
+        mapper.closeInterview(em.find(MatchCaseJpaEntity.class, caseId), now);
     }
 
     /** 당사자에게 보이는 이력에는 회차 ID만 기록한다. */

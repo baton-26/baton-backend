@@ -58,6 +58,14 @@ class MatchMapper {
         return value == null ? null : MatchCase.Intent.valueOf(value);
     }
 
+    /** 직접 취소와 제외에 의한 취소를 같은 종료 상태로 기록한다. */
+    void closeInterview(MatchCaseJpaEntity row, Instant now) {
+        row.state = MatchCase.State.CLOSED;
+        row.closeReason = "INTERVIEW_CANCELLED";
+        row.closedAt = now;
+        row.updatedAt = now;
+    }
+
     /** 새로 제출한 사람의 응답과 시각만 바꾸며 만료로 기존 응답을 덮어쓰지 않는다. */
     void apply(MatchCaseJpaEntity row, MatchRoundJpaEntity round, MatchCase.Change change, Instant now) {
         if (row.ownerId.equals(change.actor())) {
@@ -72,8 +80,7 @@ class MatchMapper {
         if (row.state == MatchCase.State.RESPONDING) return;
         // 면접 조율 단계의 취소가 이전 회차의 성사 기록을 덮어쓰지 않게 한다.
         if (change.action() == MatchCase.Action.CANCELLED) {
-            row.closeReason = "INTERVIEW_CANCELLED";
-            row.closedAt = change.at();
+            closeInterview(row, change.at());
             return;
         }
         round.closedAt = change.at();
