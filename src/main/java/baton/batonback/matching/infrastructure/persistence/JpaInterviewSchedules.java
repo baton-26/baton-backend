@@ -34,7 +34,7 @@ class JpaInterviewSchedules implements InterviewSchedules {
                 .setParameter("version", row.scheduleVersion).getResultList().stream()
                 .map(s -> new Slot(s.id, new Time(s.startAt, s.endAt))).toList();
         return Optional.of(new InterviewSchedule(row.state, row.scheduleVersion, row.venue, slots,
-                row.selectedSlotId, row.instructorConfirmedAt));
+                row.selectedSlotId, row.instructorConfirmedAt, row.ownerConfirmedAt, row.firstConfirmedAt));
     }
 
     /** 일정 회차와 장소를 반영하고 새로 제시한 후보만 추가한다. */
@@ -70,6 +70,8 @@ class JpaInterviewSchedules implements InterviewSchedules {
         row.venue = schedule.venue();
         row.selectedSlotId = schedule.selectedSlotId();
         row.instructorConfirmedAt = schedule.instructorConfirmedAt();
+        row.ownerConfirmedAt = schedule.ownerConfirmedAt();
+        row.firstConfirmedAt = schedule.firstConfirmedAt();
     }
 
     /** 과거 회차의 후보를 수정하지 않고 변경 결과의 회차와 선택만 이력에 남긴다. */

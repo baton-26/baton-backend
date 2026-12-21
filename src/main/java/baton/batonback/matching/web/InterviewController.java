@@ -50,6 +50,13 @@ class InterviewController {
         return decisions.select(user, id, body.scheduleVersion(), body.slotId());
     }
 
+    /** 해당 원장이 강사가 선택한 현재 회차의 후보를 최종 확인한다. */
+    @PostMapping("/{id}/confirm")
+    InterviewDecisions.Result confirm(@AuthenticationPrincipal CurrentUser user, @PathVariable UUID id,
+            @Valid @RequestBody Choice body) {
+        return decisions.confirm(user, id, body.scheduleVersion(), body.slotId());
+    }
+
     /** 어느 시간도 맞지 않는 강사가 다른 후보를 요청한다. */
     @PostMapping("/{id}/request-slots")
     InterviewDecisions.Result requestOthers(@AuthenticationPrincipal CurrentUser user, @PathVariable UUID id,

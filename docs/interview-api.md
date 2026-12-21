@@ -1,4 +1,4 @@
-# 면접 조회와 후보 시간 제시 API
+# 면접 일정과 정보 공개 API
 
 [추천](recommendation-api.md)에 양쪽 모두 면접 희망으로 답하면 같은 매칭 ID로 면접이 열린다. 로그인한 당사자만 이용한다. [공통 규칙](convention/api-convention.md)에 따라 웹은 쿠키와 변경 요청의 CSRF 토큰을, 앱은 Bearer 토큰을 사용한다.
 
@@ -7,6 +7,9 @@
 | 1 | `GET /api/v1/interviews?size=10` | 원장·강사 | `200` 내 면접 목록 |
 | 2 | `GET /api/v1/interviews/{id}` | 원장·강사 | `200` 현재 일정과 익명 조건 |
 | 3 | `POST /api/v1/interviews/{id}/slots` | 해당 원장 | `201` 저장된 일정 회차와 후보 ID |
+| 4 | `POST /api/v1/interviews/{id}/select-slot` | 해당 강사 | `200` 후보 선택 |
+| 5 | `POST /api/v1/interviews/{id}/request-slots` | 해당 강사 | `200` 다른 후보 요청 |
+| 6 | `POST /api/v1/interviews/{id}/confirm` | 해당 원장 | `200` 일정 확정 |
 
 `id`는 매칭 UUID다. `matchNo`는 화면에 표시할 익명 번호다. `scheduleVersion`은 이번 면접의 일정 회차로, 추천 회차와 독립적으로 바뀐다.
 
@@ -29,6 +32,8 @@
       "needsProposal": true,
       "selectedSlotId": null,
       "awaitingOwnerConfirmation": false,
+      "confirmedAt": null,
+      "canReviewDisclosure": false,
       "slots": []
     }
   ],
@@ -41,7 +46,7 @@
 | `SCHEDULING`과 빈 `slots` | 아직 후보를 제시하지 않았다. 원장은 새 후보를 입력할 수 있다. |
 | `available` | 조율 중에 유효한 선택이 없고 현재 시각이 해당 후보 시작 전이면 참이다. |
 | `needsProposal` | 조율 중이며 아직 제시하지 않았거나 모든 후보가 만료됐다. 원장에게 입력 화면을 열어 준다. |
-| `CONFIRMED` | 일정이 확정되어 추가 제시와 선택을 할 수 없다. 확정 처리 자체는 후속 단계다. |
+| `CONFIRMED` | 일정이 확정되어 추가 제시와 선택을 할 수 없다. `selectedSlotId`와 같은 후보가 확정 일정이다. |
 
 취소·종료한 면접과 조회 자격을 잃은 면접은 목록에서 빠진다. 양측의 계정 상태, 제재, 양방향 차단, 학원 승인·소유권, 강사의 학원 제외를 다시 확인한다.
 
@@ -92,6 +97,8 @@
     "needsProposal": false,
     "selectedSlotId": null,
     "awaitingOwnerConfirmation": false,
+    "confirmedAt": null,
+    "canReviewDisclosure": false,
     "slots": [
       {
         "id": "ca9e1b30-0e3b-4757-9d20-ee913ddccced",
@@ -171,6 +178,13 @@
 - 선택 후에도 상태는 `SCHEDULING`이다. 목록과 상세에서 `awaitingOwnerConfirmation`이 참이 되고 `selectedSlotId`에 선택한 ID가 표시된다. 같은 선택을 반복해도 알림은 한 번만 저장한다.
 - 선택한 시간이 확정 전에 시작하면 선택 표시가 사라진다. 남은 유효 후보를 고르거나 다른 일정을 요청할 수 있다. 전부 만료되면 기존 재제시 절차를 따른다.
 - 다른 일정 요청은 회차를 하나 올리고 선택과 장소를 비운다. 원장은 새 번호로 후보를 제시한다. 새 회차에 후보가 등록되기 전 같은 요청을 재전송해도 회차가 다시 올라가지 않는다.
+
+## 원장 최종 확인
+
+`POST /api/v1/interviews/{id}/confirm`에 강사가 선택한 `slotId`와 `scheduleVersion`을 보낸다. 원장이 확인하기 전에 시간이 시작됐거나 선택과 다른 후보를 보내면 `409`다.
+
+- 성공하면 `200`과 `id`, `scheduleVersion`, `state: CONFIRMED`, `selectedSlotId`를 돌려준다. 같은 확정을 반복해도 진행 이력과 양측의 `INTERVIEW_CONFIRMED` 알림은 추가되지 않는다.
+- 목록과 상세에서 `confirmedAt`은 원장의 현재 확정 시각이다. `canReviewDisclosure`가 참이면 **본인 정보 공개 동의 절차**로 안내한다. 이 값만으로는 상대 정보를 열람할 수 없다.
 
 ## 오류 처리
 

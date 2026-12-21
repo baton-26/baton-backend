@@ -33,7 +33,7 @@ public interface MatchNotifications {
     void requestNewSlots(UUID match, int version, UUID owner, Instant now);
 
     /** 시간과 장소를 본문에 넣지 않는 면접 관련 알림 종류다. */
-    enum InterviewNotice { SLOT_SELECTED, OTHER_SLOTS_REQUESTED }
+    enum InterviewNotice { SLOT_SELECTED, OTHER_SLOTS_REQUESTED, INTERVIEW_CONFIRMED }
 
     /** 진행 이력 한 건을 기준으로 필요한 당사자에게만 알린다. */
     void interview(UUID match, UUID event, UUID recipient, InterviewNotice kind, Instant now);

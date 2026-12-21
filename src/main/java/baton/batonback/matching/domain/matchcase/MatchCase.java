@@ -48,6 +48,12 @@ public record MatchCase(UUID id, UUID jobId, UUID owner, UUID instructor, int nu
             return schedule.select(version, slot, now);
         }
 
+        /** 매칭이 유효한 경우 원장이 강사의 선택을 최종 확인한다. */
+        public InterviewSchedule confirm(InterviewSchedule schedule, int version, UUID slot, Instant now) {
+            requireMatched();
+            return schedule.confirm(version, slot, now);
+        }
+
         /** 선택할 시간이 없으면 원장이 새로 제시할 수 있게 한다. */
         public InterviewSchedule requestOthers(InterviewSchedule schedule, int version, Instant now) {
             requireMatched();
