@@ -14,4 +14,10 @@ public interface HiringRecords {
 
     /** 결정을 보류한 같은 매칭에는 결과 기록을 한 번만 요청한다. */
     boolean remind(UUID id, Instant now);
+
+    /** 강사 확인·자동 확정·이의 접수·최종 결정과 근거를 한 번만 기록한다. */
+    UUID decide(UUID id, UUID actor, Hiring.Event type, Hiring hiring, String grounds, Instant now);
+
+    /** 같은 운영자의 동일한 결정만 안전한 재전송으로 처리한다. */
+    boolean resolved(UUID id, UUID actor, Hiring.Resolution resolution);
 }

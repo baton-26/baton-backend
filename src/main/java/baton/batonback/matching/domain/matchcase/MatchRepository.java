@@ -30,14 +30,14 @@ public interface MatchRepository {
     /** 신규 조합이나 매칭 번호가 중복되면 false를 반환한다. */
     boolean save(Recommendation recommendation, boolean first);
 
-    /** 학원 제외 여부를 확인할 진행 중 매칭과 공고의 식별자다. */
+    /** 학원 제외 시 종료할 진행 건이나 유효한 동의가 남은 채용 건의 식별자다. */
     record Ongoing(UUID id, UUID job) {}
 
-    /** 강사의 응답 대기와 면접 진행 매칭을 잠금 순서대로 조회한다. */
-    List<Ongoing> ongoing(UUID instructor);
+    /** 진행 중인 매칭과 동의가 남은 채용 건을 잠금 순서로 가져온다. */
+    List<Ongoing> exclusionTargets(UUID instructor);
 
-    /** 학원 식별 정보가 바뀌면 추천·면접 진행 중인 강사를 재검사한다. */
-    List<UUID> ongoingInstructors(List<UUID> jobs);
+    /** 학원 식별 정보가 바뀌면 동의가 남은 채용 건의 강사도 재검사한다. */
+    List<UUID> instructorsForExclusion(List<UUID> jobs);
 
     /** 마지막 추천의 성사 결과를 보존한 채 면접 취소로 매칭을 종료한다. */
     void closeInterview(UUID caseId, Instant now);

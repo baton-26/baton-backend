@@ -16,7 +16,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 제외 등록에서 이미 잠근 강사 프로필과 같은 트랜잭션으로 해당 학원의 추천과 일정 조율을 종료한다. */
+/** 강사 프로필을 잠근 트랜잭션에서 해당 학원과의 진행 건 및 남아 있는 동의를 정리한다. */
 @Component
 @RequiredArgsConstructor
 class ExcludedAcademyListener {
@@ -41,7 +41,7 @@ class ExcludedAcademyListener {
     public void changed(AcademyChanged event) {
         var school = academies.find(event.academyId()).orElse(null);
         if (school == null) return;
-        var ids = matches.ongoingInstructors(jobs.jobsOf(event.academyId()));
+        var ids = matches.instructorsForExclusion(jobs.jobsOf(event.academyId()));
         var excluded = instructors.excluded(ids, school.sameNameAndDistrict(), school.sameContact());
         for (var id : ids) {
             if (excluded.contains(id) && instructors.lock(id)) closeExcluded(id);
@@ -50,7 +50,7 @@ class ExcludedAcademyListener {
 
     /** 강사 행을 잠근 뒤 매칭 순서대로 제외 여부를 다시 대조한다. */
     private void closeExcluded(UUID id) {
-        for (var target : matches.ongoing(id)) {
+        for (var target : matches.exclusionTargets(id)) {
             var school = academies.find(jobs.academyOf(target.job())).orElse(null);
             if (school == null || instructors.excluded(List.of(id),
                     school.sameNameAndDistrict(), school.sameContact()).isEmpty()) continue;

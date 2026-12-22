@@ -22,13 +22,28 @@ class JpaHiringViews implements HiringViews {
         String filter = id == null ? "" : " and m.id=:id";
         String cursor = after == null ? "" : " and m.id > :after";
         var query = em.createQuery("""
-                select m.id, m.matchNo, m.hiringOutcome, m.hiringConfirmDueAt, m.hiringConfirmedAt
+                select m.id, m.matchNo, m.hiringOutcome, m.hiringConfirmDueAt, m.hiringConfirmedAt,
+                       m.hiringDisputedAt
                 from MatchCaseJpaEntity m join InterviewJpaEntity i on i.caseId=m.id
                 where %s=:viewer and i.state='CLOSED' and i.heldStatus=HELD
                     and (m.state=INTERVIEWING or m.closeReason in ('HIRED','NOT_HIRED'))
                 """.formatted(member) + filter + cursor + " order by m.id", Row.class)
                 .setParameter("viewer", viewer.id()).setMaxResults(limit);
         if (id != null) query.setParameter("id", id);
+        if (after != null) query.setParameter("after", after);
+        return query.getResultList();
+    }
+
+    /** 조회는 사건을 배정하거나 처리하지 않는다. 처리로 줄어든 목록에서도 ID 순서를 유지한다. */
+    @Override
+    public List<Dispute> pending(UUID after, int limit) {
+        String cursor = after == null ? "" : " and m.id > :after";
+        var query = em.createQuery("""
+                select m.id, m.matchNo, m.resultReportedAt, m.hiringDisputedAt from MatchCaseJpaEntity m
+                where m.state=INTERVIEWING and m.hiringOutcome='UNDER_REVIEW'
+                    and m.hiringDisputedAt is not null and m.hiringDisputeReviewedAt is null
+                    and m.hiringConfirmedAt is null
+                """ + cursor + " order by m.id", Dispute.class).setMaxResults(limit);
         if (after != null) query.setParameter("after", after);
         return query.getResultList();
     }

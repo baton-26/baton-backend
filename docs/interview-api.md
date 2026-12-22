@@ -25,6 +25,9 @@
 | 19 | `POST /api/v1/admin/interviews/{id}/hiring-result` | 운영자 | `200` 대리 보고 |
 | 20 | `GET /api/v1/interviews/hiring-results?size=10` | 원장·강사 | `200` 진행한 내 면접 결과 목록 |
 | 21 | `GET /api/v1/interviews/{id}/hiring-result` | 원장·강사 | `200` 현재 결과와 기한 |
+| 22 | `POST /api/v1/interviews/{id}/hiring-response` | 해당 강사 | `200` 채용 확인 또는 이의 접수 |
+| 23 | `GET /api/v1/admin/hiring-disputes` | 운영자 | `200` 미처리 이의 목록 |
+| 24 | `POST /api/v1/admin/hiring-disputes/{id}/resolve` | 운영자 | `200` 양측 확인 후 최종 결과 |
 
 `id`는 매칭 UUID다. `matchNo`는 화면에 표시할 익명 번호다. `scheduleVersion`은 이번 면접의 일정 회차로, 추천 회차와 독립적으로 바뀐다.
 
@@ -357,3 +360,38 @@
 | `HIRED` / `NOT_HIRED` | 채용 확정 / 미채용 종료 |
 
 `HIRING_CONFIRM_REQUEST` 알림은 매칭 ID로 결과 상세에 연결한다. 확인 대기라면 `confirmDueAt`과 `message`를 함께 표시한다. 화면에서 2일을 직접 계산하지 않는다. 기한은 `baton.matching.hiring-confirm-period`(기본 `P2D`), 결정 전 안내는 `baton.matching.hiring-reminder-delay`(기본 `P3D`)로 조절한다.
+
+## 채용 확인과 이의 처리
+
+### 강사 응답
+
+`POST /api/v1/interviews/{id}/hiring-response`에서 해당 강사만 `CONFIRM`(확인) 또는 `DISPUTE`(이의)를 보낸다. 응답 모양은 [채용 결과](#채용-결과)와 같다.
+
+```json
+{ "answer": "DISPUTE" }
+```
+
+| 상황 | 결과와 공개 범위 |
+| --- | --- |
+| 기한 전 확인 | `HIRED`로 매칭을 닫고 유효한 양측 동의를 유지한다. |
+| 기한 전 이의 | `UNDER_REVIEW`로 전환하고 양측 동의를 즉시 종료한다. 원장에게 이의 접수를 알린다. |
+| 기한 정각부터 무응답 | 원래 확인 기한에 채용으로 확정한다. 정기 실행이 늦어도 조회에는 확정 결과가 보인다. 뒤늦은 이의는 `409`이며 확정은 유지한다. |
+| 미채용·아직 결정 전 | 확인 대상이 아니므로 `409`다. |
+
+같은 응답을 재전송해도 알림은 한 번만 만든다. 반대 응답이나 운영자 결정 이후의 이의는 거부한다. 채용 확정 후 학원을 제외하면 채용 기록은 보존하고 양측 동의만 종료한다. 제외를 해제해도 이전 동의로 상대 정보를 볼 수 없다.
+
+### 운영자 처리
+
+1. `GET /api/v1/admin/hiring-disputes?size=10`에서 미처리 건의 `id`, `matchNo`, `reportedAt`, `disputedAt`을 확인한다. 매칭 ID 오름차순이며 `cursor`와 `size`는 결과 목록과 같다. 조회는 처리 상태를 바꾸지 않는다.
+2. 양측에 사실을 확인한 다음에만 `POST /api/v1/admin/hiring-disputes/{id}/resolve`로 결과를 제출한다. `id`는 매칭 ID다.
+
+```json
+{
+  "bothChecked": true,
+  "outcome": "NOT_HIRED",
+  "grounds": "양측 모두 근무를 시작하지 않았다고 확인함"
+}
+```
+
+3. `bothChecked`는 반드시 참이어야 한다. `outcome`은 `HIRED` 또는 `NOT_HIRED`, `grounds`는 공백만으로 작성할 수 없고 최대 1,000자다. 확인 방법과 결론을 기록하되 이름과 연락처는 적지 않는다.
+4. 처리자·시각·근거·결론은 운영자 전용 이력에 남는다. 양측에는 결과만 알린다. 같은 운영자가 동일 결정을 반복하면 기존 결과를 돌려주고 다른 결정은 `409`다. 이미 끝난 모집과 동의는 복원하지 않는다.

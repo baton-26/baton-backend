@@ -45,17 +45,21 @@ class JpaInterviewDeadlines implements InterviewDeadlines {
         return rows.stream().map(Target.class::cast).toList();
     }
 
-    /** 이미 안내한 건은 이후 점검에서 건너뛴다. */
+    /** 이미 안내한 보류 건과 이의가 있거나 확정된 채용은 건너뛴다. */
     @Override
-    public List<UUID> hiringDue(Instant remindBefore, UUID after, int limit) {
+    public List<UUID> hiringDue(Instant cutoff, Instant remindBefore, UUID after, int limit) {
         String cursor = after == null ? "" : " and m.id > :after";
         var query = em.createNativeQuery("""
                 select m.id from match_case m join interview i on m.id=i.case_id
                 where m.state='INTERVIEWING' and i.held_status='HELD'
-                    and m.hiring_outcome='UNDECIDED' and m.result_reported_at <= :remind
-                    and not exists (select 1 from progress_event p where p.case_id=m.id
-                        and p.event_type='RESULT_RECORD_REQUEST')
-                """ + cursor + " order by m.id", UUID.class).setParameter("remind", remindBefore).setMaxResults(limit);
+                    and ((m.hiring_outcome='UNDECIDED' and m.result_reported_at <= :remind
+                        and not exists (select 1 from progress_event p where p.case_id=m.id
+                            and p.event_type='RESULT_RECORD_REQUEST'))
+                    or (m.hiring_outcome='HIRED' and m.hiring_confirm_due_at <= :cutoff
+                        and m.hiring_confirmed_at is null and m.hiring_disputed_at is null
+                        and m.hiring_dispute_reviewed_at is null))
+                """ + cursor + " order by m.id", UUID.class)
+                .setParameter("cutoff", cutoff).setParameter("remind", remindBefore).setMaxResults(limit);
         if (after != null) query.setParameter("after", after);
         List<?> rows = query.getResultList();
         return rows.stream().map(UUID.class::cast).toList();

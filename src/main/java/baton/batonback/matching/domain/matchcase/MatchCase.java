@@ -109,6 +109,8 @@ public record MatchCase(UUID id, UUID jobId, UUID owner, UUID instructor, int nu
         /** 읽기만 채용 확정 뒤에도 허용한다. 종료한 면접에서 동의를 새로 받을 수는 없다. */
         public Disclosure forReading(InterviewSchedule schedule, int ownerVersion, int instructorVersion,
                 int academyVersion, List<Disclosure.Consent> active) {
+            // 이의 심사가 채용으로 끝나도 당시 동의로는 다시 열람하지 못한다.
+            if (hiring.disputedAt() != null) throw new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND);
             boolean hired = match.state == State.CLOSED && "HIRED".equals(closeReason)
                     && hiring.confirmedAt() != null && hiringOutcome() == Hiring.Outcome.HIRED;
             boolean pending = matched() && (hiringOutcome() == null || hiringOutcome() == Hiring.Outcome.UNDECIDED

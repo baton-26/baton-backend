@@ -9,7 +9,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 확정하지 못한 면접에 새 후보가 필요함을 원장에게 알린다. */
+/** 면접 후보 만료, 결과 기록 안내와 채용 무응답 확정을 함께 점검한다. */
 @Service
 @RequiredArgsConstructor
 @Slf4j
@@ -27,10 +27,10 @@ public class InterviewDeadlineSweep {
         if (!deadlines.tryStart()) return;
         var cutoff = clock.instant();
         checkSlots(cutoff);
-        checkHiring(hiring.reminderCutoff(cutoff));
+        checkHiring(cutoff, hiring.reminderCutoff(cutoff));
     }
 
-    /** 면접 후보 만료와 채용 결과 기한을 같은 서버의 점검 안에서 나눠 처리한다. */
+    /** 면접 후보의 만료를 100개씩 확인한다. */
     private void checkSlots(Instant cutoff) {
         UUID after = null;
         while (true) {
@@ -50,10 +50,10 @@ public class InterviewDeadlineSweep {
     }
 
     /** 결과가 바뀌거나 처리에 실패한 건도 그 뒤의 점검을 막지 않는다. */
-    private void checkHiring(Instant remindBefore) {
+    private void checkHiring(Instant cutoff, Instant remindBefore) {
         UUID after = null;
         while (true) {
-            var page = deadlines.hiringDue(remindBefore, after, PAGE_SIZE);
+            var page = deadlines.hiringDue(cutoff, remindBefore, after, PAGE_SIZE);
             for (var id : page) {
                 try {
                     hiring.check(id);
