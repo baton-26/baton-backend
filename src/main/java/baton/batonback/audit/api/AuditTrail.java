@@ -14,10 +14,10 @@ public interface AuditTrail {
 
     /** 업무 화면의 행동을 코드로만 받는다. */
     enum Action { VIEW_PRIVATE, REVIEW, ASSIGN, RESCHEDULE, CANCEL, AGREE, END_CONSENT, DISCLOSURE_READY, CHANGE_VENUE,
-        RECORD_ATTENDANCE }
+        RECORD_ATTENDANCE, REPORT_HIRING }
 
     /** 사용자 입력 문구가 감사 기록에 섞이지 않도록 목적을 제한한다. */
-    enum Purpose { ACADEMY_VERIFICATION, ACCOUNT_MANAGEMENT, INTERVIEW_SCHEDULING, INTERVIEW_DISCLOSURE }
+    enum Purpose { ACADEMY_VERIFICATION, ACCOUNT_MANAGEMENT, INTERVIEW_SCHEDULING, INTERVIEW_DISCLOSURE, HIRING }
 
     /** 거부 내역은 호출한 트랜잭션이 커밋된 경우에만 남는다. */
     enum Result { SUCCESS, DENIED }

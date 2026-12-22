@@ -15,4 +15,7 @@ public interface InterviewDeadlines {
 
     /** 후보를 제시한 적이 없거나 이미 안내한 회차는 제외한다. */
     List<Target> due(Instant cutoff, UUID after, int limit);
+
+    /** 안내 기한이 지났지만 아직 원장에게 요청하지 않은 결과를 찾는다. */
+    List<UUID> hiringDue(Instant remindBefore, UUID after, int limit);
 }

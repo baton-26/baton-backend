@@ -4,6 +4,7 @@ import baton.batonback.matching.domain.policy.ConditionMatch.Grade;
 import baton.batonback.matching.domain.policy.ResponseWindow;
 import baton.batonback.shared.BusinessException;
 import baton.batonback.shared.CommonErrorCode;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -26,8 +27,22 @@ public record MatchCase(UUID id, UUID jobId, UUID owner, UUID instructor, int nu
 
     /** 매칭 잠금 뒤 읽은 최신 회차다. 응답 판단에 익명 조건 사본 전체는 필요하지 않다. */
     public record Current(MatchCase match, UUID roundId, Instant sentAt, Instant expiresAt,
-            Intent ownerIntent, Intent instructorIntent, Instant closedAt, String hiringOutcome,
-            boolean roundMatched, boolean confirmedHire) {
+            Intent ownerIntent, Intent instructorIntent, Instant closedAt, Hiring hiring,
+            boolean roundMatched, String closeReason) {
+
+        /** 결과가 아직 없으면 면접 단계로 처리한다. */
+        public Hiring.Outcome hiringOutcome() {
+            return hiring.outcome();
+        }
+
+        /** 성사된 추천 회차의 진행 기록을 확인하고 그 매칭의 보고만 작성한다. */
+        public Hiring report(InterviewSchedule schedule, Hiring.Report input, UUID actor, Instant now, Duration period) {
+            requireMatched();
+            if (!schedule.held() || !schedule.hasConfirmedSlot()) {
+                throw new BusinessException(CommonErrorCode.STATE_CONFLICT);
+            }
+            return hiring.report(input, actor, now, period);
+        }
 
         /** 로그인한 당사자의 응답만 고른다. */
         public Intent choice(UUID member) {
@@ -64,21 +79,21 @@ public record MatchCase(UUID id, UUID jobId, UUID owner, UUID instructor, int nu
         /** 현재 성사된 매칭에서만 기존 선택이나 확정 일정을 해제한다. */
         public InterviewSchedule reschedule(InterviewSchedule schedule, InterviewSchedule.Seen seen, Instant now) {
             requireMatched();
-            if (hiringOutcome != null) throw new BusinessException(CommonErrorCode.STATE_CONFLICT);
+            if (hiringOutcome() != null) throw new BusinessException(CommonErrorCode.STATE_CONFLICT);
             return schedule.reschedule(seen, now);
         }
 
         /** 당사자가 취소할 때도 최신 면접의 진행 상태를 검사한다. */
         public InterviewSchedule cancel(InterviewSchedule schedule, InterviewSchedule.Seen seen, Instant now) {
             requireMatched();
-            if (hiringOutcome != null) throw new BusinessException(CommonErrorCode.STATE_CONFLICT);
+            if (hiringOutcome() != null) throw new BusinessException(CommonErrorCode.STATE_CONFLICT);
             return schedule.cancel(seen, now);
         }
 
         /** 현재 성사된 확정 일정과 양쪽 확인이 있어야 한다. 채용 이의 검토 중에는 공개하지 않는다. */
         public void requireDisclosure(InterviewSchedule schedule) {
             requireMatched();
-            if ("UNDER_REVIEW".equals(hiringOutcome) || !"CONFIRMED".equals(schedule.state())
+            if (hiringOutcome() == Hiring.Outcome.UNDER_REVIEW || !"CONFIRMED".equals(schedule.state())
                     || !schedule.hasConfirmedSlot()) {
                 throw new BusinessException(CommonErrorCode.STATE_CONFLICT);
             }
@@ -87,18 +102,19 @@ public record MatchCase(UUID id, UUID jobId, UUID owner, UUID instructor, int nu
         /** 미진행 후 재조율은 시작 전 일정 변경과 구분한다. */
         public InterviewSchedule attend(InterviewSchedule schedule, Attendance attendance, Instant now) {
             requireMatched();
-            if (hiringOutcome != null) throw new BusinessException(CommonErrorCode.STATE_CONFLICT);
+            if (hiringOutcome() != null) throw new BusinessException(CommonErrorCode.STATE_CONFLICT);
             return schedule.recordAttendance(attendance, now);
         }
 
         /** 읽기만 채용 확정 뒤에도 허용한다. 종료한 면접에서 동의를 새로 받을 수는 없다. */
         public Disclosure forReading(InterviewSchedule schedule, int ownerVersion, int instructorVersion,
                 int academyVersion, List<Disclosure.Consent> active) {
-            boolean hired = match.state == State.CLOSED && confirmedHire && "HIRED".equals(hiringOutcome);
-            boolean pending = matched() && (hiringOutcome == null || "UNDECIDED".equals(hiringOutcome)
-                    || "HIRED".equals(hiringOutcome));
+            boolean hired = match.state == State.CLOSED && "HIRED".equals(closeReason)
+                    && hiring.confirmedAt() != null && hiringOutcome() == Hiring.Outcome.HIRED;
+            boolean pending = matched() && (hiringOutcome() == null || hiringOutcome() == Hiring.Outcome.UNDECIDED
+                    || hiringOutcome() == Hiring.Outcome.HIRED);
             boolean eligibleSchedule = schedule.held() || ("CONFIRMED".equals(schedule.state())
-                    && hiringOutcome == null && !hired);
+                    && hiringOutcome() == null && !hired);
             if ((!pending && !hired) || !roundMatched || closedAt == null
                     || ownerIntent != Intent.WANT || instructorIntent != Intent.WANT
                     || !eligibleSchedule || !schedule.hasConfirmedSlot()) {
@@ -119,7 +135,7 @@ public record MatchCase(UUID id, UUID jobId, UUID owner, UUID instructor, int nu
         /** 면접 전 장소 변경은 양측이 확인한 시간 자체를 바꾸지 않는다. */
         public InterviewSchedule relocate(InterviewSchedule schedule, int version, UUID slot, String venue, Instant now) {
             requireDisclosure(schedule);
-            if (hiringOutcome != null) throw new BusinessException(CommonErrorCode.STATE_CONFLICT);
+            if (hiringOutcome() != null) throw new BusinessException(CommonErrorCode.STATE_CONFLICT);
             return schedule.relocate(version, slot, venue, now);
         }
 

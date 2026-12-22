@@ -2,6 +2,7 @@ package baton.batonback.matching.application.command;
 
 import baton.batonback.matching.application.port.InterviewDeadlines;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -17,6 +18,7 @@ public class InterviewDeadlineSweep {
     private static final int PAGE_SIZE = 100;
     private final InterviewDeadlines deadlines;
     private final InterviewProposals proposals;
+    private final HiringDeadlines hiring;
     private final Clock clock;
 
     /** 전체 점검은 한 서버가 맡고 개별 면접은 독립적으로 커밋한다. */
@@ -24,6 +26,12 @@ public class InterviewDeadlineSweep {
     public void run() {
         if (!deadlines.tryStart()) return;
         var cutoff = clock.instant();
+        checkSlots(cutoff);
+        checkHiring(hiring.reminderCutoff(cutoff));
+    }
+
+    /** 면접 후보 만료와 채용 결과 기한을 같은 서버의 점검 안에서 나눠 처리한다. */
+    private void checkSlots(Instant cutoff) {
         UUID after = null;
         while (true) {
             var page = deadlines.due(cutoff, after, PAGE_SIZE);
@@ -38,6 +46,23 @@ public class InterviewDeadlineSweep {
             }
             if (page.size() < PAGE_SIZE) return;
             after = page.getLast().caseId();
+        }
+    }
+
+    /** 결과가 바뀌거나 처리에 실패한 건도 그 뒤의 점검을 막지 않는다. */
+    private void checkHiring(Instant remindBefore) {
+        UUID after = null;
+        while (true) {
+            var page = deadlines.hiringDue(remindBefore, after, PAGE_SIZE);
+            for (var id : page) {
+                try {
+                    hiring.check(id);
+                } catch (RuntimeException failure) {
+                    log.warn("채용 기한 점검 실패. 다음 주기에 재시도합니다. 유형={}", failure.getClass().getSimpleName());
+                }
+            }
+            if (page.size() < PAGE_SIZE) return;
+            after = page.getLast();
         }
     }
 }
