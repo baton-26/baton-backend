@@ -3,7 +3,7 @@ package baton.batonback.account.api;
 import baton.batonback.platform.CurrentUser;
 import java.util.UUID;
 
-/** 면접 동의에 필요한 양측의 버전과 본인 미리보기만 제공한다. */
+/** 면접에서 정보 버전과 허용된 강사 연락처만 제공한다. */
 public interface DisclosureAccounts {
 
     /** 동의를 기록할 때까지 계정 변경과 경합하지 않도록 순서대로 공유 잠금을 얻는다. */
@@ -15,7 +15,10 @@ public interface DisclosureAccounts {
     /** 양측의 정보 버전이다. 상대방 버전은 화면에 전송하지 않는다. */
     record Versions(int owner, int instructor) {}
 
-    /** 본인 미리보기 전용 정보다. */
+    /** 매칭에서 양측 동의를 검증한 뒤 같은 트랜잭션에서만 호출한다. */
+    Personal disclosed(UUID instructor, int expectedVersion);
+
+    /** 강사의 공개 항목만 담는다. */
     record Personal(String name, String phone) {
 
         /** 원문을 출력하지 않는다. */

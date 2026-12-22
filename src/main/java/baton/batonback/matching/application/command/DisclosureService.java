@@ -47,10 +47,10 @@ public class DisclosureService {
     private final Clock clock;
 
     /** 당사자에 따라 필드 자체를 구분한다. */
-    public sealed interface Own permits School, Teacher {}
+    public sealed interface Information permits School, Teacher {}
 
     /** 공개 예정인 학원 정보다. 원장 개인 연락처는 조회하지 않는다. */
-    public record School(String academyName, String academyContact, String venue) implements Own {
+    public record School(String academyName, String academyContact, String venue) implements Information {
 
         /** 실제 학원 정보를 로그에 남기지 않는다. */
         @Override
@@ -60,7 +60,7 @@ public class DisclosureService {
     }
 
     /** 강사가 입력한 본인 정보다. */
-    public record Teacher(String name, String phone) implements Own {
+    public record Teacher(String name, String phone) implements Information {
 
         /** 실제 회원 정보를 로그에 남기지 않는다. */
         @Override
@@ -70,7 +70,7 @@ public class DisclosureService {
     }
 
     /** 화면에는 본인 값만 표시하고 제출 시에는 값이 빠진 확인 정보만 받는다. */
-    public record Review(Own own, boolean complete, Preview preview, Status status,
+    public record Review(Information own, boolean complete, Preview preview, Status status,
             String notice, List<String> counterpartFields) {}
 
     /** 이 요청에서만 유효한 잠금과 현재 동의 판단 기준이다. */

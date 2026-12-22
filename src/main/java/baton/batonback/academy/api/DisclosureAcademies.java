@@ -9,8 +9,11 @@ public interface DisclosureAcademies {
     /** 승인과 소유권을 고정하고 공개 정보 버전만 반환한다. */
     int lockVersion(UUID owner, UUID academy);
 
-    /** 본인 학원의 미리보기 외에는 원문을 조회할 수 없다. */
+    /** 원장이 본인의 학원 정보를 미리 확인한다. */
     Details own(CurrentUser user, UUID academy);
+
+    /** 양측 동의가 확인된 면접에서만 해당 학원의 공개 정보를 받는다. */
+    Details disclosed(UUID owner, UUID academy, int expectedVersion);
 
     /** 공개할 담당자 연락처는 학원 정보에서 가져온다. */
     record Details(String name, String contact, String address) {

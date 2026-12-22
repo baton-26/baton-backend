@@ -58,6 +58,12 @@ public record InterviewSchedule(String state, int version, String venue, List<Sl
         }
     }
 
+    /** 이전 회차에 남아 있는 확인 시각이나 후보 번호로 공개하지 않는다. */
+    boolean hasConfirmedSlot() {
+        return selectedSlotId != null && ownerConfirmedAt != null && instructorConfirmedAt != null
+                && slots.stream().anyMatch(s -> s.id().equals(selectedSlotId));
+    }
+
     /** 확정 전에 시작한 선택은 효력을 잃는다. 남은 후보는 점검 작업을 기다리지 않고 선택할 수 있다. */
     public UUID effectiveSelection(Instant now) {
         if (selectedSlotId == null || !"SCHEDULING".equals(state)) return selectedSlotId;

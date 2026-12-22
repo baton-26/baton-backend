@@ -26,7 +26,8 @@ public record MatchCase(UUID id, UUID jobId, UUID owner, UUID instructor, int nu
 
     /** 매칭 잠금 뒤 읽은 최신 회차다. 응답 판단에 익명 조건 사본 전체는 필요하지 않다. */
     public record Current(MatchCase match, UUID roundId, Instant sentAt, Instant expiresAt,
-            Intent ownerIntent, Intent instructorIntent, Instant closedAt, String hiringOutcome) {
+            Intent ownerIntent, Intent instructorIntent, Instant closedAt, String hiringOutcome,
+            boolean roundMatched, boolean confirmedHire) {
 
         /** 로그인한 당사자의 응답만 고른다. */
         public Intent choice(UUID member) {
@@ -78,11 +79,24 @@ public record MatchCase(UUID id, UUID jobId, UUID owner, UUID instructor, int nu
         public void requireDisclosure(InterviewSchedule schedule) {
             requireMatched();
             if ("UNDER_REVIEW".equals(hiringOutcome) || !"CONFIRMED".equals(schedule.state())
-                    || schedule.selectedSlotId() == null || schedule.ownerConfirmedAt() == null
-                    || schedule.instructorConfirmedAt() == null
-                    || schedule.slots().stream().noneMatch(s -> s.id().equals(schedule.selectedSlotId()))) {
+                    || !schedule.hasConfirmedSlot()) {
                 throw new BusinessException(CommonErrorCode.STATE_CONFLICT);
             }
+        }
+
+        /** 읽기만 채용 확정 뒤에도 허용한다. 종료한 면접에서 동의를 새로 받을 수는 없다. */
+        public Disclosure forReading(InterviewSchedule schedule, int ownerVersion, int instructorVersion,
+                int academyVersion, List<Disclosure.Consent> active) {
+            boolean hired = match.state == State.CLOSED && confirmedHire && "HIRED".equals(hiringOutcome);
+            boolean pending = matched() && (hiringOutcome == null || "UNDECIDED".equals(hiringOutcome)
+                    || "HIRED".equals(hiringOutcome));
+            if ((!pending && !hired) || !roundMatched || closedAt == null
+                    || ownerIntent != Intent.WANT || instructorIntent != Intent.WANT
+                    || !"CONFIRMED".equals(schedule.state()) || !schedule.hasConfirmedSlot()) {
+                throw new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND);
+            }
+            return new Disclosure(match.id(), schedule.version(), schedule.selectedSlotId(), ownerVersion,
+                    instructorVersion, academyVersion, List.copyOf(active));
         }
 
         /** 확정 후보와 두 계정, 해당 학원의 정보 버전을 같은 매칭에 묶는다. */
@@ -107,7 +121,7 @@ public record MatchCase(UUID id, UUID jobId, UUID owner, UUID instructor, int nu
 
         /** 예전에 성사됐던 면접이 새 추천 회차에 섞이지 않도록 최신 응답도 대조한다. */
         public boolean matched() {
-            return match.state == State.INTERVIEWING && closedAt != null
+            return match.state == State.INTERVIEWING && roundMatched && closedAt != null
                     && ownerIntent == Intent.WANT && instructorIntent == Intent.WANT;
         }
 

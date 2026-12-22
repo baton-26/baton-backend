@@ -25,7 +25,7 @@ class ResponseRoundTests {
         var sent = deadline.minusSeconds(86400);
         var match = new MatchCase(UUID.randomUUID(), UUID.randomUUID(), owner, teacher, 123456,
                 State.RESPONDING, 1, sent);
-        return new Current(match, round, sent, deadline, left, right, null, null);
+        return new Current(match, round, sent, deadline, left, right, null, null, false, false);
     }
 
     /** 기한에 도달하면 마지막 희망이 들어오더라도 원래 기한으로 종료한다. */

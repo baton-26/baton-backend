@@ -2,6 +2,7 @@ package baton.batonback.matching.web;
 
 import baton.batonback.matching.application.command.DisclosureService;
 import baton.batonback.matching.application.command.DisclosureService.Review;
+import baton.batonback.matching.application.command.PrivateInformation;
 import baton.batonback.matching.domain.matchcase.Disclosure.Preview;
 import baton.batonback.matching.domain.matchcase.Disclosure.Status;
 import baton.batonback.platform.CurrentUser;
@@ -27,13 +28,14 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** 본인에게만 공개 예정인 값을 보여 주고, 상대 원문을 돌려주지 않는다. */
+/** 본인 미리보기·동의와 상대 원문 열람을 구분한다. */
 @RestController
 @RequestMapping("/api/v1/interviews/{id}")
 @RequiredArgsConstructor
 class DisclosureController {
 
     private final DisclosureService service;
+    private final PrivateInformation information;
 
     /** 정보 원문을 보내지 않고 본인이 확인한 버전과 항목만 제출한다. */
     record Reviewed(@NotNull @Positive Integer scheduleVersion, @NotNull UUID slotId,
@@ -93,5 +95,12 @@ class DisclosureController {
             @Valid @RequestBody Venue body) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.relocate(user, id,
                 body.scheduleVersion(), body.slotId(), body.venueVersion(), body.academyInfoVersion(), body.venue()));
+    }
+
+    /** 양측 동의와 자격을 확인한 이 요청에서만 상대 정보를 표시한다. */
+    @GetMapping("/disclosure/counterpart")
+    ResponseEntity<DisclosureService.Information> counterpart(@AuthenticationPrincipal CurrentUser user,
+            @PathVariable UUID id) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(information.read(user, id));
     }
 }

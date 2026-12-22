@@ -18,6 +18,7 @@
 | 12 | `POST /api/v1/interviews/{id}/disclosure/consent` | 원장·강사 | `200` 본인 동의와 공개 가능 여부 |
 | 13 | `GET /api/v1/interviews/{id}/disclosure/status` | 원장·강사 | `200` 현재 유효한 동의 상태 |
 | 14 | `PATCH /api/v1/interviews/{id}/venue` | 원장 | `200` 변경 후 원장 미리보기 |
+| 15 | `GET /api/v1/interviews/{id}/disclosure/counterpart` | 원장·강사 | `200` 상대가 공개한 항목만 반환 |
 
 `id`는 매칭 UUID다. `matchNo`는 화면에 표시할 익명 번호다. `scheduleVersion`은 이번 면접의 일정 회차로, 추천 회차와 독립적으로 바뀐다.
 
@@ -273,3 +274,15 @@
 | `409 STATE_CONFLICT` | 현재 회차·진행 상태와 후보를 다시 확인한다. 기본 주소가 없으면 직접 장소를 정한다. |
 
 [기능 요구사항](functional-requirements.md) · [처리 흐름](sequence/05-interviews/01-slots-propose.md) · [ERD](erd.md)
+
+## 상대 정보 열람
+
+양쪽이 동의한 뒤에만 `GET /api/v1/interviews/{id}/disclosure/counterpart`를 호출한다. 이 주소는 읽기 전용이다. 동의 상태나 면접 목록의 응답으로 연락처를 대신 표시할 수 없다.
+
+| 요청자 | 응답 필드 |
+| --- | --- |
+| 해당 원장 | `name`, `phone` |
+| 해당 강사 | `academyName`, `academyContact`, `venue` (별도 장소가 없으면 학원 주소) |
+
+- 매번 현재 회차·확정 후보·양측 동의·원본 버전과 접근 자격을 다시 검사한다. 채용 확정 건도 유효한 동의가 있어야 한다. 일반 운영자는 `403`, 제3자·한쪽만 동의·자격 상실·이의 접수는 `404`다.
+- 인증한 요청의 허용과 거부를 `VIEW_PRIVATE`로 감사한다. 감사 저장 실패 시 값을 반환하지 않는다. 응답은 `Cache-Control: no-store`로 보낸다. 화면을 벗어나거나 다시 조회할 때 이전 원문을 지운다.
