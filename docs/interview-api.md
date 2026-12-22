@@ -1,6 +1,6 @@
-# 면접 일정과 정보 공개 API
+# 면접 일정과 정보 공개, 채용 결과 API
 
-[추천](recommendation-api.md)에 양쪽 모두 면접 희망으로 답하면 같은 매칭 ID로 면접이 열린다. 로그인한 당사자만 이용한다. [공통 규칙](convention/api-convention.md)에 따라 웹은 쿠키와 변경 요청의 CSRF 토큰을, 앱은 Bearer 토큰을 사용한다.
+[추천](recommendation-api.md)에 양쪽 모두 면접 희망으로 답하면 같은 매칭 ID로 면접이 열린다. 면접 당사자는 자신의 기록만 본다. 운영자 대리 기록은 별도 주소를 사용한다. [공통 규칙](convention/api-convention.md)에 따라 웹은 쿠키와 변경 요청의 CSRF 토큰을, 앱은 Bearer 토큰을 사용한다.
 
 | 순서 | 요청 | 대상 | 성공 |
 | --- | --- | --- | --- |
@@ -21,6 +21,10 @@
 | 15 | `GET /api/v1/interviews/{id}/disclosure/counterpart` | 원장·강사 | `200` 상대가 공개한 항목만 반환 |
 | 16 | `POST /api/v1/interviews/{id}/attendance` | 해당 원장 | `200` 현재 일정의 진행 여부 기록 |
 | 17 | `POST /api/v1/admin/interviews/{id}/attendance` | 운영자 | `200` 원장 대신 기록 |
+| 18 | `POST /api/v1/interviews/{id}/hiring-result` | 해당 원장 | `200` 채용 결과 보고 |
+| 19 | `POST /api/v1/admin/interviews/{id}/hiring-result` | 운영자 | `200` 대리 보고 |
+| 20 | `GET /api/v1/interviews/hiring-results?size=10` | 원장·강사 | `200` 진행한 내 면접 결과 목록 |
+| 21 | `GET /api/v1/interviews/{id}/hiring-result` | 원장·강사 | `200` 현재 결과와 기한 |
 
 `id`는 매칭 UUID다. `matchNo`는 화면에 표시할 익명 번호다. `scheduleVersion`은 이번 면접의 일정 회차로, 추천 회차와 독립적으로 바뀐다.
 
@@ -312,3 +316,44 @@
 미진행이면 사유 `CANCELLED`(일정 취소), `NO_SHOW`(상대 불참), `OTHER`(기타) 중 하나와 후속 선택이 모두 필수다. 잘못된 조합은 `400`이다. 미확정·종료 전·지난 회차나 상충하는 기록은 `409`다. 같은 기록자가 동일 요청을 즉시 재전송해도 이력과 알림은 한 번만 저장한다.
 
 응답은 `status`, `next`, 처리 후의 `scheduleVersion`을 담는다. 예시에서는 2회차가 열린다. 사유는 강사에게 공개하지 않는다.
+
+## 채용 결과
+
+`HELD`를 기록한 뒤부터 별도 결과 목록과 상세에서 확인한다. 목록은 매칭 ID 오름차순이다. `size`는 1~50이며 다음 페이지는 받은 `nextCursor`를 `cursor`로 전달한다. 강사와 원장 모두 상대 연락처·사유·기록자 없이 결과만 받는다.
+
+**원장이 채용과 모집 종료를 함께 선택한 예**
+
+```json
+{
+  "outcome": "HIRED",
+  "closeJob": true,
+  "jobVersion": 1
+}
+```
+
+- 원장이 `HIRED`를 선택하면 `closeJob`을 명시한다. `true`일 때만 원장용 공고 상세의 `rowVersion`을 `jobVersion`으로 보낸다. 모집을 종료해도 다른 매칭은 유지한다. 같은 보고를 재전송하면 결과만 돌려준다. 버전 충돌 시 두 변경 모두 반영하지 않는다.
+- 운영자 대리 보고는 모집을 닫을 수 없다. `NOT_HIRED`는 해당 매칭과 양측 동의만 종료한다. `UNDECIDED`이면 3일 후에도 그대로일 때 원장에게 한 번만 알린다.
+- `UNDECIDED`에서 채용·미채용으로 변경할 때만 `reason`(공백 제외 내용 필요, 최대 500자)을 함께 보낸다. 사유는 운영 이력에만 남긴다. 일반 보고로 이미 처리한 결과나 이의 확인 중인 건을 덮어쓸 수 없다.
+
+**보고 직후 결과 예**
+
+```json
+{
+  "id": "5faf8cf3-564f-44ce-8114-a99431fa1dce",
+  "matchNo": 123456,
+  "status": "AWAITING_CONFIRMATION",
+  "confirmDueAt": "2026-12-24T06:00:00Z",
+  "confirmedAt": null,
+  "message": "강사가 기한까지 답하지 않으면 채용으로 확정돼요."
+}
+```
+
+| `status` | 의미 |
+| --- | --- |
+| `PENDING` | 면접 진행 후 최초 보고 전 |
+| `UNDECIDED` | 원장이 아직 결정하지 않음 |
+| `AWAITING_CONFIRMATION` | 채용 보고 후 강사 확인 대기. 확인 기한은 기본 48시간 |
+| `UNDER_REVIEW` | 이의 접수 후 운영자 확인 중 |
+| `HIRED` / `NOT_HIRED` | 채용 확정 / 미채용 종료 |
+
+`HIRING_CONFIRM_REQUEST` 알림은 매칭 ID로 결과 상세에 연결한다. 확인 대기라면 `confirmDueAt`과 `message`를 함께 표시한다. 화면에서 2일을 직접 계산하지 않는다. 기한은 `baton.matching.hiring-confirm-period`(기본 `P2D`), 결정 전 안내는 `baton.matching.hiring-reminder-delay`(기본 `P3D`)로 조절한다.

@@ -28,6 +28,11 @@ public class MatchCaseJpaEntity {
     Instant createdAt;
     Instant updatedAt;
     String hiringOutcome;
+    UUID resultReportedBy;
+    Instant resultReportedAt;
+    Instant hiringConfirmDueAt;
+    Instant hiringDisputedAt;
+    Instant hiringDisputeReviewedAt;
     Instant hiringConfirmedAt;
 
     /** 새 매칭은 번호 충돌을 처리하는 저장소가 생성한다. */

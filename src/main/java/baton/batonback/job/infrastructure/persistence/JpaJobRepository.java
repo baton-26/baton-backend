@@ -6,6 +6,7 @@ import baton.batonback.job.domain.JobRequest;
 import baton.batonback.shared.BusinessException;
 import baton.batonback.shared.CommonErrorCode;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -78,5 +79,15 @@ class JpaJobRepository implements JobRepository {
     public boolean existsForAcademy(UUID academyId) {
         return !em.createQuery("select j.id from JobRequestJpaEntity j where j.academyId = :academy", UUID.class)
                 .setParameter("academy", academyId).setMaxResults(1).getResultList().isEmpty();
+    }
+
+    /** 최초 잠금에서는 전체 공고를 읽지 않아 잠금 대기 전의 버전이 남지 않는다. */
+    @Override
+    public void lockForClosing(UUID id, UUID academy) {
+        var locked = em.createQuery("""
+                select j.id from JobRequestJpaEntity j where j.id=:id and j.academyId=:academy
+                """, UUID.class).setParameter("id", id).setParameter("academy", academy)
+                .setLockMode(LockModeType.PESSIMISTIC_WRITE).getSingleResultOrNull();
+        if (locked == null) throw new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND);
     }
 }

@@ -1,5 +1,6 @@
 package baton.batonback.matching.infrastructure.persistence;
 
+import baton.batonback.matching.domain.matchcase.Hiring;
 import baton.batonback.matching.domain.matchcase.MatchCase;
 import baton.batonback.matching.domain.matchcase.MatchCase.Recommendation;
 import java.time.Instant;
@@ -50,8 +51,8 @@ class MatchMapper {
     /** 마지막 회차의 두 응답은 업무 판단에만 쓰며 외부 응답으로 넘기지 않는다. */
     MatchCase.Current current(MatchCaseJpaEntity row, MatchRoundJpaEntity round) {
         return new MatchCase.Current(read(row, round.roundNo), round.id, round.sentAt, round.expiresAt,
-                intent(round.ownerIntent), intent(round.instructorIntent), round.closedAt, row.hiringOutcome,
-                "MATCHED".equals(round.outcome), "HIRED".equals(row.closeReason) && row.hiringConfirmedAt != null);
+                intent(round.ownerIntent), intent(round.instructorIntent), round.closedAt, hiring(row),
+                "MATCHED".equals(round.outcome), row.closeReason);
     }
 
     /** 미응답은 그대로 비워 둔다. */
@@ -91,6 +92,30 @@ class MatchMapper {
             round.outcome = "NOT_MATCHED";
             row.closeReason = round.outcome;
             row.closedAt = change.at();
+        }
+    }
+
+    /** 마감 판단과 이의 검토에 필요한 현재 결과만 복원한다. */
+    private Hiring hiring(MatchCaseJpaEntity row) {
+        var outcome = row.hiringOutcome == null ? null : Hiring.Outcome.valueOf(row.hiringOutcome);
+        return new Hiring(outcome, row.resultReportedBy, row.resultReportedAt, row.hiringConfirmDueAt,
+                row.hiringConfirmedAt, row.hiringDisputedAt, row.hiringDisputeReviewedAt);
+    }
+
+    /** 미채용 또는 확정 채용만 매칭을 닫는다. 채용 보고 시점에는 닫지 않는다. */
+    void writeHiring(MatchCaseJpaEntity row, Hiring hiring, Instant now) {
+        row.hiringOutcome = hiring.outcome().name();
+        row.resultReportedBy = hiring.reportedBy();
+        row.resultReportedAt = hiring.reportedAt();
+        row.hiringConfirmDueAt = hiring.dueAt();
+        row.hiringConfirmedAt = hiring.confirmedAt();
+        row.hiringDisputedAt = hiring.disputedAt();
+        row.hiringDisputeReviewedAt = hiring.reviewedAt();
+        row.updatedAt = now;
+        if (hiring.outcome() == Hiring.Outcome.NOT_HIRED || hiring.confirmedAt() != null) {
+            row.state = MatchCase.State.CLOSED;
+            row.closeReason = row.hiringOutcome;
+            row.closedAt = hiring.confirmedAt() == null ? now : hiring.confirmedAt();
         }
     }
 }
