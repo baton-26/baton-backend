@@ -1,6 +1,7 @@
 package baton.batonback.matching.application.command;
 
 import baton.batonback.instructor.api.RecommendationInstructors;
+import baton.batonback.matching.domain.matchcase.Disclosure.End;
 import baton.batonback.matching.domain.matchcase.InterviewSchedules;
 import baton.batonback.matching.domain.matchcase.MatchCase;
 import baton.batonback.matching.domain.matchcase.MatchCase.Action;
@@ -30,6 +31,7 @@ public class RecommendationResponses {
 
     private final MatchRepository matches;
     private final InterviewSchedules schedules;
+    private final DisclosureEndings endings;
     private final RecommendationInstructors instructors;
     private final RecommendationAccess access;
     private final MatchNotifications notifications;
@@ -112,7 +114,9 @@ public class RecommendationResponses {
         var current = matches.lockCurrent(id).orElseThrow();
         var schedule = current.matched() ? schedules.current(id).orElse(null) : null;
         var now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        if (!current.open() && (schedule == null || !schedule.canCancel(now))) return;
+        // 시작한 면접과 결과는 보존하되 이후의 정보 공개는 차단한다.
+        if (current.matched()) endings.end(current.match(), null, End.ACADEMY_EXCLUDED, now);
+        if (!current.open() && (schedule == null || current.hiringOutcome() != null || !schedule.canCancel(now))) return;
         apply(current, current.exclude(now), now);
     }
 

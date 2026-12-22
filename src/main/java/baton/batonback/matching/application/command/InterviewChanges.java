@@ -2,6 +2,7 @@ package baton.batonback.matching.application.command;
 
 import baton.batonback.audit.api.AuditTrail;
 import baton.batonback.matching.application.command.InterviewDecisions.Result;
+import baton.batonback.matching.domain.matchcase.Disclosure.End;
 import baton.batonback.matching.domain.matchcase.InterviewSchedule;
 import baton.batonback.matching.domain.matchcase.InterviewSchedule.Event;
 import baton.batonback.matching.domain.matchcase.InterviewSchedule.Seen;
@@ -28,6 +29,7 @@ public class InterviewChanges {
 
     private final InterviewLock lock;
     private final InterviewSchedules schedules;
+    private final DisclosureEndings endings;
     private final MatchRepository matches;
     private final MatchNotifications notifications;
     private final AuditTrail audit;
@@ -71,6 +73,7 @@ public class InterviewChanges {
     private void recordChange(MatchCase match, UUID actor, InterviewSchedule next, Event event, Instant now) {
         var id = schedules.update(match.id(), next, actor, event, now);
         boolean cancelled = event == Event.INTERVIEW_CANCELLED;
+        endings.end(match, actor, cancelled ? End.MATCH_CLOSED : End.SCHEDULE_CHANGED, now);
         audit.record(new AuditTrail.Event(actor, AuditTrail.Target.INTERVIEW, match.id(),
                 cancelled ? AuditTrail.Action.CANCEL : AuditTrail.Action.RESCHEDULE,
                 AuditTrail.Purpose.INTERVIEW_SCHEDULING, AuditTrail.Result.SUCCESS));

@@ -50,7 +50,7 @@ class MatchMapper {
     /** 마지막 회차의 두 응답은 업무 판단에만 쓰며 외부 응답으로 넘기지 않는다. */
     MatchCase.Current current(MatchCaseJpaEntity row, MatchRoundJpaEntity round) {
         return new MatchCase.Current(read(row, round.roundNo), round.id, round.sentAt, round.expiresAt,
-                intent(round.ownerIntent), intent(round.instructorIntent), round.closedAt);
+                intent(round.ownerIntent), intent(round.instructorIntent), round.closedAt, row.hiringOutcome);
     }
 
     /** 미응답은 그대로 비워 둔다. */

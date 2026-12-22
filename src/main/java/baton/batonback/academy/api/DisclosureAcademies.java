@@ -1,0 +1,24 @@
+package baton.batonback.academy.api;
+
+import baton.batonback.platform.CurrentUser;
+import java.util.UUID;
+
+/** 공개 동의 과정에서 학원명·연락처 원문과 정보 버전의 조회 범위를 구분한다. */
+public interface DisclosureAcademies {
+
+    /** 승인과 소유권을 고정하고 공개 정보 버전만 반환한다. */
+    int lockVersion(UUID owner, UUID academy);
+
+    /** 본인 학원의 미리보기 외에는 원문을 조회할 수 없다. */
+    Details own(CurrentUser user, UUID academy);
+
+    /** 공개할 담당자 연락처는 학원 정보에서 가져온다. */
+    record Details(String name, String contact, String address) {
+
+        /** 학원 정보가 로그에 기록되지 않게 한다. */
+        @Override
+        public String toString() {
+            return "Details[가림]";
+        }
+    }
+}

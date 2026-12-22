@@ -2,6 +2,7 @@ package baton.batonback.account.infrastructure.persistence;
 
 import baton.batonback.account.domain.account.AccountRole;
 import baton.batonback.account.domain.account.AccountStatus;
+import baton.batonback.account.domain.account.InstructorContact;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -100,6 +101,15 @@ public class AccountJpaEntity {
 
     /** JPA가 조회 결과를 담을 때 쓰는 생성자다. 코드에서 직접 부르지 않는다. */
     protected AccountJpaEntity() {
+    }
+
+    /** 정보 변경 결과를 옮기고 번호가 달라진 경우에만 이전 인증 시각을 지운다. */
+    void updateContact(InstructorContact contact, Instant now) {
+        if (!java.util.Objects.equals(phone, contact.phone())) phoneVerifiedAt = null;
+        name = contact.name();
+        phone = contact.phone();
+        infoVersion = contact.infoVersion();
+        updatedAt = now;
     }
 
     /** 관리 중인 회원의 이메일 확인 정보만 동기화하고 다른 프로필 정보는 유지한다. */

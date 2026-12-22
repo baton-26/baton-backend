@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.event.EventListener;
+import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,6 +37,7 @@ class ExcludedAcademyListener {
     /** 학원 소재지, 이름 또는 전화번호가 달라져 기존 제외 등록과 새로 일치하는 경우도 처리한다. */
     @EventListener
     @Transactional(propagation = Propagation.MANDATORY)
+    @Order(0)
     public void changed(AcademyChanged event) {
         var school = academies.find(event.academyId()).orElse(null);
         if (school == null) return;

@@ -19,7 +19,7 @@ public record InterviewSchedule(String state, int version, String venue, List<Sl
 
     /** 진행 이력으로 남길 일정 변경 종류다. */
     public enum Event { SLOT_SELECTED, OTHER_SLOTS_REQUESTED, INTERVIEW_CONFIRMED,
-        INTERVIEW_RESCHEDULED, INTERVIEW_CANCELLED }
+        INTERVIEW_RESCHEDULED, INTERVIEW_CANCELLED, INTERVIEW_PLACE_CHANGED }
 
     /** 화면에 표시했던 세 값을 모두 비교해 강사의 선택과 원장의 확정이 덮이지 않게 한다. */
     public record Seen(int version, String state, UUID selectedSlotId) {}
@@ -95,6 +95,17 @@ public record InterviewSchedule(String state, int version, String venue, List<Sl
             throw new BusinessException(CommonErrorCode.STATE_CONFLICT);
         }
         return nextRound();
+    }
+
+    /** 해당 일정이 시작하기 전까지만 별도 장소를 수정한다. 빈 값은 학원 주소를 뜻한다. */
+    InterviewSchedule relocate(int expected, UUID slot, String place, Instant now) {
+        if (version != expected || !selectedSlotId.equals(slot) || !canCancel(now)) {
+            throw new BusinessException(CommonErrorCode.STATE_CONFLICT);
+        }
+        var next = place == null || place.isBlank() ? null : place.strip();
+        if (Objects.equals(venue, next)) return this;
+        return new InterviewSchedule(state, version, next, slots, selectedSlotId,
+                instructorConfirmedAt, ownerConfirmedAt, firstConfirmedAt);
     }
 
     /** 이미 시작한 확정 면접은 학원 제외로도 단순 취소하지 않는다. */
