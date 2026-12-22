@@ -41,4 +41,7 @@ public interface InterviewViews {
 
     /** 자기 면접을 진행할 원장에게만 따로 지정한 장소를 제공한다. */
     String ownerVenue(UUID owner, UUID caseId);
+
+    /** 종료된 면접도 포함해 잠금 전에 필요한 공고와 양측 식별자만 읽는다. */
+    Optional<Parties> parties(UUID caseId);
 }

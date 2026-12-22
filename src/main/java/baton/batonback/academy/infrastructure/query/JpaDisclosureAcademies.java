@@ -43,4 +43,16 @@ class JpaDisclosureAcademies implements DisclosureAcademies {
         if (details == null) throw new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND);
         return details;
     }
+
+    /** 원장 개인 번호를 포함하지 않고 승인 학원과 정보 버전을 다시 대조한다. */
+    @Override
+    public Details disclosed(UUID owner, UUID academy, int expectedVersion) {
+        var details = em.createQuery("""
+                select a.name, a.contact, a.address from AcademyJpaEntity a
+                where a.id=:id and a.ownerId=:owner and a.verificationStatus=APPROVED and a.infoVersion=:version
+                """, Details.class).setParameter("id", academy).setParameter("owner", owner)
+                .setParameter("version", expectedVersion).getSingleResultOrNull();
+        if (details == null) throw new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND);
+        return details;
+    }
 }

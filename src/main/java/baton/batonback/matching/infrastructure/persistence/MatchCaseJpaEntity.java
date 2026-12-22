@@ -28,6 +28,7 @@ public class MatchCaseJpaEntity {
     Instant createdAt;
     Instant updatedAt;
     String hiringOutcome;
+    Instant hiringConfirmedAt;
 
     /** 새 매칭은 번호 충돌을 처리하는 저장소가 생성한다. */
     protected MatchCaseJpaEntity() {}

@@ -70,4 +70,16 @@ class JpaInstructorContacts implements InstructorContacts, DisclosureAccounts {
         var contact = get(user.require("INSTRUCTOR"));
         return new Personal(contact.name(), contact.phone());
     }
+
+    /** 승인 당시 버전의 활성 강사 정보만 읽는다. */
+    @Override
+    public Personal disclosed(UUID instructor, int expectedVersion) {
+        var contact = em.createQuery("""
+                select a.name, a.phone from AccountJpaEntity a
+                where a.id=:id and a.role=INSTRUCTOR and a.status=ACTIVE and a.infoVersion=:version
+                """, Personal.class).setParameter("id", instructor).setParameter("version", expectedVersion)
+                .getSingleResultOrNull();
+        if (contact == null) throw new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND);
+        return contact;
+    }
 }

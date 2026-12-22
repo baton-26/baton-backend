@@ -1,5 +1,6 @@
 package baton.batonback.matching.infrastructure.query;
 
+import baton.batonback.matching.application.query.InterviewAccess.Parties;
 import baton.batonback.matching.application.query.InterviewViews;
 import baton.batonback.matching.application.query.RecommendationViews.Viewer;
 import baton.batonback.matching.domain.matchcase.AnonymousSnapshot;
@@ -99,5 +100,14 @@ class JpaInterviewViews implements InterviewViews {
     /** 클라이언트가 역할이나 임의의 열 이름을 지정할 수 없다. */
     private String party(Viewer viewer) {
         return viewer.owner() ? "m.ownerId" : "m.instructorId";
+    }
+
+    /** 잠금 대기 전의 엔티티가 영속성 컨텍스트에 남지 않도록 식별자만 조회한다. */
+    @Override
+    public Optional<Parties> parties(UUID caseId) {
+        return Optional.ofNullable(em.createQuery("""
+                select m.id, m.jobRequestId, m.ownerId, m.instructorId from MatchCaseJpaEntity m
+                where m.id=:id
+                """, Parties.class).setParameter("id", caseId).getSingleResultOrNull());
     }
 }
