@@ -10,7 +10,14 @@ import java.util.UUID;
 
 /** 매칭에 속한 면접의 현재 일정이다. 장소가 비어 있으면 해당 학원의 주소를 사용한다. */
 public record InterviewSchedule(String state, int version, String venue, List<Slot> slots,
-        UUID selectedSlotId, Instant instructorConfirmedAt, Instant ownerConfirmedAt, Instant firstConfirmedAt) {
+        UUID selectedSlotId, Instant instructorConfirmedAt, Instant ownerConfirmedAt, Instant firstConfirmedAt,
+        Attendance.Status heldStatus) {
+
+    /** 아직 진행 기록이 없는 일정이다. */
+    public InterviewSchedule(String state, int version, String venue, List<Slot> slots,
+            UUID selectedSlotId, Instant instructorConfirmedAt, Instant ownerConfirmedAt, Instant firstConfirmedAt) {
+        this(state, version, venue, slots, selectedSlotId, instructorConfirmedAt, ownerConfirmedAt, firstConfirmedAt, null);
+    }
 
     /** 원장에게서 새 후보를 받은 직후에는 선택이 없다. */
     public InterviewSchedule(String state, int version, String venue, List<Slot> slots) {
@@ -140,6 +147,23 @@ public record InterviewSchedule(String state, int version, String venue, List<Sl
         if (!canCancel(now) || !new Seen(version, state, effectiveSelection(now)).equals(seen)) {
             throw new BusinessException(CommonErrorCode.STATE_CONFLICT);
         }
+    }
+
+    /** 예정 종료 시각부터 현재 확정한 후보에 대해서만 실제 진행 결과를 받는다. */
+    InterviewSchedule recordAttendance(Attendance attendance, Instant now) {
+        if (!"CONFIRMED".equals(state) || heldStatus != null || !hasConfirmedSlot()
+                || version != attendance.scheduleVersion() || !attendance.slotId().equals(selectedSlotId)
+                || slots.stream().noneMatch(s -> s.id().equals(selectedSlotId) && !now.isBefore(s.time().endAt()))) {
+            throw new BusinessException(CommonErrorCode.STATE_CONFLICT);
+        }
+        if (attendance.rescheduling()) return nextRound();
+        return new InterviewSchedule("CLOSED", version, venue, slots, selectedSlotId,
+                instructorConfirmedAt, ownerConfirmedAt, firstConfirmedAt, attendance.status());
+    }
+
+    /** 면접 종료 뒤에는 실제 진행 기록이 있어야 상대 정보를 볼 수 있다. */
+    public boolean held() {
+        return "CLOSED".equals(state) && heldStatus == Attendance.Status.HELD;
     }
 
     /** 이전 후보는 저장소에 보존하고 새 회차에 대한 응답만 초기화한다. */

@@ -580,7 +580,7 @@ erDiagram
 | `instructor_confirmed_at` | 강사 확정 시각 | TIMESTAMPTZ |  | 선택 |  |
 | `first_confirmed_at` | 최초 확정 시각 | TIMESTAMPTZ |  | 선택 |  |
 | `venue` | 면접 장소 | TEXT |  | 선택 | 원장이 정하는 면접 장소입니다. 비워 두면 공고를 등록한 학원의 주소(academy.address)를 씁니다. 카페나 화상 면접처럼 다른 장소를 적을 수 있습니다.<br>강사에게는 양쪽이 공개에 동의한 뒤에만 보여 줍니다. 면접 시간 전까지 원장이 바꿀 수 있고, 동의 뒤에 바꾸면 강사에게 알림만 보내며 동의를 다시 받지 않습니다. |
-| `held_status` | 면접 진행 여부 | TEXT |  | 선택 | HELD(진행함. 전화·화상 면접 포함) / NOT_HELD(진행하지 않음). 원장이 기록하며 운영자가 대신 기록할 수 있습니다. |
+| `held_status` | 면접 진행 여부 | TEXT |  | 선택 | HELD(진행함. 전화·화상 면접 포함) / NOT_HELD(진행하지 않음). 예정 종료 시각부터 원장 또는 운영자가 기록합니다. 재조율 시 이전 결과는 운영자 전용 INTERVIEW_ATTENDANCE 이력으로 보존하고 새 회차의 값은 비웁니다. |
 | `not_held_reason` | 미진행 사유 | TEXT |  | 선택 | CANCELLED(일정 취소) / NO_SHOW(상대가 참석하지 않음) / OTHER(기타). 진행하지 않음일 때 필수이며 이후 일정을 다시 잡거나 매칭을 종료합니다. |
 | `held_recorded_at` | 진행 여부 기록 시각 | TIMESTAMPTZ |  | 선택 |  |
 | `held_recorded_by` | 진행 여부 기록자 | UUID | FK → `account.id` | 선택 | 원장 또는 대신 기록한 운영자입니다. |
@@ -726,7 +726,7 @@ erDiagram
 | `id` | 알림 ID | UUID | PK | 필수 |  |
 | `recipient_id` | 수신자 ID | UUID | FK → `account.id` | 필수 | 제약: `UNIQUE (event_key, recipient_id)` |
 | `event_key` | 사건 중복방지 키 | TEXT |  | 필수 | 알림을 만든 사건의 ID와 알림 종류를 합친 값입니다(사건 ID 예: match_round.id, progress_event.id, verification_case.id, abuse_report.id). 같은 사건으로 같은 사람에게 알림이 두 번 만들어지지 않게 합니다.<br>제약: `UNIQUE (event_key, recipient_id)` |
-| `kind` | 알림 종류 | TEXT |  | 필수 | NEW_MATCH(추천 도착) / MATCHED(양측 희망으로 면접 조율 시작) / MATCH_ENDED(추천 종료) / RECONFIRM_REQUEST(조건 변경 뒤 다시 응답 요청) / RESPONSE_DUE_SOON(응답 기한 하루 전) / SLOT_SELECT_REQUEST(강사에게 면접 후보 시간 선택 요청) / SLOT_REPROPOSE_REQUEST(전체 만료 뒤 원장에게 새 후보 요청) / SLOT_SELECTED(강사의 시간 선택) / OTHER_SLOTS_REQUESTED(강사의 다른 일정 요청) / INTERVIEW_CONFIRMED(면접 일정 확정) / INTERVIEW_RESCHEDULED(재조율) / DISCLOSURE_READY(양측 동의 성립) / CONDITION_CHANGE_NOTICE(조건 변경 안내. 면접은 그대로 진행) / INTERVIEW_PLACE_CHANGED(면접 장소 변경. 강사에게만 보냄) / INTERVIEW_CANCELLED(면접 취소) / RESULT_RECORD_REQUEST(채용 결과 기록 요청) / HIRING_CONFIRM_REQUEST(채용 기록 확인 요청. 원장이 채용을 기록하면 강사에게 보냄) / HIRING_DISPUTED(채용 이의 접수, 원장) / HIRING_DISPUTE_RESOLVED(운영자 최종 결과, 양측) / JOB_AUTO_PAUSED(모집 마감이 지나 모집 중지됨. 원장에게 보냄) / VERIFICATION_RESULT(학원 심사 결과) / PROFILE_CHECK(프로필 확인 필요). 나머지는 구현하면서 추가합니다.<br>자기가 한 일은 본인에게 알리지 않습니다. 상대가 한 일과 서버가 자동으로 처리한 일을 알립니다. |
+| `kind` | 알림 종류 | TEXT |  | 필수 | NEW_MATCH(추천 도착) / MATCHED(양측 희망으로 면접 조율 시작) / MATCH_ENDED(추천 종료) / RECONFIRM_REQUEST(조건 변경 뒤 다시 응답 요청) / RESPONSE_DUE_SOON(응답 기한 하루 전) / SLOT_SELECT_REQUEST(강사에게 면접 후보 시간 선택 요청) / SLOT_REPROPOSE_REQUEST(전체 만료 뒤 원장에게 새 후보 요청) / SLOT_SELECTED(강사의 시간 선택) / OTHER_SLOTS_REQUESTED(강사의 다른 일정 요청) / INTERVIEW_CONFIRMED(면접 일정 확정) / INTERVIEW_RESCHEDULED(재조율) / DISCLOSURE_READY(양측 동의 성립) / CONDITION_CHANGE_NOTICE(조건 변경 안내. 면접은 그대로 진행) / INTERVIEW_PLACE_CHANGED(면접 장소 변경. 강사에게만 보냄) / INTERVIEW_CANCELLED(면접 취소) / INTERVIEW_NOT_HELD(미진행 종료, 양측) / RESULT_RECORD_REQUEST(채용 결과 기록 요청) / HIRING_CONFIRM_REQUEST(채용 기록 확인 요청. 원장이 채용을 기록하면 강사에게 보냄) / HIRING_DISPUTED(채용 이의 접수, 원장) / HIRING_DISPUTE_RESOLVED(운영자 최종 결과, 양측) / JOB_AUTO_PAUSED(모집 마감이 지나 모집 중지됨. 원장에게 보냄) / VERIFICATION_RESULT(학원 심사 결과) / PROFILE_CHECK(프로필 확인 필요). 나머지는 구현하면서 추가합니다.<br>자기가 한 일은 본인에게 알리지 않습니다. 상대가 한 일과 서버가 자동으로 처리한 일을 알립니다. |
 | `case_id` | 관련 매칭 ID | UUID | FK → `match_case.id` | 선택 |  |
 | `job_request_id` | 관련 공고 ID | UUID | FK → `job_request.id` | 선택 | 매칭이 없는 공고 알림(모집 상태, 운영 안내 등)을 공고에 연결합니다. |
 | `verification_id` | 관련 검수 ID | UUID | FK → `verification_case.id` | 선택 |  |

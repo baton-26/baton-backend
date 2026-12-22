@@ -21,4 +21,10 @@ public interface InterviewSchedules {
 
     /** 아직 처리하지 않은 일정 회차에서만 만료 이력을 기록한다. */
     boolean recordExpiry(UUID caseId, int version, Instant now);
+
+    /** 이전 요청의 기록자·회차·후속 선택이 모두 같은지 검사한다. */
+    boolean alreadyRecorded(UUID id, UUID actor, Attendance attendance);
+
+    /** 진행 여부, 필요한 경우 매칭 종료와 비공개 이력을 함께 저장한다. */
+    UUID record(UUID id, UUID actor, Attendance attendance, InterviewSchedule next, Instant now);
 }
