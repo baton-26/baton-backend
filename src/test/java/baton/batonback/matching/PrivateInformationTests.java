@@ -88,6 +88,11 @@ class PrivateInformationTests extends DisclosureSupport {
     @Test
     void finalHireRequiresConfirmation() throws Exception {
         agreed();
+        expireAll();
+        db.update("""
+                update interview set state='CLOSED', held_status='HELD', held_recorded_at=now(), held_recorded_by=?
+                where case_id=?
+                """, owner.id(), id);
         db.update("update match_case set hiring_outcome='UNDECIDED' where id=?", id);
         read(teacher, PATH).andExpect(status().isOk());
         db.update("update match_case set hiring_outcome='UNDER_REVIEW' where id=?", id);

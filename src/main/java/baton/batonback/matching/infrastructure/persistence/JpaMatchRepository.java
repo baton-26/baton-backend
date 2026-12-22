@@ -117,6 +117,7 @@ class JpaMatchRepository implements MatchRepository {
             interview.instructorConfirmedAt = null;
             interview.ownerConfirmedAt = null;
             interview.firstConfirmedAt = null;
+            interview.clearAttendance();
             interview.state = "SCHEDULING";
         }
     }

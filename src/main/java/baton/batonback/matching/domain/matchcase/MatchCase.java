@@ -84,15 +84,24 @@ public record MatchCase(UUID id, UUID jobId, UUID owner, UUID instructor, int nu
             }
         }
 
+        /** 미진행 후 재조율은 시작 전 일정 변경과 구분한다. */
+        public InterviewSchedule attend(InterviewSchedule schedule, Attendance attendance, Instant now) {
+            requireMatched();
+            if (hiringOutcome != null) throw new BusinessException(CommonErrorCode.STATE_CONFLICT);
+            return schedule.recordAttendance(attendance, now);
+        }
+
         /** 읽기만 채용 확정 뒤에도 허용한다. 종료한 면접에서 동의를 새로 받을 수는 없다. */
         public Disclosure forReading(InterviewSchedule schedule, int ownerVersion, int instructorVersion,
                 int academyVersion, List<Disclosure.Consent> active) {
             boolean hired = match.state == State.CLOSED && confirmedHire && "HIRED".equals(hiringOutcome);
             boolean pending = matched() && (hiringOutcome == null || "UNDECIDED".equals(hiringOutcome)
                     || "HIRED".equals(hiringOutcome));
+            boolean eligibleSchedule = schedule.held() || ("CONFIRMED".equals(schedule.state())
+                    && hiringOutcome == null && !hired);
             if ((!pending && !hired) || !roundMatched || closedAt == null
                     || ownerIntent != Intent.WANT || instructorIntent != Intent.WANT
-                    || !"CONFIRMED".equals(schedule.state()) || !schedule.hasConfirmedSlot()) {
+                    || !eligibleSchedule || !schedule.hasConfirmedSlot()) {
                 throw new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND);
             }
             return new Disclosure(match.id(), schedule.version(), schedule.selectedSlotId(), ownerVersion,

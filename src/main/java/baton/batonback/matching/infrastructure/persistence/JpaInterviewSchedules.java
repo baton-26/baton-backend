@@ -1,5 +1,6 @@
 package baton.batonback.matching.infrastructure.persistence;
 
+import baton.batonback.matching.domain.matchcase.Attendance;
 import baton.batonback.matching.domain.matchcase.InterviewSchedule;
 import baton.batonback.matching.domain.matchcase.InterviewSchedule.Slot;
 import baton.batonback.matching.domain.matchcase.InterviewSchedule.Time;
@@ -13,6 +14,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.json.JsonMapper;
 
 /** 매칭의 현재 일정만 변경한다. 지난 후보를 갱신하거나 삭제하지 않는다. */
 @Repository
@@ -21,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 class JpaInterviewSchedules implements InterviewSchedules {
 
     private final EntityManager em;
+    private final JsonMapper json;
 
     /** 매칭을 잠근 뒤 그 시점의 면접과 후보를 읽는다. */
     @Override
@@ -34,7 +37,7 @@ class JpaInterviewSchedules implements InterviewSchedules {
                 .setParameter("version", row.scheduleVersion).getResultList().stream()
                 .map(s -> new Slot(s.id, new Time(s.startAt, s.endAt))).toList();
         return Optional.of(new InterviewSchedule(row.state, row.scheduleVersion, row.venue, slots,
-                row.selectedSlotId, row.instructorConfirmedAt, row.ownerConfirmedAt, row.firstConfirmedAt));
+                row.selectedSlotId, row.instructorConfirmedAt, row.ownerConfirmedAt, row.firstConfirmedAt, row.heldStatus));
     }
 
     /** 일정 회차와 장소를 반영하고 새로 제시한 후보만 추가한다. */
@@ -112,5 +115,44 @@ class JpaInterviewSchedules implements InterviewSchedules {
                 on conflict do nothing
                 """).setParameter("id", UUID.randomUUID()).setParameter("caseId", caseId)
                 .setParameter("version", version).setParameter("now", now).executeUpdate() == 1;
+    }
+
+    /** 재조율 직후에는 원래 회차와 선택이 이력에만 남아 있다. */
+    @Override
+    public boolean alreadyRecorded(UUID id, UUID actor, Attendance attendance) {
+        return em.createNativeQuery("""
+                select 1 from progress_event where case_id=:id and actor_id=:actor
+                and event_type='INTERVIEW_ATTENDANCE' and details=cast(:details as jsonb)
+                """).setParameter("id", id).setParameter("actor", actor)
+                .setParameter("details", json.writeValueAsString(attendance)).getSingleResultOrNull() != null;
+    }
+
+    /** 면접은 닫아도 진행한 경우에는 채용 결과를 입력할 수 있게 매칭을 열어 둔다. */
+    @Override
+    public UUID record(UUID id, UUID actor, Attendance attendance, InterviewSchedule next, Instant now) {
+        var row = em.find(InterviewJpaEntity.class, id);
+        write(row, next);
+        if (attendance.rescheduling()) {
+            row.clearAttendance();
+        } else {
+            row.heldStatus = next.heldStatus();
+            row.notHeldReason = attendance.reason();
+            row.heldRecordedBy = actor;
+            row.heldRecordedAt = now;
+        }
+        var match = em.find(MatchCaseJpaEntity.class, id);
+        match.updatedAt = now;
+        if (attendance.next() == Attendance.Next.CLOSE) {
+            match.state = MatchCase.State.CLOSED;
+            match.closeReason = "INTERVIEW_NOT_HELD";
+            match.closedAt = now;
+        }
+        var event = UUID.randomUUID();
+        em.createNativeQuery("""
+                insert into progress_event (id,case_id,actor_id,event_type,visibility,occurred_at,details)
+                values (:event,:id,:actor,'INTERVIEW_ATTENDANCE','OPERATOR_ONLY',:now,cast(:details as jsonb))
+                """).setParameter("event", event).setParameter("id", id).setParameter("actor", actor)
+                .setParameter("now", now).setParameter("details", json.writeValueAsString(attendance)).executeUpdate();
+        return event;
     }
 }

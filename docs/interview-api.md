@@ -19,6 +19,8 @@
 | 13 | `GET /api/v1/interviews/{id}/disclosure/status` | 원장·강사 | `200` 현재 유효한 동의 상태 |
 | 14 | `PATCH /api/v1/interviews/{id}/venue` | 원장 | `200` 변경 후 원장 미리보기 |
 | 15 | `GET /api/v1/interviews/{id}/disclosure/counterpart` | 원장·강사 | `200` 상대가 공개한 항목만 반환 |
+| 16 | `POST /api/v1/interviews/{id}/attendance` | 해당 원장 | `200` 현재 일정의 진행 여부 기록 |
+| 17 | `POST /api/v1/admin/interviews/{id}/attendance` | 운영자 | `200` 원장 대신 기록 |
 
 `id`는 매칭 UUID다. `matchNo`는 화면에 표시할 익명 번호다. `scheduleVersion`은 이번 면접의 일정 회차로, 추천 회차와 독립적으로 바뀐다.
 
@@ -286,3 +288,27 @@
 
 - 매번 현재 회차·확정 후보·양측 동의·원본 버전과 접근 자격을 다시 검사한다. 채용 확정 건도 유효한 동의가 있어야 한다. 일반 운영자는 `403`, 제3자·한쪽만 동의·자격 상실·이의 접수는 `404`다.
 - 인증한 요청의 허용과 거부를 `VIEW_PRIVATE`로 감사한다. 감사 저장 실패 시 값을 반환하지 않는다. 응답은 `Cache-Control: no-store`로 보낸다. 화면을 벗어나거나 다시 조회할 때 이전 원문을 지운다.
+
+## 면접 진행 여부
+
+예정 **종료 시각부터** 확정된 일정에 한해 기록한다. 시간이 지나도 자동 완료하지 않는다. 전화·화상으로 실제 면접을 마쳤다면 `HELD`다. 원장과 운영자 모두 화면에서 본 현재 회차와 확정 후보를 보낸다.
+
+```json
+{
+  "scheduleVersion": 1,
+  "slotId": "ca9e1b30-0e3b-4757-9d20-ee913ddccced",
+  "status": "NOT_HELD",
+  "reason": "NO_SHOW",
+  "next": "RESCHEDULE"
+}
+```
+
+| 입력 | 처리 |
+| --- | --- |
+| `HELD` | `reason`, `next`는 생략한다. 면접을 닫고 매칭과 유효 동의를 유지한다. 채용 결과를 기록할 수 있다. |
+| `NOT_HELD` + `RESCHEDULE` | 미진행 이력만 보존하고 선택과 동의를 해제한다. 원장이 새 회차에서 후보를 제시한다. |
+| `NOT_HELD` + `CLOSE` | 매칭을 `INTERVIEW_NOT_HELD`로 종료하고 양쪽에 종료 사실을 알린다. |
+
+미진행이면 사유 `CANCELLED`(일정 취소), `NO_SHOW`(상대 불참), `OTHER`(기타) 중 하나와 후속 선택이 모두 필수다. 잘못된 조합은 `400`이다. 미확정·종료 전·지난 회차나 상충하는 기록은 `409`다. 같은 기록자가 동일 요청을 즉시 재전송해도 이력과 알림은 한 번만 저장한다.
+
+응답은 `status`, `next`, 처리 후의 `scheduleVersion`을 담는다. 예시에서는 2회차가 열린다. 사유는 강사에게 공개하지 않는다.
