@@ -22,6 +22,7 @@ public class HiringDeadlines {
     private final InterviewViews views;
     private final OutcomeLock lock;
     private final HiringRecords records;
+    private final HiringDecisions decisions;
     private final MatchNotifications notifications;
     private final Clock clock;
 
@@ -34,7 +35,7 @@ public class HiringDeadlines {
         return now.minus(delay);
     }
 
-    /** 목록 조회 후 결과가 바뀐 건과 이전에 안내한 건은 건너뛴다. */
+    /** 현재도 대상인 채용만 기한에 확정하고, 아직 결정을 보류한 원장에게 한 번 안내한다. */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void check(UUID id) {
         var parties = views.parties(id).orElse(null);
@@ -43,6 +44,10 @@ public class HiringDeadlines {
         var current = locked.current();
         var now = clock.instant();
         if (!current.matched() || !locked.schedule().held()) return;
+        if (current.hiring().due(now)) {
+            decisions.autoConfirm(locked, now);
+            return;
+        }
         if (current.hiring().reminderDue(now, delay) && records.remind(id, now)) {
             notifications.interview(id, current.roundId(), parties.owner(), InterviewNotice.RESULT_RECORD_REQUEST, now);
         }

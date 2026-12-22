@@ -151,20 +151,24 @@ class JpaMatchRepository implements MatchRepository {
 
     /** {@inheritDoc} */
     @Override
-    public List<Ongoing> ongoing(UUID instructor) {
+    public List<Ongoing> exclusionTargets(UUID instructor) {
         return em.createQuery("""
                 select m.id, m.jobRequestId from MatchCaseJpaEntity m
-                where m.instructorId = :id and m.state <> CLOSED order by m.id
+                where m.instructorId = :id and (m.state <> CLOSED
+                    or (m.closeReason='HIRED' and exists (select c.id from DisclosureJpaEntity c
+                        where c.caseId=m.id and c.endedAt is null))) order by m.id
                 """, Ongoing.class).setParameter("id", instructor).getResultList();
     }
 
     /** {@inheritDoc} */
     @Override
-    public List<UUID> ongoingInstructors(List<UUID> jobs) {
+    public List<UUID> instructorsForExclusion(List<UUID> jobs) {
         if (jobs.isEmpty()) return List.of();
         return em.createQuery("""
                 select distinct m.instructorId from MatchCaseJpaEntity m where m.jobRequestId in :jobs
-                and m.state <> CLOSED order by m.instructorId
+                and (m.state <> CLOSED or (m.closeReason='HIRED' and exists
+                    (select c.id from DisclosureJpaEntity c where c.caseId=m.id and c.endedAt is null)))
+                order by m.instructorId
                 """, UUID.class).setParameter("jobs", jobs).getResultList();
     }
 

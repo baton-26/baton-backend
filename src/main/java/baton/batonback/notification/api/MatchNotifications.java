@@ -35,7 +35,8 @@ public interface MatchNotifications {
     /** 시간과 장소를 본문에 넣지 않는 면접 관련 알림 종류다. */
     enum InterviewNotice { SLOT_SELECTED, OTHER_SLOTS_REQUESTED, INTERVIEW_CONFIRMED,
         INTERVIEW_RESCHEDULED, INTERVIEW_CANCELLED, INTERVIEW_PLACE_CHANGED, DISCLOSURE_READY, INTERVIEW_NOT_HELD,
-        HIRING_CONFIRM_REQUEST, NOT_HIRED, RESULT_RECORD_REQUEST }
+        HIRING_CONFIRM_REQUEST, NOT_HIRED, RESULT_RECORD_REQUEST,
+        HIRING_DISPUTED, HIRING_DISPUTE_RESOLVED, HIRING_CONFIRMED }
 
     /** 진행 이력 한 건을 기준으로 필요한 당사자에게만 알린다. */
     void interview(UUID match, UUID event, UUID recipient, InterviewNotice kind, Instant now);

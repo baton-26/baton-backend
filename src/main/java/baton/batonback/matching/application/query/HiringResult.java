@@ -13,12 +13,16 @@ public record HiringResult(UUID id, int matchNo, Status status, Instant confirmD
     public enum Status { PENDING, UNDECIDED, AWAITING_CONFIRMATION, UNDER_REVIEW, HIRED, NOT_HIRED }
 
     /** 저장 직후에도 조회와 동일한 표시 규칙을 사용한다. */
-    public static HiringResult of(MatchCase match, Hiring hiring) {
-        return of(match.id(), match.number(), hiring.outcome(), hiring.dueAt(), hiring.confirmedAt());
+    public static HiringResult of(MatchCase match, Hiring hiring, Instant now) {
+        return of(match.id(), match.number(), hiring.outcome(), hiring.dueAt(), hiring.confirmedAt(),
+                hiring.disputedAt(), now);
     }
 
     /** 서비스 알림으로 들어왔을 때 표시할 확인 기한과 무응답 안내를 함께 제공한다. */
-    static HiringResult of(UUID id, int number, Hiring.Outcome outcome, Instant due, Instant confirmed) {
+    static HiringResult of(UUID id, int number, Hiring.Outcome outcome, Instant due, Instant confirmed,
+            Instant disputed, Instant now) {
+        // 정기 작업이 늦더라도 기한을 넘긴 채용 보고를 확인 대기로 표시하지 않는다.
+        if (Hiring.expired(outcome, due, confirmed, disputed, now)) confirmed = due;
         Status status = switch (outcome) {
             case null -> Status.PENDING;
             case UNDECIDED -> Status.UNDECIDED;

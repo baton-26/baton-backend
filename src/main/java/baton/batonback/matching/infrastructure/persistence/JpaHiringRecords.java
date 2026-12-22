@@ -65,4 +65,32 @@ class JpaHiringRecords implements HiringRecords {
                 .setParameter("details", json.writeValueAsString(details)).executeUpdate();
         return event;
     }
+
+    /** 운영자 전용 이력에는 결론과 근거를 함께 저장한다. */
+    private record Decision(Hiring.Outcome outcome, String grounds) {
+
+        /** 근거 원문을 출력하지 않는다. */
+        @Override
+        public String toString() {
+            return "Decision[" + outcome + "]";
+        }
+    }
+
+    /** 최초 보고자는 그대로 두고 사건별 실제 처리자와 시각은 별도 이력에 남긴다. */
+    @Override
+    public UUID decide(UUID id, UUID actor, Hiring.Event type, Hiring hiring, String grounds, Instant now) {
+        mapper.writeHiring(em.find(MatchCaseJpaEntity.class, id), hiring, now);
+        return event(id, actor, type.name(), now, new Decision(hiring.outcome(), grounds));
+    }
+
+    /** 최종 결론이 같아도 근거가 바뀌거나 다른 운영자가 제출하면 덮어쓰지 않는다. */
+    @Override
+    public boolean resolved(UUID id, UUID actor, Hiring.Resolution resolution) {
+        return em.createNativeQuery("""
+                select 1 from progress_event where case_id=:id and actor_id=:actor
+                    and event_type='HIRING_DISPUTE_RESOLVED' and visibility='OPERATOR_ONLY'
+                    and details=cast(:input as jsonb) limit 1
+                """).setParameter("id", id).setParameter("actor", actor)
+                .setParameter("input", json.writeValueAsString(resolution)).getSingleResultOrNull() != null;
+    }
 }

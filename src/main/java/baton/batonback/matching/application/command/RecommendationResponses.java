@@ -115,7 +115,9 @@ public class RecommendationResponses {
         var schedule = current.matched() ? schedules.current(id).orElse(null) : null;
         var now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         // 시작한 면접과 결과는 보존하되 이후의 정보 공개는 차단한다.
-        if (current.matched()) endings.end(current.match(), null, End.ACADEMY_EXCLUDED, now);
+        if (current.matched() || "HIRED".equals(current.closeReason())) {
+            endings.end(current.match(), null, End.ACADEMY_EXCLUDED, now);
+        }
         if (!current.open() && (schedule == null || current.hiringOutcome() != null || !schedule.canCancel(now))) return;
         apply(current, current.exclude(now), now);
     }
