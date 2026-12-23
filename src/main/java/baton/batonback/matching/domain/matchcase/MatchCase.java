@@ -76,6 +76,11 @@ public record MatchCase(UUID id, UUID jobId, UUID owner, UUID instructor, int nu
             return schedule.requestOthers(version, now);
         }
 
+        /** 회원 간 연결 제한으로 시작 전 면접만 자동 취소한다. */
+        public boolean cancellable(InterviewSchedule schedule, Instant now) {
+            return matched() && hiringOutcome() == null && schedule != null && schedule.canCancel(now);
+        }
+
         /** 현재 성사된 매칭에서만 기존 선택이나 확정 일정을 해제한다. */
         public InterviewSchedule reschedule(InterviewSchedule schedule, InterviewSchedule.Seen seen, Instant now) {
             requireMatched();

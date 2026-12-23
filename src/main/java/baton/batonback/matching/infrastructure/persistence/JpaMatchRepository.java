@@ -22,6 +22,29 @@ class JpaMatchRepository implements MatchRepository {
     private final EntityManager em;
     private final MatchMapper mapper;
 
+    /** 원장이 다른 학원에서 올린 공고도 같은 계정이면 검사한다. */
+    @Override
+    public List<UUID> restrictionTargets(UUID owner, UUID instructor) {
+        return em.createQuery("""
+                select m.id from MatchCaseJpaEntity m where m.ownerId=:owner and m.instructorId=:instructor
+                  and (m.state <> CLOSED or exists (select c.id from DisclosureJpaEntity c
+                      where c.caseId=m.id and c.endedAt is null)) order by m.id
+                """, UUID.class).setParameter("owner", owner).setParameter("instructor", instructor).getResultList();
+    }
+
+    /** 제한 사유는 노출하지 않고 일반 취소 이력만 보여 준다. */
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void restrictInterview(UUID id, UUID round, Instant now) {
+        var match = em.find(MatchCaseJpaEntity.class, id);
+        match.state = MatchCase.State.CLOSED;
+        match.closedAt = now;
+        match.updatedAt = now;
+        match.closeReason = "RESTRICTED";
+        em.find(InterviewJpaEntity.class, id).state = "CANCELLED";
+        event(id, round, "INTERVIEW_CANCELLED", "PARTIES", now);
+    }
+
     /** 정기 작업의 트랜잭션이 끝나면 자동으로 풀린다. */
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
