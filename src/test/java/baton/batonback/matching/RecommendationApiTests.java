@@ -81,19 +81,27 @@ class RecommendationApiTests extends RecommendationSupport {
         request(token, PATH + "?cursor=" + UUID.randomUUID()).andExpect(status().isBadRequest());
     }
 
-    /** 매칭 생성 뒤 조건을 수정해도 추천을 받았던 당시의 희망 조건만 읽는다. */
+    /** 최초 추천의 차이를 확인하고 재응답 때 이전 사본과 현재 조건을 구분한다. */
     @Test
     void keepsOriginalSnapshotAndShowsPayDifference() throws Exception {
         var profile = profiles.get(instructor());
         var newer = profiles.save(instructor(), profile.conditionVersion(), profile.updatedAt(),
                 conditions(32500L), null, null);
         var id = recommend();
-        profiles.save(instructor(), newer.conditionVersion(), newer.updatedAt(), conditions(22000L), null, null);
         request(bearer(owner.id()), PATH + "/" + id).andExpect(status().isOk())
                 .andExpect(jsonPath("$.instructor.minimumPay").value(32500))
                 .andExpect(jsonPath("$.summary.grade").value("PAY_NEAR"))
                 .andExpect(jsonPath("$.summary.adjustments[0].field").value("PAY"))
                 .andExpect(jsonPath("$.summary.adjustments[0].reasons[0]").value("PAY_WITHIN_TEN_PERCENT"));
+        var preview = profiles.preview(instructor(), newer.conditionVersion(), newer.updatedAt(), conditions(22000L), null, null);
+        profiles.save(instructor(), newer.conditionVersion(), newer.updatedAt(), conditions(22000L), null, null,
+                preview.impact().confirmation());
+        request(bearer(owner.id()), PATH + "/" + id).andExpect(status().isOk())
+                .andExpect(jsonPath("$.instructor.minimumPay").value(22000))
+                .andExpect(jsonPath("$.summary.grade").value("EXACT"))
+                .andExpect(jsonPath("$.change.changedSide").value("INSTRUCTOR"))
+                .andExpect(jsonPath("$.change.before.instructor.minimumPay").value(32500))
+                .andExpect(jsonPath("$.change.after.instructor.minimumPay").value(22000));
     }
 
     /** 동점 순서를 고정하고 직전 페이지의 마지막 회차가 사라져도 다음 항목을 건너뛰지 않는다. */

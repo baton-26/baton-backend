@@ -9,6 +9,15 @@ import java.util.UUID;
 /** 매칭과 회차 및 진행 이력의 변경 창구다. */
 public interface MatchRepository {
 
+    /** 한 계정의 모든 상대에 걸친 이용 제한 대상이다. */
+    List<UUID> restrictionTargets(UUID member);
+
+    /** 두 계정의 진행 건과 종료 후에도 공개 동의가 남은 건을 매칭 번호순으로 읽는다. */
+    List<UUID> restrictionTargets(UUID owner, UUID instructor);
+
+    /** 기존 성사 회차와 일정을 보존하고 면접과 매칭만 제한 종료로 기록한다. */
+    void restrictInterview(UUID id, UUID round, Instant now);
+
     /** 정기 실행이 이미 진행 중이면 대기하지 않는다. */
     boolean tryStartSweep();
 
@@ -41,4 +50,16 @@ public interface MatchRepository {
 
     /** 마지막 추천의 성사 결과를 보존한 채 면접 취소로 매칭을 종료한다. */
     void closeInterview(UUID caseId, Instant now);
+
+    /** 한 공고 또는 한 강사의 진행 중 매칭만 ID 순으로 가져온다. */
+    List<UUID> activeIds(UUID jobId, UUID instructorId);
+
+    /** 변경하지 않는 미리보기에서 최신 회차를 조회한다. */
+    Optional<MatchCase.Current> current(UUID matchId);
+
+    /** 이전 회차를 닫아 중복 활성 회차 없이 새 회차를 저장한다. */
+    void replace(MatchCase.Reconfirmation replacement);
+
+    /** 새 조건에서 더 이상 추천할 수 없는 건을 종료한다. */
+    void endRecommendation(MatchCase.Current current, boolean restricted, Instant now);
 }

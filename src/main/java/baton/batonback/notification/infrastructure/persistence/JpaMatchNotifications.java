@@ -148,4 +148,16 @@ class JpaMatchNotifications implements MatchNotifications {
                 .setParameter("kind", kind).setParameter("match", match).setParameter("now", now).executeUpdate();
         return inserted == 1 ? id : null;
     }
+
+    /** 이전 회차의 발송 대기와 구분되는 새 회차 키를 사용한다. */
+    @Override
+    public void reconfirm(UUID match, UUID round, UUID recipient, Instant now, Instant emailAt) {
+        request(recipient, match, "RECONFIRM_REQUEST", round, now, emailAt);
+    }
+
+    /** 알림에는 매칭 참조만 남기고 상대 응답은 넣지 않는다. */
+    @Override
+    public void conditionEnded(UUID match, UUID round, UUID recipient, Instant now) {
+        insert(recipient, match, "CONDITION_ENDED", round, now);
+    }
 }

@@ -76,6 +76,11 @@ public record MatchCase(UUID id, UUID jobId, UUID owner, UUID instructor, int nu
             return schedule.requestOthers(version, now);
         }
 
+        /** 회원 간 연결 제한으로 시작 전 면접만 자동 취소한다. */
+        public boolean cancellable(InterviewSchedule schedule, Instant now) {
+            return matched() && hiringOutcome() == null && schedule != null && schedule.canCancel(now);
+        }
+
         /** 현재 성사된 매칭에서만 기존 선택이나 확정 일정을 해제한다. */
         public InterviewSchedule reschedule(InterviewSchedule schedule, InterviewSchedule.Seen seen, Instant now) {
             requireMatched();
@@ -152,6 +157,18 @@ public record MatchCase(UUID id, UUID jobId, UUID owner, UUID instructor, int nu
                     && ownerIntent == Intent.WANT && instructorIntent == Intent.WANT;
         }
 
+        /** 대체 회차는 진행 중인 매칭에만 만들며 직전 응답의 재사용은 변경자의 희망으로 제한한다. */
+        public Reconfirmation reconfirm(Side side, int jobVersion, int instructorVersion, AnonymousSnapshot snapshot,
+                Grade grade, ResponseWindow window) {
+            if (!open() || !window.sentAt().isBefore(expiresAt)) {
+                throw new BusinessException(CommonErrorCode.STATE_CONFLICT);
+            }
+            var round = new Round(UUID.randomUUID(), match.lastRound + 1, jobVersion, instructorVersion,
+                    snapshot, grade, window);
+            var changer = side == Side.OWNER ? match.owner : match.instructor;
+            return new Reconfirmation(roundId, new Recommendation(match, round), side, choice(changer) == Intent.WANT);
+        }
+
         /** 열린 최신 회차만 응답·만료 처리할 수 있다. */
         public boolean open() {
             return match.state == State.RESPONDING && closedAt == null;
@@ -224,4 +241,10 @@ public record MatchCase(UUID id, UUID jobId, UUID owner, UUID instructor, int nu
         return new Recommendation(next, new Round(UUID.randomUUID(), next.lastRound(), jobVersion,
                 instructorVersion, snapshot, grade, window));
     }
+
+    /** 재확인 요청에서 조건을 수정한 쪽이다. */
+    public enum Side { OWNER, INSTRUCTOR }
+
+    /** 대체할 회차와 변경자가 이미 표시한 희망을 원자적으로 인계한다. */
+    public record Reconfirmation(UUID previous, Recommendation next, Side side, boolean retainWant) {}
 }

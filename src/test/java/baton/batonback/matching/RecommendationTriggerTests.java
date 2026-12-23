@@ -1,5 +1,6 @@
 package baton.batonback.matching;
 
+import baton.batonback.job.domain.JobEvent;
 import baton.batonback.matching.application.command.InterviewProposals;
 import baton.batonback.matching.application.command.RecommendationResponses;
 import baton.batonback.matching.domain.matchcase.InterviewSchedule.Time;
@@ -89,5 +90,20 @@ class RecommendationTriggerTests extends RecommendationSupport {
     private int count() {
         return db.queryForObject("select count(*) from notification where recipient_id=? and kind='NEW_MATCH'",
                 Integer.class, teacher);
+    }
+
+    /** 기존 매칭이 없는 공고도 조건이 완화되면 정기 작업 전에 즉시 다시 대조한다. */
+    @Test
+    void relaxedJobConditionsFindNewTeachersAfterCommit() {
+        await().atMost(10, TimeUnit.SECONDS).untilAsserted(() -> assertThat(count()).isOne());
+        var otherDay = edited("\"weekday\":2", "\"weekday\":3");
+        job = jobs.create(owner, academy, otherDay).id();
+        jobs.change(owner, job, 0, JobEvent.Type.OPENED);
+        var next = edited("\"weekday\":3", "\"weekday\":2");
+        var impact = jobs.preview(owner, job, 1, next).impact();
+        assertThat(impact.targets()).isEmpty();
+        assertThat(count()).isOne();
+        jobs.revise(owner, job, 1, next, impact.confirmation());
+        await().atMost(10, TimeUnit.SECONDS).untilAsserted(() -> assertThat(count()).isEqualTo(2));
     }
 }

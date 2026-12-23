@@ -1,7 +1,7 @@
 package baton.batonback.matching.infrastructure.persistence;
 
-import baton.batonback.matching.domain.matchcase.MatchCase;
 import baton.batonback.matching.domain.matchcase.MatchCase.Recommendation;
+import baton.batonback.matching.domain.matchcase.MatchCase;
 import baton.batonback.matching.domain.matchcase.MatchRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
@@ -21,6 +21,39 @@ class JpaMatchRepository implements MatchRepository {
 
     private final EntityManager em;
     private final MatchMapper mapper;
+
+    /** 공고 또는 프로필을 먼저 중지한 상태에서 전체 매칭을 한 방향으로 잠근다. */
+    @Override
+    public List<UUID> restrictionTargets(UUID member) {
+        return em.createQuery("""
+                select m.id from MatchCaseJpaEntity m where (m.ownerId=:id or m.instructorId=:id)
+                  and (m.state <> CLOSED or exists (select c.id from DisclosureJpaEntity c
+                      where c.caseId=m.id and c.endedAt is null)) order by m.id
+                """, UUID.class).setParameter("id", member).getResultList();
+    }
+
+    /** 원장이 다른 학원에서 올린 공고도 같은 계정이면 검사한다. */
+    @Override
+    public List<UUID> restrictionTargets(UUID owner, UUID instructor) {
+        return em.createQuery("""
+                select m.id from MatchCaseJpaEntity m where m.ownerId=:owner and m.instructorId=:instructor
+                  and (m.state <> CLOSED or exists (select c.id from DisclosureJpaEntity c
+                      where c.caseId=m.id and c.endedAt is null)) order by m.id
+                """, UUID.class).setParameter("owner", owner).setParameter("instructor", instructor).getResultList();
+    }
+
+    /** 제한 사유는 노출하지 않고 일반 취소 이력만 보여 준다. */
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void restrictInterview(UUID id, UUID round, Instant now) {
+        var match = em.find(MatchCaseJpaEntity.class, id);
+        match.state = MatchCase.State.CLOSED;
+        match.closedAt = now;
+        match.updatedAt = now;
+        match.closeReason = "RESTRICTED";
+        em.find(InterviewJpaEntity.class, id).state = "CANCELLED";
+        event(id, round, "INTERVIEW_CANCELLED", "PARTIES", now);
+    }
 
     /** 정기 작업의 트랜잭션이 끝나면 자동으로 풀린다. */
     @Override
@@ -69,7 +102,30 @@ class JpaMatchRepository implements MatchRepository {
     @Transactional(propagation = Propagation.MANDATORY)
     public Optional<MatchCase.Current> lockCurrent(UUID matchId) {
         var row = em.find(MatchCaseJpaEntity.class, matchId, LockModeType.PESSIMISTIC_WRITE);
+        return latest(row);
+    }
+
+    /** 미리보기에서는 잠금을 획득하지 않는다. */
+    @Override
+    public Optional<MatchCase.Current> current(UUID matchId) {
+        return latest(em.find(MatchCaseJpaEntity.class, matchId));
+    }
+
+    /** 조건 주체에 해당하는 인덱스를 사용하고, 상대가 여럿이어도 항상 같은 순서로 잠근다. */
+    @Override
+    public List<UUID> activeIds(UUID jobId, UUID instructorId) {
+        String filter = jobId == null ? "m.instructorId = :id" : "m.jobRequestId = :id";
+        return em.createQuery("""
+                select m.id from MatchCaseJpaEntity m where m.state in (RESPONDING, INTERVIEWING)
+                and m.hiringOutcome is null and
+                """ + filter + " order by m.id", UUID.class)
+                .setParameter("id", jobId == null ? instructorId : jobId).getResultList();
+    }
+
+    /** 조회와 저장이 같은 최신 회차를 사용한다. */
+    private Optional<MatchCase.Current> latest(MatchCaseJpaEntity row) {
         if (row == null) return Optional.empty();
+        var matchId = row.id;
         var latest = em.createQuery("""
                 select r from MatchRoundJpaEntity r where r.caseId=:id order by r.roundNo desc
                 """, MatchRoundJpaEntity.class).setParameter("id", matchId).setMaxResults(1).getSingleResultOrNull();
@@ -186,5 +242,49 @@ class JpaMatchRepository implements MatchRepository {
                 values (:id, :caseId, :type, :visibility, :now, jsonb_build_object('roundId', cast(:round as uuid)))
                 """).setParameter("id", UUID.randomUUID()).setParameter("caseId", id).setParameter("type", type)
                 .setParameter("visibility", visibility).setParameter("now", now).setParameter("round", round).executeUpdate();
+    }
+
+    /** 활성 회차 부분 고유 인덱스가 있으므로 이전 종료를 먼저 DB에 반영한다. */
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void replace(MatchCase.Reconfirmation replacement) {
+        var next = replacement.next();
+        var id = next.match().id();
+        var at = next.round().window().sentAt();
+        var old = em.find(MatchRoundJpaEntity.class, replacement.previous());
+        old.outcome = "REPLACED";
+        old.closedAt = at;
+        em.find(MatchCaseJpaEntity.class, id).updatedAt = at;
+        em.flush();
+        var round = mapper.round(next);
+        round.kind = "RECONFIRM";
+        round.changedSide = replacement.side().name();
+        if (replacement.retainWant()) {
+            if (replacement.side() == MatchCase.Side.OWNER) {
+                round.ownerIntent = old.ownerIntent;
+                round.ownerIntentAt = old.ownerIntentAt;
+            } else {
+                round.instructorIntent = old.instructorIntent;
+                round.instructorIntentAt = old.instructorIntentAt;
+            }
+        }
+        em.persist(round);
+        event(id, round.id, "RECONFIRM_REQUEST", "PARTIES", at);
+    }
+
+    /** 조건 종료는 거절이 아니므로 기존 희망과 미응답을 수정하지 않는다. */
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void endRecommendation(MatchCase.Current current, boolean restricted, Instant now) {
+        var id = current.match().id();
+        var round = em.find(MatchRoundJpaEntity.class, current.roundId());
+        round.closedAt = now;
+        round.outcome = restricted ? "NOT_MATCHED" : "CONDITION_ENDED";
+        var row = em.find(MatchCaseJpaEntity.class, id);
+        row.state = MatchCase.State.CLOSED;
+        row.closeReason = restricted ? "RESTRICTED" : "CONDITION_CHANGED";
+        row.closedAt = now;
+        row.updatedAt = now;
+        event(id, round.id, restricted ? "MATCH_ENDED" : "CONDITION_ENDED", "PARTIES", now);
     }
 }

@@ -43,7 +43,7 @@ class InstructorController {
     @PutMapping("/profile")
     ProfileView save(@AuthenticationPrincipal CurrentUser user, @Valid @RequestBody Edit input) {
         return view(service.save(user, input.conditionVersion(), input.updatedAt(), input.preferences(),
-                input.intro(), input.scheduleNote()));
+                input.intro(), input.scheduleNote(), input.confirmation()));
     }
 
     /** 구직 시작과 중지를 처리한다. */
@@ -82,7 +82,7 @@ class InstructorController {
 
     /** 프로필 저장 요청은 인증된 회원의 정보만 교체한다. */
     record Edit(@NotNull @PositiveOrZero Integer conditionVersion, Instant updatedAt,
-            @NotNull Preferences preferences, String intro, String scheduleNote) {
+            @NotNull Preferences preferences, String intro, String scheduleNote, String confirmation) {
 
         /** 자유 입력을 숨긴다. */
         @Override
@@ -115,5 +115,12 @@ class InstructorController {
         public String toString() {
             return "ProfileView[가림]";
         }
+    }
+
+    /** 구직 여부를 바꾸지 않고 본인의 새 조건이 미치는 영향을 조회한다. */
+    @PostMapping("/profile/preview")
+    ProfileService.Preview preview(@AuthenticationPrincipal CurrentUser user, @Valid @RequestBody Edit input) {
+        return service.preview(user, input.conditionVersion(), input.updatedAt(), input.preferences(),
+                input.intro(), input.scheduleNote());
     }
 }

@@ -10,7 +10,7 @@ import java.util.UUID;
 public record Hiring(Outcome outcome, UUID reportedBy, Instant reportedAt, Instant dueAt,
         Instant confirmedAt, Instant disputedAt, Instant reviewedAt) {
 
-    /** 운영자 확인 중인 값은 강사의 이의 제기로만 설정한다. */
+    /** 강사 이의 또는 응답 불가능 상태이면 운영자 확인을 기다린다. */
     public enum Outcome { HIRED, NOT_HIRED, UNDECIDED, UNDER_REVIEW }
 
     /** 모집 종료를 선택한 요청에만 공고 버전이 필요하다. 사유는 운영 이력에만 남긴다. */
@@ -86,6 +86,18 @@ public record Hiring(Outcome outcome, UUID reportedBy, Instant reportedAt, Insta
         return reportedAt != null && reviewedAt == null && expired(outcome, dueAt, confirmedAt, disputedAt, now);
     }
 
+    /** 기한 작업보다 이용 제한이 먼저 확정되면 기한이 지났어도 사람이 확인한다. */
+    public boolean awaitingAnswer() {
+        return outcome == Outcome.HIRED && reportedAt != null && confirmedAt == null
+                && disputedAt == null && reviewedAt == null && dueAt != null;
+    }
+
+    /** 강사가 실제로 이의를 제기한 시각을 만들어 내지 않는다. */
+    public Hiring requireReview() {
+        if (!awaitingAnswer()) throw new BusinessException(CommonErrorCode.STATE_CONFLICT);
+        return new Hiring(Outcome.UNDER_REVIEW, reportedBy, reportedAt, dueAt, null, null, null);
+    }
+
     /** 처리 지연이 채용 시각을 바꾸지 않도록 예정된 기한을 그대로 기록한다. */
     public Hiring expire(Instant now) {
         if (!due(now)) throw new BusinessException(CommonErrorCode.STATE_CONFLICT);
@@ -107,9 +119,9 @@ public record Hiring(Outcome outcome, UUID reportedBy, Instant reportedAt, Insta
         return new Hiring(Outcome.HIRED, reportedBy, reportedAt, dueAt, at, null, null);
     }
 
-    /** 미처리 이의에 한해 최종 판단을 더한다. 공개 동의는 되살리지 않는다. */
+    /** 운영자 확인 대기 건에 한해 최종 판단을 더한다. 공개 동의는 되살리지 않는다. */
     public Hiring resolve(Resolution resolution, Instant now) {
-        if (outcome != Outcome.UNDER_REVIEW || disputedAt == null || reviewedAt != null || confirmedAt != null) {
+        if (outcome != Outcome.UNDER_REVIEW || reportedAt == null || reviewedAt != null || confirmedAt != null) {
             throw new BusinessException(CommonErrorCode.STATE_CONFLICT);
         }
         var confirmed = resolution.outcome() == Outcome.HIRED ? now : null;

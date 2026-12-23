@@ -66,10 +66,11 @@ public class InterviewQuery {
         var summary = InterviewResult.summary(row, snapshot, slots, now);
         var job = RecommendationResult.job(snapshot);
         var teacher = RecommendationResult.instructor(snapshot);
-        if (!viewer.owner()) return new InterviewResult.InstructorDetail(summary, job, teacher);
+        var changes = views.conditionChanges(viewer, id, row.roundId());
+        if (!viewer.owner()) return new InterviewResult.InstructorDetail(summary, job, teacher, changes);
 
         var venue = views.ownerVenue(viewer.id(), id);
         if (venue == null) venue = academies.interviewAddress(viewer.id(), academy);
-        return new InterviewResult.OwnerDetail(summary, job, teacher, venue);
+        return new InterviewResult.OwnerDetail(summary, job, teacher, venue, changes);
     }
 }

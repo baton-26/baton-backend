@@ -2,6 +2,7 @@ package baton.batonback.instructor.domain;
 
 import baton.batonback.shared.Slice;
 import java.time.Instant;
+import java.util.Optional;
 import java.util.UUID;
 
 /** 본인 프로필을 기준으로 자식 조건과 학원 제외의 저장 순서를 보장한다. */
@@ -12,6 +13,9 @@ public interface InstructorRepository {
 
     /** 최초 작성도 동시에 한 요청만 성공하도록 프로필을 먼저 준비한다. */
     InstructorProfile lockOrCreate(UUID id, Instant now);
+
+    /** 구직 중지처럼 프로필 작성 전에도 들어올 수 있는 요청에 사용한다. */
+    Optional<InstructorProfile> lockExisting(UUID id);
 
     /** 추천과 구직 상태 변경이 겹치지 않게 현재 프로필을 잠근다. */
     InstructorProfile lock(UUID id);

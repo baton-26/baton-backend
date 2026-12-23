@@ -1,5 +1,7 @@
 package baton.batonback.instructor.infrastructure.persistence;
 
+import baton.batonback.instructor.application.query.TeachingProfile;
+import baton.batonback.instructor.domain.InstructorRepository;
 import baton.batonback.instructor.api.RecommendationInstructors;
 import baton.batonback.instructor.domain.SubjectGrade;
 import baton.batonback.instructor.domain.WeeklySlot;
@@ -29,6 +31,7 @@ class JpaRecommendationInstructors implements RecommendationInstructors {
 
     private final EntityManager em;
     private final InstructorMapper mapper;
+    private final InstructorRepository repository;
 
     /** 과목과 학년을 같은 행에서 검사한다. 협의 가능한 부분 일치는 후보로 남긴다. */
     @Override
@@ -61,18 +64,10 @@ class JpaRecommendationInstructors implements RecommendationInstructors {
         List<Profile> result = new ArrayList<>();
         for (var row : rows) {
             UUID id = row.accountId;
-            var p = mapper.read(row, teaching.getOrDefault(id, List.of()), regions.getOrDefault(id, List.of()),
-                    slots.getOrDefault(id, List.of())).preferences();
-            if (!p.complete(today)) continue;
-            Map<String, Long> pay = new HashMap<>();
-            if (p.minHourlyPay() != null) pay.put("HOURLY", p.minHourlyPay());
-            if (p.minMonthlyPay() != null) pay.put("MONTHLY", p.minMonthlyPay());
-            if (p.minLessonPay() != null) pay.put("PER_LESSON", p.minLessonPay());
-            result.add(new Profile(id, row.conditionVersion, row.conditionChangedAt,
-                    p.teaching().stream().map(t -> new Teaching(t.subjectCode(), t.gradeCode())).toList(),
-                    p.regions(), p.slots().stream().map(s -> new Slot(s.weekday(), s.startMin(), s.endMin())).toList(),
-                    p.workTypes(), p.termType(), p.availableFrom(), p.startNegotiable(), p.availableUntil(),
-                    Map.copyOf(pay), p.careerMonths(), p.extraDuties(), p.adjustments()));
+            var profile = mapper.read(row, teaching.getOrDefault(id, List.of()), regions.getOrDefault(id, List.of()),
+                    slots.getOrDefault(id, List.of()));
+            if (!profile.preferences().complete(today)) continue;
+            result.add(TeachingProfile.from(profile));
         }
         return List.copyOf(result);
     }
@@ -112,5 +107,11 @@ class JpaRecommendationInstructors implements RecommendationInstructors {
     @Transactional(propagation = Propagation.MANDATORY)
     public boolean lock(UUID instructorId) {
         return em.find(InstructorJpaEntity.class, instructorId, LockModeType.PESSIMISTIC_WRITE) != null;
+    }
+
+    /** 구직 중지 이후에도 이미 성사된 건의 희망 조건은 유지한다. */
+    @Override
+    public Profile forChange(UUID id) {
+        return TeachingProfile.from(repository.find(id));
     }
 }

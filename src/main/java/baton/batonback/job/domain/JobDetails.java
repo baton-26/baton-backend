@@ -54,14 +54,19 @@ public record JobDetails(String title, Integer headcount, Instant closesAt, Bool
 
     /** 임시 저장 뒤 학원명이나 지역 정보가 바뀔 수 있어 시작과 재개 때 현재 기준으로 검사한다. */
     void requireReady(Instant now, Predicate<String> containsName, Predicate<String> validRegion) {
+        requireComplete(containsName, validRegion);
+        if (!closesAt.isAfter(now)) {
+            throw new BusinessException(JobErrorCode.JOB_CLOSES_AT_PASSED, List.of(
+                    new FieldViolation("details.closesAt", "PAST", "현재보다 늦은 마감 시각을 선택해 주세요.")));
+        }
+    }
+
+    /** 모집을 다시 시작하지 않는 조건 수정에서는 기존 마감을 유지한다. */
+    void requireComplete(Predicate<String> containsName, Predicate<String> validRegion) {
         var missing = missingFields();
         if (!missing.isEmpty()) {
             throw new BusinessException(JobErrorCode.JOB_REQUIRED_FIELDS_MISSING, missing.stream()
                     .map(field -> new FieldViolation(field, "REQUIRED", "모집에 필요한 항목입니다.")).toList());
-        }
-        if (!closesAt.isAfter(now)) {
-            throw new BusinessException(JobErrorCode.JOB_CLOSES_AT_PASSED, List.of(
-                    new FieldViolation("details.closesAt", "PAST", "현재보다 늦은 마감 시각을 선택해 주세요.")));
         }
         validate(containsName, validRegion);
     }

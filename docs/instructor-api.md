@@ -5,7 +5,8 @@
 | 요청 | 사용 방법 |
 |---|---|
 | `GET /profile` | 현재 프로필을 읽는다. 최초 저장 전에는 버전 0, 수정 시각 null, 구직 중지로 응답한다. |
-| `PUT /profile` | 희망 조건 전체와 소개, 일정 메모를 교체한다. |
+| `POST /profile/preview` | 저장할 양식으로 [조건 변경 영향](condition-api.md)을 확인한다. 최초 조회로 프로필이 생기지 않는다. |
+| `PUT /profile` | 희망 조건 전체와 소개, 일정 메모를 교체한다. 진행 중인 건에 영향이 있으면 미리보기의 `impact.confirmation`을 `confirmation`에 담는다. |
 | `PUT /search-status` | `conditionVersion`, `updatedAt`, `searchStatus`를 보낸다. 시작은 SEARCHING, 중지는 PAUSED다. |
 | `GET /excluded-academies` | 본인이 제외한 학원만 조회한다. `cursor`와 `size`를 지원한다. |
 | `POST /excluded-academies` | `academyName`, 시군구 코드 `regionId`, 선택 입력 `phone`을 보낸다. 결과는 등록한 항목 하나다. |
@@ -64,4 +65,4 @@
 
 ## 후속 연결
 
-구직 시작과 희망 조건 변경이 커밋되면 서버가 새 후보를 찾는다. [익명 추천 조회](recommendation-api.md)는 회차가 생성될 때 저장해 둔 조건을 사용한다. 강사가 학원을 제외하거나 학원 정보가 달라져 제외 기준을 충족하면 응답 대기 중인 추천과 일정 조율 중인 면접도 같은 트랜잭션에서 종료한다. 일반 게시판에는 제외 필터를 적용하지 않는다. 기존 추천의 조건 재확인, 확정 면접 취소와 공개 동의 종료는 후속 단계에서 연결한다.
+구직 시작과 희망 조건 변경이 커밋되면 서버가 새 후보를 찾는다. [익명 추천 조회](recommendation-api.md)는 회차가 생성될 때 저장해 둔 조건을 사용한다. 강사가 학원을 제외하거나 학원 정보가 달라져 제외 기준을 충족하면 응답 대기 중인 추천과 일정 조율 중인 면접도 같은 트랜잭션에서 종료한다. 일반 게시판에는 제외 필터를 적용하지 않는다. 진행 중인 추천은 [조건 저장 규칙](condition-api.md)에 따라 새 회차를 만들거나 종료한다.

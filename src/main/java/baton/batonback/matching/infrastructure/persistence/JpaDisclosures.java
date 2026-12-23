@@ -5,6 +5,7 @@ import baton.batonback.matching.domain.matchcase.Disclosure.End;
 import baton.batonback.matching.domain.matchcase.Disclosure.Side;
 import baton.batonback.matching.domain.matchcase.Disclosures;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -21,12 +22,23 @@ class JpaDisclosures implements Disclosures {
 
     private final EntityManager em;
 
-    /** {@inheritDoc} */
+    /** 매칭 잠금 이후 양쪽 동의를 같은 순서로 읽는다. */
     @Override
     public List<Consent> active(UUID id) {
+        return read(id, LockModeType.NONE);
+    }
+
+    /** 종료 처리 중에는 동의가 도중에 바뀌지 않도록 한다. */
+    @Override
+    public List<Consent> lockActive(UUID id) {
+        return read(id, LockModeType.PESSIMISTIC_WRITE);
+    }
+
+    /** 조회와 종료에 같은 활성 조건을 적용한다. */
+    private List<Consent> read(UUID id, LockModeType lock) {
         return em.createQuery("""
                 select c from DisclosureJpaEntity c where c.caseId=:id and c.endedAt is null order by c.side
-                """, DisclosureJpaEntity.class).setParameter("id", id).getResultList().stream()
+                """, DisclosureJpaEntity.class).setParameter("id", id).setLockMode(lock).getResultList().stream()
                 .map(DisclosureJpaEntity::read).toList();
     }
 

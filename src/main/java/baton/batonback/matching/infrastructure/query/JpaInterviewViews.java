@@ -1,5 +1,6 @@
 package baton.batonback.matching.infrastructure.query;
 
+import baton.batonback.matching.application.query.ConditionNotice;
 import baton.batonback.matching.application.query.InterviewAccess.Parties;
 import baton.batonback.matching.application.query.InterviewViews;
 import baton.batonback.matching.application.query.RecommendationViews.Viewer;
@@ -25,6 +26,16 @@ class JpaInterviewViews implements InterviewViews {
 
     private final EntityManager em;
     private final JsonMapper json;
+
+    /** 현재 버전이 아닌 신고자가 지목한 추천 회차의 두 버전을 읽는다. */
+    @Override
+    public Optional<Versions> versions(UUID caseId, UUID roundId) {
+        return Optional.ofNullable(em.createQuery("""
+                select r.jobVersion,r.instructorVersion from MatchRoundJpaEntity r
+                where r.caseId=:caseId and r.id=:roundId
+                """, Versions.class).setParameter("caseId", caseId).setParameter("roundId", roundId)
+                .getSingleResultOrNull());
+    }
 
     /** 역할에 맞는 당사자만 이전 페이지의 기준점을 가져올 수 있다. */
     @Override
@@ -109,5 +120,19 @@ class JpaInterviewViews implements InterviewViews {
                 select m.id, m.jobRequestId, m.ownerId, m.instructorId from MatchCaseJpaEntity m
                 where m.id=:id
                 """, Parties.class).setParameter("id", caseId).getSingleResultOrNull());
+    }
+
+    /** 현재 성사 회차의 공개용 변경 내역만 읽는다. 이전 면접과 운영 메모는 제외한다. */
+    @Override
+    public List<ConditionNotice> conditionChanges(Viewer viewer, UUID id, UUID roundId) {
+        String party = viewer.owner() ? "m.owner_id" : "m.instructor_id";
+        List<?> rows = em.createNativeQuery("""
+                select e.details ->> 'change' from progress_event e join match_case m on m.id=e.case_id
+                where e.case_id=:id and e.event_type='CONDITION_CHANGE_NOTICE' and e.visibility='PARTIES'
+                  and e.details ->> 'roundId'=:round and %s=:viewer
+                order by e.occurred_at, e.id
+                """.formatted(party), String.class).setParameter("id", id)
+                .setParameter("round", roundId.toString()).setParameter("viewer", viewer.id()).getResultList();
+        return rows.stream().map(value -> json.readValue((String) value, ConditionNotice.class)).toList();
     }
 }

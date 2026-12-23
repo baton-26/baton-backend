@@ -33,7 +33,7 @@ public record Disclosure(UUID caseId, int scheduleVersion, UUID slotId, int owne
     }
 
     /** 대상 정보가 바뀌면 해당 측만, 일정이나 자격이 바뀌면 양쪽 모두 종료한다. */
-    public enum End { MATCH_CLOSED, HIRING_DISPUTED, ACADEMY_EXCLUDED, SCHEDULE_CHANGED, INFO_CHANGED, REVERIFICATION }
+    public enum End { ACCOUNT_WITHDRAWN, SUSPENDED, BLOCKED, MATCH_CLOSED, HIRING_DISPUTED, ACADEMY_EXCLUDED, SCHEDULE_CHANGED, INFO_CHANGED, REVERIFICATION }
 
     /** 저장할 동의 정보다. 장소 자체와 연락처 원문은 포함하지 않는다. */
     public record Consent(UUID id, UUID caseId, Side side, UUID slotId, List<String> fields,

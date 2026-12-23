@@ -144,4 +144,10 @@ public class RecommendationResponses {
             case REPLAY -> throw new IllegalStateException("중복 요청은 저장하지 않습니다.");
         }
     }
+
+    /** 조건 저장 중 잠근 회차도 정기 만료와 동일한 이력과 알림을 남긴다. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void expireLocked(Current current, Instant now) {
+        apply(current, current.expire(now), now);
+    }
 }

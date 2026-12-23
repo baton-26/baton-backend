@@ -7,6 +7,9 @@ import java.util.UUID;
 /** 이름이나 로그인 정보를 읽지 않고 추천에 참여할 수 있는 계정인지 검사한다. */
 public interface RecommendationAccounts {
 
+    /** 공고 모집을 여는 트랜잭션에서 정지·탈퇴와 순서를 정한다. */
+    boolean lockActiveOwner(UUID owner);
+
     /** 원장이 활성 계정인지 확인한다. */
     boolean activeOwner(UUID owner);
 

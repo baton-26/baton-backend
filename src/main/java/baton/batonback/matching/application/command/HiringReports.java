@@ -25,6 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class HiringReports {
 
+    private final HiringReview review;
     private final OutcomeLock lock;
     private final HiringJobs jobs;
     private final HiringRecords records;
@@ -49,7 +50,8 @@ public class HiringReports {
         var current = locked.current();
         var match = current.match();
         var now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        if (current.hiringOutcome() == input.outcome() && current.hiring().reviewedAt() == null
+        if ((current.hiringOutcome() == input.outcome() || current.hiringOutcome() == Outcome.UNDER_REVIEW
+                && current.hiring().disputedAt() == null) && current.hiring().reviewedAt() == null
                 && records.repeated(id, user.id(), input)) {
             return HiringResult.of(match, current.hiring(), now);
         }
@@ -60,6 +62,7 @@ public class HiringReports {
         if (input.closeJob()) jobs.close(user, match.jobId(), input.jobVersion());
         audit.record(new AuditTrail.Event(user.id(), AuditTrail.Target.INTERVIEW, id, AuditTrail.Action.REPORT_HIRING,
                 AuditTrail.Purpose.HIRING, AuditTrail.Result.SUCCESS));
+        next = review.route(match, next, now);
         if (next.outcome() == Outcome.HIRED) {
             notifications.interview(id, event, match.instructor(), InterviewNotice.HIRING_CONFIRM_REQUEST, now);
         } else if (next.outcome() == Outcome.NOT_HIRED) {

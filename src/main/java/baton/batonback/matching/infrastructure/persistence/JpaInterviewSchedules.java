@@ -1,12 +1,15 @@
 package baton.batonback.matching.infrastructure.persistence;
 
+import baton.batonback.matching.application.command.InterviewConditionHistory;
+import baton.batonback.matching.application.query.ConditionNotice;
 import baton.batonback.matching.domain.matchcase.Attendance;
-import baton.batonback.matching.domain.matchcase.InterviewSchedule;
 import baton.batonback.matching.domain.matchcase.InterviewSchedule.Slot;
 import baton.batonback.matching.domain.matchcase.InterviewSchedule.Time;
+import baton.batonback.matching.domain.matchcase.InterviewSchedule;
 import baton.batonback.matching.domain.matchcase.InterviewSchedules;
 import baton.batonback.matching.domain.matchcase.MatchCase;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -20,7 +23,7 @@ import tools.jackson.databind.json.JsonMapper;
 @Repository
 @RequiredArgsConstructor
 @Transactional(propagation = Propagation.MANDATORY)
-class JpaInterviewSchedules implements InterviewSchedules {
+class JpaInterviewSchedules implements InterviewSchedules, InterviewConditionHistory {
 
     private final EntityManager em;
     private final JsonMapper json;
@@ -28,8 +31,19 @@ class JpaInterviewSchedules implements InterviewSchedules {
     /** 매칭을 잠근 뒤 그 시점의 면접과 후보를 읽는다. */
     @Override
     public Optional<InterviewSchedule> current(UUID caseId) {
-        var row = em.find(InterviewJpaEntity.class, caseId);
+        return read(em.find(InterviewJpaEntity.class, caseId));
+    }
+
+    /** 조건 변경으로 취소 여부를 결정하기 전에 일정 행을 잠근다. */
+    @Override
+    public Optional<InterviewSchedule> lock(UUID caseId) {
+        return read(em.find(InterviewJpaEntity.class, caseId, LockModeType.PESSIMISTIC_WRITE));
+    }
+
+    /** 조회와 저장에 같은 일정 회차와 후보만 제공한다. */
+    private Optional<InterviewSchedule> read(InterviewJpaEntity row) {
         if (row == null) return Optional.empty();
+        var caseId = row.caseId;
         var slots = em.createQuery("""
                 select s from InterviewSlotJpaEntity s
                 where s.caseId = :id and s.scheduleVersion = :version
@@ -153,6 +167,32 @@ class JpaInterviewSchedules implements InterviewSchedules {
                 values (:event,:id,:actor,'INTERVIEW_ATTENDANCE','OPERATOR_ONLY',:now,cast(:details as jsonb))
                 """).setParameter("event", event).setParameter("id", id).setParameter("actor", actor)
                 .setParameter("now", now).setParameter("details", json.writeValueAsString(attendance)).executeUpdate();
+        return event;
+    }
+
+    /** 성사된 추천은 보존하고 취소한 경우에만 면접과 매칭을 닫는다. */
+    @Override
+    public UUID record(UUID id, UUID round, UUID actor, InterviewSchedule schedule,
+            ConditionNotice notice, Instant now) {
+        boolean cancelled = "CANCELLED".equals(schedule.state());
+        if (cancelled) {
+            em.find(InterviewJpaEntity.class, id).state = "CANCELLED";
+            var match = em.find(MatchCaseJpaEntity.class, id);
+            match.state = MatchCase.State.CLOSED;
+            match.closeReason = "CONDITION_CHANGED";
+            match.closedAt = now;
+            match.updatedAt = now;
+        }
+        var event = UUID.randomUUID();
+        em.createNativeQuery("""
+                insert into progress_event (id, case_id, actor_id, event_type, visibility, occurred_at, details)
+                values (:event, :id, :actor, :type, 'PARTIES', :now,
+                    jsonb_build_object('roundId', cast(:round as uuid), 'scheduleVersion', :version,
+                        'change', cast(:change as jsonb)))
+                """).setParameter("event", event).setParameter("id", id).setParameter("actor", actor)
+                .setParameter("type", cancelled ? "INTERVIEW_CONDITION_CANCELLED" : "CONDITION_CHANGE_NOTICE")
+                .setParameter("now", now).setParameter("round", round).setParameter("version", schedule.version())
+                .setParameter("change", json.writeValueAsString(notice)).executeUpdate();
         return event;
     }
 }

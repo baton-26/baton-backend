@@ -41,7 +41,7 @@ class JpaHiringViews implements HiringViews {
         var query = em.createQuery("""
                 select m.id, m.matchNo, m.resultReportedAt, m.hiringDisputedAt from MatchCaseJpaEntity m
                 where m.state=INTERVIEWING and m.hiringOutcome='UNDER_REVIEW'
-                    and m.hiringDisputedAt is not null and m.hiringDisputeReviewedAt is null
+                    and m.hiringDisputeReviewedAt is null
                     and m.hiringConfirmedAt is null
                 """ + cursor + " order by m.id", Dispute.class).setMaxResults(limit);
         if (after != null) query.setParameter("after", after);

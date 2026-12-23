@@ -44,11 +44,11 @@ public final class RecommendationResult {
     public record Teaching(String subject, String grade) {}
 
     /** 급여는 이 공고에서 대조한 단위의 희망액만 반환한다. */
-    public record Teacher(List<Teaching> teaching, List<String> workTypes, long minimumPay, int careerMonths,
+    public record Teacher(List<Teaching> teaching, List<String> workTypes, Long minimumPay, int careerMonths,
             List<Time> slots, Term term, List<String> extraDuties, Map<String, String> adjustments) {}
 
     /** 현재 공고나 프로필이 바뀌어도 조회하는 회차의 조건을 유지한다. */
-    public record Detail(Summary summary, Job job, Teacher instructor) {}
+    public record Detail(Summary summary, Job job, Teacher instructor, ConditionNotice change) {}
 
     /** 과목과 대상 조합이 일부만 맞으면 수업 조건 전체를 협의 항목으로 표시한다. */
     static Summary summary(Key key, Content data) {
@@ -70,8 +70,10 @@ public final class RecommendationResult {
     }
 
     /** 현재 회차의 공고·강사 조건에서 화면에 공개할 값만 고른다. */
-    static Detail detail(Key key, Content data) {
-        return new Detail(summary(key, data), job(data.snapshot()), instructor(data.snapshot()));
+    static Detail detail(Key key, Content data, RecommendationViews.Previous previous) {
+        var change = previous == null ? null
+                : ConditionNotice.of(previous.changedSide(), previous.snapshot(), data.snapshot());
+        return new Detail(summary(key, data), job(data.snapshot()), instructor(data.snapshot()), change);
     }
 
     /** 추천과 면접에서 같은 익명 구인 조건을 제공한다. */

@@ -1,5 +1,7 @@
 package baton.batonback.job.infrastructure.persistence;
 
+import baton.batonback.job.application.query.JobOpening;
+import tools.jackson.databind.json.JsonMapper;
 import baton.batonback.job.domain.JobEvent;
 import baton.batonback.job.domain.JobRepository;
 import baton.batonback.job.domain.JobRequest;
@@ -19,6 +21,17 @@ class JpaJobRepository implements JobRepository {
 
     private final EntityManager em;
     private final JobMapper mapper;
+    private final JsonMapper json;
+
+    /** 마감 작업이나 채용 보고와 동시에 바뀐 공고는 최신 상태를 기준으로 처리한다. */
+    @Override
+    public List<JobRequest> lockRecruiting(List<UUID> academies) {
+        if (academies.isEmpty()) return List.of();
+        return em.createQuery("""
+                select j from JobRequestJpaEntity j where j.academyId in :ids and j.status in (OPEN, PAUSED) order by j.id
+                """, JobRequestJpaEntity.class).setParameter("ids", academies)
+                .setLockMode(LockModeType.PESSIMISTIC_WRITE).getResultList().stream().map(mapper::read).toList();
+    }
 
     /** 소유권을 먼저 제한해야 다른 원장에게 모집 상태를 노출하지 않는다. */
     @Override
@@ -89,5 +102,39 @@ class JpaJobRepository implements JobRepository {
                 """, UUID.class).setParameter("id", id).setParameter("academy", academy)
                 .setLockMode(LockModeType.PESSIMISTIC_WRITE).getSingleResultOrNull();
         if (locked == null) throw new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND);
+    }
+
+    /** 본인 공고만 잠그고, 잠금 대기 중에 바뀐 버전도 확인할 수 있게 한다. */
+    @Override
+    public JobRequest lockOwned(UUID id, List<UUID> academyIds) {
+        var row = em.createQuery("""
+                select j from JobRequestJpaEntity j where j.id=:id and j.academyId in :academies
+                """, JobRequestJpaEntity.class).setParameter("id", id).setParameter("academies", academyIds)
+                .setLockMode(LockModeType.PESSIMISTIC_WRITE).getSingleResultOrNull();
+        if (row == null) throw new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND);
+        return mapper.read(row);
+    }
+
+    /** 식별자와 자유 입력 원문은 변경 사본에서 뺀다. */
+    @Override
+    public void recordRevision(JobRequest previous, JobRequest next, UUID owner) {
+        var changes = json.createObjectNode();
+        changes.set("before", anonymous(previous));
+        changes.set("after", anonymous(next));
+        em.createNativeQuery("""
+                insert into job_event (id, job_request_id, actor_id, event_type, condition_version, changes, occurred_at)
+                values (:id, :job, :owner, 'CONDITION_CHANGED', :version, cast(:changes as jsonb), :now)
+                """).setParameter("id", UUID.randomUUID()).setParameter("job", next.id())
+                .setParameter("owner", owner).setParameter("version", next.conditionVersion())
+                .setParameter("changes", json.writeValueAsString(changes)).setParameter("now", next.updatedAt())
+                .executeUpdate();
+    }
+
+    /** 공고 대조 값에서 저장용 참조를 제외한다. */
+    private tools.jackson.databind.node.ObjectNode anonymous(JobRequest request) {
+        tools.jackson.databind.node.ObjectNode data = json.valueToTree(JobOpening.from(request));
+        data.remove("id");
+        data.remove("academyId");
+        return data;
     }
 }

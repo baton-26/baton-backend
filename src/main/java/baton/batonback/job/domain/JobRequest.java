@@ -70,6 +70,12 @@ public record JobRequest(UUID id, UUID academyId, Integer publicNo, JobStatus st
         };
     }
 
+    /** 계정 제한은 공고의 조건이나 게시 설정을 변경하지 않는다. */
+    public JobRequest restrict(boolean close, Instant now) {
+        if (status != JobStatus.OPEN && status != JobStatus.PAUSED) return this;
+        return withState(close ? JobStatus.CLOSED : JobStatus.PAUSED, details, now);
+    }
+
     /** 마감 연장과 재개는 별개의 결정이다. 연장만으로 중지한 모집을 다시 열지 않는다. */
     public JobRequest extendDeadline(long version, Instant requested, Instant now) {
         expect(version);
@@ -90,5 +96,16 @@ public record JobRequest(UUID id, UUID academyId, Integer publicNo, JobStatus st
         if (!allowed) {
             throw new BusinessException(CommonErrorCode.STATE_CONFLICT);
         }
+    }
+
+    /** 게시 설정과 마감은 전용 절차에서만 바꾼다. 안내만 고쳤다면 추천 조건은 그대로 둔다. */
+    public JobRequest revise(long version, JobDetails next, Instant now,
+            Predicate<String> containsName, Predicate<String> validRegion) {
+        expect(version);
+        require(status == JobStatus.OPEN || status == JobStatus.PAUSED);
+        require(details.closesAt().equals(next.closesAt()) && details.boardVisible().equals(next.boardVisible()));
+        next.requireComplete(containsName, validRegion);
+        if (details.conditions().equals(next.conditions())) return withState(status, next, now);
+        return new JobRequest(id, academyId, publicNo, status, next, conditionVersion + 1, now, version, now);
     }
 }

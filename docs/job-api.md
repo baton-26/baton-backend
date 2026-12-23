@@ -12,7 +12,9 @@
 | --- | --- |
 | `POST /job-requests` | `academyId` 필수. `details`를 생략하면 비어 있는 초안을 만든다. 201과 상세 응답 |
 | `GET /job-requests` | 본인 학원의 모든 공고. `status`로 한 상태만 선택 가능. `size` 기본 10, 허용 범위 1~50. 다음 요청에 같은 필터와 `cursor`로 직전 응답의 `nextCursor` 전달 |
+| `POST /job-requests/{id}/conditions/preview` | 모집 중·중지 공고의 `rowVersion`과 전체 `details`를 보내 [변경 영향](condition-api.md)을 조회한다. |
 | `GET /job-requests/{id}` | 본인 공고의 현재 상태·양식·미입력 항목을 담은 상세 응답 |
+| `PUT /job-requests/{id}/conditions` | 모집 중·중지 공고의 전체 양식과 [미리보기 확인값](condition-api.md)을 전달한다. 200과 최신 상세 응답 |
 | `PUT /job-requests/{id}` | 초안만 가능. `rowVersion`과 `details` 필수. 양식 전체를 교체하고 200과 최신 상세 응답 |
 | `DELETE /job-requests/{id}` | 본문에 `{"rowVersion":0}`처럼 마지막으로 읽은 버전을 보낸다. 초안과 하위 조건을 함께 삭제하고 204 반환 |
 | `POST /job-requests/{id}/open` | 초안(`DRAFT`)에서 모집 시작(`OPEN`) |

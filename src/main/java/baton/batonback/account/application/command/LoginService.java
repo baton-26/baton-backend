@@ -1,5 +1,7 @@
 package baton.batonback.account.application.command;
 
+import baton.batonback.account.api.AccountMeasures;
+import baton.batonback.account.application.port.AccountStates;
 import baton.batonback.account.application.port.AccessTokens;
 import baton.batonback.account.application.port.LoginQuery;
 import baton.batonback.account.application.port.LoginStore;
@@ -33,10 +35,14 @@ public class LoginService implements AccessVerifier {
     private final LoginStore logins;
     private final Clock clock;
     private final String dummyHash;
+    private final AccountStates states;
+    private final AccountMeasures measures;
 
     /** 없는 주소에도 같은 비용의 해시 검사를 한 번 수행한다. */
     LoginService(AccountRepository accounts, LoginQuery query, PasswordEncoder encoder, AccessTokens tokens,
-            LoginStore logins, Clock clock) {
+            LoginStore logins, Clock clock, AccountStates states, AccountMeasures measures) {
+        this.states = states;
+        this.measures = measures;
         this.accounts = accounts;
         this.query = query;
         this.encoder = encoder;
@@ -68,6 +74,7 @@ public class LoginService implements AccessVerifier {
                 throw new BusinessException(AccountErrorCode.AUTH_EMAIL_UNVERIFIED);
             }
             int version = account.identity().credentialVersion();
+            states.lockForIssue(account.id());
             var user = active(account.id(), version);
             var sid = UUID.randomUUID();
             var device = new Device(user.id(), version, mode,
@@ -82,6 +89,7 @@ public class LoginService implements AccessVerifier {
     }
 
     /** 토큰 원문은 요청 처리 중에만 사용하고 검증에 성공한 한 요청에만 새 값을 돌려준다. */
+    @Transactional
     public Grant refresh(String token, boolean app) {
         if (token == null || !token.matches("[a-f0-9-]{36}[.][A-Za-z0-9_-]{43}")) {
             throw invalid();
@@ -94,6 +102,7 @@ public class LoginService implements AccessVerifier {
         }
         try {
             Device device = device(sid, app);
+            states.lockForIssue(device.accountId());
             var user = active(device.accountId(), device.version());
             Grant next = issue(user, sid, device);
             // 서명에 실패한 경우에는 기존 토큰을 잃지 않는다. 키가 사라졌다면 아래 연산은 생성하지 않는다.
@@ -143,9 +152,13 @@ public class LoginService implements AccessVerifier {
         }
     }
 
-    /** 정지된 회원은 정지 해제 기능이 연결되기 전까지 기본 차단한다. */
+    /** 정지 중인 계정만 추가로 만료를 확인하고 정지 해제 이후의 버전도 재검사한다. */
     private CurrentUser active(UUID id, int version) {
         var state = query.find(id);
+        if (state != null && "SUSPENDED".equals(state.status()) && state.version() == version) {
+            measures.resumeIfEligible(id);
+            state = query.find(id);
+        }
         if (state == null || state.version() != version || !state.verified()) {
             throw invalid();
         }

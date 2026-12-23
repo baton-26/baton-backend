@@ -30,4 +30,10 @@ public interface RecommendationJobs {
             List<String> subjects, List<String> grades, String workType, String region, List<Slot> slots,
             String term, LocalDate start, boolean flexibleStart, LocalDate end, String payUnit,
             long payMin, long payMax, int career, List<String> duties, Map<String, String> adjustments) {}
+
+    /** 모집이나 구직을 잠시 중지한 상대도 기존 매칭의 조건 대조에 포함한다. */
+    Opening forChange(UUID id);
+
+    /** 신규 추천 직전에 조건 저장과의 순서만 보장한다. 다른 추천끼리는 동시에 진행할 수 있다. */
+    boolean share(UUID id);
 }
