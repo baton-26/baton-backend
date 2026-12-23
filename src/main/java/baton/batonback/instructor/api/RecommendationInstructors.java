@@ -37,4 +37,7 @@ public interface RecommendationInstructors {
             List<Slot> slots, List<String> workTypes, String term, LocalDate start, boolean flexibleStart,
             LocalDate end, Map<String, Long> minimumPay, int career, List<String> duties,
             Map<String, String> adjustments) {}
+
+    /** 모집이나 구직을 잠시 중지한 상대도 기존 매칭의 조건 대조에 포함한다. */
+    Profile forChange(UUID id);
 }

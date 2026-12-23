@@ -116,4 +116,11 @@ class InstructorController {
             return "ProfileView[가림]";
         }
     }
+
+    /** 구직 여부를 바꾸지 않고 본인의 새 조건이 미치는 영향을 조회한다. */
+    @PostMapping("/profile/preview")
+    ProfileService.Preview preview(@AuthenticationPrincipal CurrentUser user, @Valid @RequestBody Edit input) {
+        return service.preview(user, input.conditionVersion(), input.updatedAt(), input.preferences(),
+                input.intro(), input.scheduleNote());
+    }
 }

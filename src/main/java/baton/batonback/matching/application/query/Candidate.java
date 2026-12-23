@@ -17,7 +17,7 @@ import java.util.stream.Collectors;
 public record Candidate(UUID owner, Opening job, Profile instructor, ConditionMatch comparison) {
 
     /** 강사별로 새로 계산할 필요가 없는 공통 근무 조건을 준비한다. */
-    static JobCriteria criteria(Opening job, String district) {
+    public static JobCriteria criteria(Opening job, String district) {
         var slots = job.slots().stream().map(s -> new WeeklySchedule.Slot(s.weekday(), s.startMin(), s.endMin()));
         return new JobCriteria(Set.copyOf(job.subjects()), Set.copyOf(job.grades()), job.workType(), job.region(),
                 district, new WeeklySchedule(slots.toList()), new WorkPeriod(WorkPeriod.Type.valueOf(job.term()),
@@ -26,7 +26,7 @@ public record Candidate(UUID owner, Opening job, Profile instructor, ConditionMa
     }
 
     /** 과목과 담당 대상의 연결을 유지한 채 6-1의 정책으로 비교한다. */
-    static Candidate compare(UUID owner, Opening job, JobCriteria criteria, Profile p) {
+    public static Candidate compare(UUID owner, Opening job, JobCriteria criteria, Profile p) {
         var subjects = p.teaching().stream().map(t -> new InstructorCriteria.SubjectGrade(t.subject(), t.grade()))
                 .collect(Collectors.toSet());
         var slots = p.slots().stream().map(s -> new WeeklySchedule.Slot(s.weekday(), s.startMin(), s.endMin()));

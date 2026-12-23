@@ -5,6 +5,7 @@
 | 요청 | 사용 방법 |
 |---|---|
 | `GET /profile` | 현재 프로필을 읽는다. 최초 저장 전에는 버전 0, 수정 시각 null, 구직 중지로 응답한다. |
+| `POST /profile/preview` | 저장할 양식으로 [조건 변경 영향](condition-api.md)을 확인한다. 최초 조회로 프로필이 생기지 않는다. |
 | `PUT /profile` | 희망 조건 전체와 소개, 일정 메모를 교체한다. |
 | `PUT /search-status` | `conditionVersion`, `updatedAt`, `searchStatus`를 보낸다. 시작은 SEARCHING, 중지는 PAUSED다. |
 | `GET /excluded-academies` | 본인이 제외한 학원만 조회한다. `cursor`와 `size`를 지원한다. |

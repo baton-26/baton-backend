@@ -125,4 +125,11 @@ class JobController {
 
     /** 마감 시각을 비우거나 조건 전체를 덮어쓰지 않는 연장 요청이다. */
     record Deadline(@NotNull @PositiveOrZero BigDecimal rowVersion, @NotNull Instant closesAt) {}
+
+    /** 모집을 시작한 본인 공고의 조건 변경 결과를 저장 전에 확인한다. */
+    @PostMapping("/{id}/conditions/preview")
+    JobService.Preview preview(@AuthenticationPrincipal CurrentUser user, @PathVariable UUID id,
+            @Valid @RequestBody Edit input) {
+        return service.preview(user, id, JobDraftForm.version(input.rowVersion()), input.details().toDetails());
+    }
 }

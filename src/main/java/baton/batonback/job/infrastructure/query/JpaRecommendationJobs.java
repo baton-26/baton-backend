@@ -1,5 +1,6 @@
 package baton.batonback.job.infrastructure.query;
 
+import baton.batonback.job.application.query.JobOpening;
 import baton.batonback.job.api.RecommendationJobs;
 import baton.batonback.job.infrastructure.persistence.JobMapper;
 import baton.batonback.job.infrastructure.persistence.JobRequestJpaEntity;
@@ -39,12 +40,7 @@ class JpaRecommendationJobs implements RecommendationJobs {
         if (row == null) return Optional.empty();
         var job = mapper.read(row);
         if (!job.details().missingFields().isEmpty()) return Optional.empty();
-        var c = job.details().conditions();
-        var slots = c.slots().stream().map(s -> new Slot(s.weekday(), s.startMin(), s.endMin())).toList();
-        return Optional.of(new Opening(id, job.academyId(), job.conditionVersion(), job.conditionChangedAt(),
-                job.details().closesAt(), c.subjects(), c.grades(), c.workType(), c.workRegionId(), slots,
-                c.termType(), c.startOn(), c.startNegotiable(), c.endOn(), c.payUnit(), c.payMin(), c.payMax(),
-                c.minCareerMonths(), c.extraDuties(), c.adjustments()));
+        return Optional.of(JobOpening.from(job));
     }
 
     /** {@inheritDoc} */
@@ -59,5 +55,11 @@ class JpaRecommendationJobs implements RecommendationJobs {
     public UUID academyOf(UUID jobId) {
         return em.createQuery("select j.academyId from JobRequestJpaEntity j where j.id = :id", UUID.class)
                 .setParameter("id", jobId).getSingleResult();
+    }
+
+    /** 상태와 무관하게 해당 매칭이 참조하는 공고를 읽는다. */
+    @Override
+    public Opening forChange(UUID id) {
+        return JobOpening.from(mapper.read(em.find(JobRequestJpaEntity.class, id)));
     }
 }

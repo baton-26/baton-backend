@@ -1,5 +1,10 @@
 package baton.batonback.job.application.command;
 
+import baton.batonback.job.api.JobConditionChanges;
+import baton.batonback.job.application.query.JobOpening;
+import baton.batonback.job.domain.JobConditions;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.SerializationFeature;
 import baton.batonback.academy.api.OwnedAcademies;
 import baton.batonback.job.api.RecruitmentOpened;
 import baton.batonback.job.application.query.JobViews;
@@ -32,6 +37,8 @@ public class JobService {
     private final OwnedAcademies academies;
     private final Regions regions;
     private final JobRepository jobs;
+    private final JobConditionChanges changes;
+    private final JsonMapper json;
     private final JobViews views;
     private final Clock clock;
     private final ApplicationEventPublisher events;
@@ -103,5 +110,30 @@ public class JobService {
     /** 저장 직후와 재조회 시각을 PostgreSQL의 마이크로초 정밀도로 맞춘다. */
     private Instant now() {
         return clock.instant().truncatedTo(ChronoUnit.MICROS);
+    }
+
+    /** 본인이 바꾸는 조건과 상대의 익명 매칭 번호만 제공한다. */
+    public record Preview(long rowVersion, int conditionVersion, boolean changed, JobConditions before,
+            JobConditions after, JobConditionChanges.Impact impact) {}
+
+    /** 소유권과 양식 검증은 실제 저장과 같고 이력과 추천을 만들지 않는다. */
+    @Transactional(isolation = Isolation.REPEATABLE_READ)
+    public Preview preview(CurrentUser user, UUID id, long version, JobDetails details) {
+        var owner = user.require("OWNER");
+        var current = jobs.get(id, academies.idsOf(owner));
+        var rules = academies.forWrite(owner, current.academyId());
+        var at = now();
+        var next = current.revise(version, details, at, rules.containsName(), this::validRegion);
+        var edit = revision(current, next);
+        return new Preview(version, current.conditionVersion(), edit.changed(), current.details().conditions(),
+                details.conditions(), changes.preview(edit, at));
+    }
+
+    /** 원본 버전과 전체 변경안에 확인값을 묶는다. 입력 순서는 무시한다. */
+    private JobConditionChanges.Revision revision(JobRequest current, JobRequest next) {
+        var bytes = json.writer().with(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS)
+                .writeValueAsBytes(new Object[]{current.rowVersion(), next.details()});
+        return new JobConditionChanges.Revision(current.id(), UUID.nameUUIDFromBytes(bytes),
+                current.conditionVersion() != next.conditionVersion(), JobOpening.from(current), JobOpening.from(next));
     }
 }
