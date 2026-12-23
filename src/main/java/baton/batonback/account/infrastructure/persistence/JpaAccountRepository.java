@@ -77,6 +77,15 @@ class JpaAccountRepository implements AccountRepository {
                 .setParameter("email", email.value()));
     }
 
+    /** 탈퇴 요청 본문에서 받은 이메일로 계정을 조회하지 않는다. */
+    @Override
+    public Optional<Account> lockEmailIdentity(UUID accountId) {
+        return lockAndLoad(entityManager.createQuery("""
+                select i from AuthIdentityJpaEntity i where i.accountId=:id and i.provider=:provider
+                """, AuthIdentityJpaEntity.class).setParameter("id", accountId)
+                .setParameter("provider", AuthProvider.EMAIL));
+    }
+
     /** 서로 다른 링크의 동시 인증과 재발송을 모두 하나의 로그인 수단 기준으로 직렬화한다. */
     private Optional<Account> lockAndLoad(TypedQuery<AuthIdentityJpaEntity> query) {
         AuthIdentityJpaEntity identity = query.setLockMode(LockModeType.PESSIMISTIC_WRITE).getSingleResultOrNull();

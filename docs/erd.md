@@ -1,6 +1,6 @@
 # 바톤 ERD v3
 
-설계 도면 기준일 2026-12-19 · 구현 설명 갱신 2026-12-22 · PostgreSQL · 테이블 29개, 칸 304개, 외래 키 59개
+설계 도면 기준일 2026-12-19 · 구현 설명 갱신 2026-12-23 · PostgreSQL · 테이블 29개, 칸 304개, 외래 키 59개
 
 이 문서는 [ERDCloud의 바톤 MVP v3](https://www.erdcloud.com/d/Mpda2qQJioX3scryQ)의 설계 도면을 바탕으로 작성했습니다. 표의 집계는 원본 설계 기준이며, 단계별 구현 내용과 알림·이력 값은 백엔드 기준으로 덧붙였습니다. 실제 테이블은 [Flyway 마이그레이션](../src/main/resources/db/migration)에서 확인할 수 있습니다.
 
@@ -80,7 +80,7 @@
 - 면접이 잡힌 뒤 조건이 바뀌면 회차를 만들지 않습니다. 바꾼 항목이 양쪽 모두 필수이고 서로 맞지 않을 때만 면접을 취소합니다.
 - 아직 열린 최신 회차만 다시 묻습니다. 이때 조건 저장, 기존 회차 종료, 새 회차 생성, 알림 생성을 한 트랜잭션(모두 성공하거나 모두 취소되는 처리 묶음)에서 처리합니다. 이메일 발송만 그 뒤에 합니다.
 - `interview`(첫 면접)는 양쪽이 모두 면접을 희망한 시점에 만듭니다.
-- 원장이 채용을 기록하면 모집을 종료할지 바로 묻고 강사에게 확인을 요청합니다. 동의하거나 기한(기본 2일)까지 답이 없으면 채용으로 확정합니다. 이의가 접수되면 양측 동의를 즉시 종료하고 자동 확정을 중단합니다. 운영자가 양측에 직접 확인한 뒤 최종 결과를 기록합니다.
+- 원장이 채용을 기록하면 모집을 종료할지 바로 묻고 강사에게 확인을 요청합니다. 동의하거나 기한(기본 2일)까지 답이 없으면 채용으로 확정합니다. 강사가 이의를 제기하거나 정지·탈퇴로 응답할 수 없으면 양측 동의를 종료하고 자동 확정을 중단합니다. 운영자가 양측에 직접 확인한 뒤 최종 결과를 기록합니다.
 
 | [채용 처리](sequence/05-interviews/09b-hiring-confirm.md) | `hiring_outcome` | `match_case.state` | 처리 조건과 효과 |
 | --- | --- | --- | --- |
@@ -155,7 +155,7 @@ erDiagram
 | --- | --- | --- | --- | --- | --- |
 | `id` | 회원 ID | UUID | PK | 필수 |  |
 | `role` | 회원 역할 | TEXT |  | 필수 | OWNER(원장) / INSTRUCTOR(강사) / OPERATOR(운영자) |
-| `status` | 이용 상태 | TEXT |  | 필수 | ACTIVE(정상) / SUSPENDED(정지) / WITHDRAWN(탈퇴)<br>SUSPENDED이면 요청을 처리할 때 account_sanction에 지금 유효한 정지가 있는지 확인합니다. 유효한 정지는 종류가 SUSPENSION이고 조기 해제되지 않았으며 예정 종료 시각이 없거나 아직 지나지 않은 기록입니다. 유효한 정지가 없으면 ACTIVE로 고치고 계속 진행합니다.<br>이메일 인증 전에도 ACTIVE입니다. 인증 여부는 auth_identity.verified_at으로 구분합니다. |
+| `status` | 이용 상태 | TEXT |  | 필수 | ACTIVE(정상) / SUSPENDED(정지) / WITHDRAWN(탈퇴)<br>SUSPENDED이면 요청을 처리할 때 account_sanction에 지금 유효한 정지가 있는지 확인합니다. 유효한 정지는 종류가 SUSPENSION이고 조기 해제되지 않았으며 예정 종료 시각이 없거나 아직 지나지 않은 기록입니다. 정지 이력이 있고 유효한 정지가 없으면 ACTIVE로 고치고 계속 진행합니다. 정지 이력 누락 시 이용을 제한합니다.<br>이메일 인증 전에도 ACTIVE입니다. 인증 여부는 auth_identity.verified_at으로 구분합니다. |
 | `name` | 성명 | TEXT |  | 선택 |  |
 | `phone` | 연락처 | TEXT |  | 선택 |  |
 | `phone_verified_at` | 연락처 인증 시각 | TIMESTAMPTZ |  | 선택 | 출시 버전에서는 문자 인증을 하지 않아 비워 둡니다. 정보 공개 자격 검사에 쓰지 않습니다. |
@@ -501,7 +501,7 @@ erDiagram
 | `created_at` | 첫 추천 시각 | TIMESTAMPTZ |  | 필수 |  |
 | `close_reason` | 종료 사유 | TEXT |  | 선택 | NOT_MATCHED(거절 즉시 또는 무응답 기한에 종료) / CONDITION_CHANGED(조건이 바뀌어 더는 맞지 않음. 면접 단계에서는 바꾼 항목이 양쪽 모두 필수이고 서로 맞지 않을 때) / INTERVIEW_CANCELLED(면접 전 한쪽이 직접 취소) / INTERVIEW_NOT_HELD(면접 미진행) / HIRED(채용) / NOT_HIRED(미채용) / RESTRICTED(차단·제재·탈퇴)<br>누가 거절했는지는 match_round에만 남고 상대에게 보여 주지 않습니다.<br>INTERVIEW_CANCELLED와 INTERVIEW_NOT_HELD는 종료 뒤에 중요 조건이 바뀐 경우에만 다시 추천합니다. HIRED와 NOT_HIRED는 다시 추천하지 않습니다.<br>강사가 학원을 제외해 끝난 매칭도 상대가 구분할 수 없게 NOT_MATCHED(응답 대기 중이던 경우) 또는 INTERVIEW_CANCELLED(면접이 잡혀 있던 경우)를 씁니다. 실제 사유는 운영자만 보는 progress_event에 남깁니다.<br>제약: `CHECK ((state = 'CLOSED') = (close_reason IS NOT NULL))` |
 | `closed_at` | 매칭 종료 시각 | TIMESTAMPTZ |  | 선택 | NOT_MATCHED는 거절 시각 또는 무응답 기한을 기록합니다. 지연된 작업의 실행 시각으로 대기를 연장하지 않습니다.<br>제약: `CHECK ((state = 'CLOSED') = (closed_at IS NOT NULL))` |
-| `hiring_outcome` | 채용 결과 | TEXT |  | 선택 | HIRED(채용 보고 또는 확정) / NOT_HIRED(미채용 확정) / UNDECIDED(원장 결정 전) / UNDER_REVIEW(강사 이의로 운영자 확인 중). 면접 진행 후에만 기록합니다. HIRED는 hiring_confirmed_at이 있어야 확정입니다. |
+| `hiring_outcome` | 채용 결과 | TEXT |  | 선택 | HIRED(채용 보고 또는 확정) / NOT_HIRED(미채용 확정) / UNDECIDED(원장 결정 전) / UNDER_REVIEW(강사 이의 또는 정지·탈퇴에 따른 응답 불가로 운영자 확인 중). 면접 진행 후에만 기록합니다. HIRED는 hiring_confirmed_at이 있어야 확정입니다. |
 | `result_reported_by` | 결과 보고자 | UUID | FK → `account.id` | 선택 |  |
 | `result_reported_at` | 결과 보고 시각 | TIMESTAMPTZ |  | 선택 |  |
 | `hiring_confirm_due_at` | 채용 확인 기한 | TIMESTAMPTZ |  | 선택 | 채용 보고 후 강사 응답 기한(기본 2일)입니다. 기한에 이의·확정·종료 기록이 없는 HIRED만 자동 확정합니다. |
@@ -631,12 +631,14 @@ erDiagram
     account ||--o{ account_block : "blocked_id"
     account ||--o{ account_sanction : "account_id"
     account ||--o{ account_sanction : "decided_by"
-    abuse_report |o--o{ account_sanction : "report_id"
+    account |o--o{ account_sanction : "revoked_by"
+    abuse_report |o--o| account_sanction : "report_id"
     account ||--o{ abuse_report : "reporter_id"
     account |o--o{ abuse_report : "target_account_id"
     academy |o--o{ abuse_report : "target_academy_id"
     job_request |o--o{ abuse_report : "target_job_id"
-    match_case |o--o{ abuse_report : "target_case_id"
+    match_case ||--o{ abuse_report : "target_case_id"
+    match_round ||--o{ abuse_report : "target_case_id, target_round_id"
     account |o--o{ abuse_report : "handled_by"
     account |o--o{ audit_event : "actor_id"
     account ||--o{ notification : "recipient_id"
@@ -649,7 +651,7 @@ erDiagram
 
 #### account_block (회원 간 차단)
 
-차단한 사람과 상대 및 차단 기간입니다. 한쪽의 활성 차단만 있어도 양쪽 신규 연결과 연락처 열람을 중단합니다.
+차단한 사람과 상대 및 차단 기간입니다. 한쪽의 활성 차단만 있어도 두 계정 사이의 모든 학원·공고에 적용합니다. [회원 보호 API](safety-api.md)의 차단·정지·탈퇴는 대기 추천과 시작 전 면접을 `RESTRICTED`로 종료하고, 양측 공개 동의를 종료합니다. 이미 시작한 면접과 확정한 채용은 보존합니다. 해제해도 예전 공개 동의는 복구하지 않습니다.
 
 | 칸 | 뜻 | 타입 | 키 | 필수 | 설명 |
 | --- | --- | --- | --- | --- | --- |
@@ -679,7 +681,7 @@ erDiagram
 
 #### abuse_report (신고)
 
-신고 한 건과 처리 결과를 기록합니다. 신고 처리와 계정 제재는 별도로 추적합니다. 대상(회원·학원·구인) 가운데 하나만 채우고, 신고가 시작된 매칭이 있으면 target_case_id에 함께 남깁니다.
+신고 한 건과 처리 결과를 기록합니다. 신고 처리와 계정 제재는 별도로 추적합니다. 현재 신고 한 건당 제재는 최대 한 건입니다. 대상(회원·학원·구인) 가운데 하나만 채우고, 신고를 시작한 매칭과 해당 회차를 함께 기록합니다.
 
 | 칸 | 뜻 | 타입 | 키 | 필수 | 설명 |
 | --- | --- | --- | --- | --- | --- |
@@ -781,6 +783,8 @@ match_round UNIQUE (case_id, round_no)
 job_request UNIQUE (public_no)
 verification_case UNIQUE (root_case_id, round_no)
 abuse_report UNIQUE (report_no)
+abuse_report UNIQUE (reporter_id, request_id)
+account_sanction UNIQUE (report_id)
 interview_slot UNIQUE (case_id, schedule_version, id)
 interview_slot UNIQUE (case_id, id)
 notification UNIQUE (event_key, recipient_id)
@@ -856,9 +860,13 @@ region (parent_id) — 상위 지역의 아래 단계 목록
 | 2026-12-14 | `verification_file` 삭제(학원 인증에서 서류 파일을 받지 않음). 칸 7개 추가: `auth_identity.credential_version`, `academy.representative_name`, `academy.opened_on`, `academy.verification_version`, `notification.job_request_id`, `abuse_report.reported_snapshot`, `job_request.condition_changed_at`. 값 목록에서 `CONTINUE_CHECK`와 `CONDITION_STOPPED`를 빼고 `INTERVIEW_CANCELLED`, `CANCELLED`, `MATCH_CLOSED`와 알림 종류 4개를 추가. 로그인을 Redis 세션에서 JWT + Redis 로그인 기록으로 변경 |
 | 2026-12-06 | v3 작성. 매칭 방식을 "원장이 후보를 골라 제안"에서 "서버가 양쪽에 동시에 추천"으로 변경 |
 
+### 2026-12-23 회원 보호 구현
+
+상단 집계는 ERDCloud 도면 기준입니다. 실제 Flyway에서는 `abuse_report`의 요청 ID와 회차 ID, `account_sanction`의 해제 담당자와 근거를 추가했습니다. 신고 접수 및 제재의 외래 키, 같은 매칭과 회차의 복합 외래 키를 함께 검사합니다. 탈퇴 시 기존 `account.withdrawn_at`을 사용합니다. 정지·탈퇴로 강사가 확인할 수 없는 채용은 `UNDER_REVIEW`로 남기고 실제 이의 시각을 만들어 넣지 않습니다.
+
 ## 8. 아직 정하지 않은 것
 
 - 강사 확인 대기 중 표시 문구와 최종 확정 후 결과 정정 가능 여부·기한은 면접 기능 구현 전에 확인합니다.
 - 강사 검수에서 `verification_case.submitted_snapshot`에 담을 항목.
-- 탈퇴가 진행 중인 매칭을 끝내는 방식과 안내 문구, 알림 재시도 횟수와 간격, 데이터 보관·삭제 기간. 해당 기능을 구현하기 직전에 정합니다.
+- 알림 재시도 횟수와 간격, 데이터 보관·삭제 기간. 해당 기능을 구현하기 직전에 정합니다.
 - 알림 종류(`notification.kind`)의 전체 목록은 구현하면서 채웁니다.

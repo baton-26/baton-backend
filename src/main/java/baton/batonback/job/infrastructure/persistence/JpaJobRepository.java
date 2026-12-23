@@ -28,7 +28,7 @@ class JpaJobRepository implements JobRepository {
     public List<JobRequest> lockRecruiting(List<UUID> academies) {
         if (academies.isEmpty()) return List.of();
         return em.createQuery("""
-                select j from JobRequestJpaEntity j where j.academyId in :ids and j.status=OPEN order by j.id
+                select j from JobRequestJpaEntity j where j.academyId in :ids and j.status in (OPEN, PAUSED) order by j.id
                 """, JobRequestJpaEntity.class).setParameter("ids", academies)
                 .setLockMode(LockModeType.PESSIMISTIC_WRITE).getResultList().stream().map(mapper::read).toList();
     }
