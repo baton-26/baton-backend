@@ -1,7 +1,7 @@
 package baton.batonback.matching.infrastructure.persistence;
 
-import baton.batonback.matching.domain.matchcase.MatchCase;
 import baton.batonback.matching.domain.matchcase.MatchCase.Recommendation;
+import baton.batonback.matching.domain.matchcase.MatchCase;
 import baton.batonback.matching.domain.matchcase.MatchRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
@@ -242,16 +242,16 @@ class JpaMatchRepository implements MatchRepository {
     /** 조건 종료는 거절이 아니므로 기존 희망과 미응답을 수정하지 않는다. */
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
-    public void endRecommendation(MatchCase.Current current, Instant now) {
+    public void endRecommendation(MatchCase.Current current, boolean restricted, Instant now) {
         var id = current.match().id();
         var round = em.find(MatchRoundJpaEntity.class, current.roundId());
         round.closedAt = now;
-        round.outcome = "CONDITION_ENDED";
+        round.outcome = restricted ? "NOT_MATCHED" : "CONDITION_ENDED";
         var row = em.find(MatchCaseJpaEntity.class, id);
         row.state = MatchCase.State.CLOSED;
-        row.closeReason = "CONDITION_CHANGED";
+        row.closeReason = restricted ? "RESTRICTED" : "CONDITION_CHANGED";
         row.closedAt = now;
         row.updatedAt = now;
-        event(id, round.id, "CONDITION_ENDED", "PARTIES", now);
+        event(id, round.id, restricted ? "MATCH_ENDED" : "CONDITION_ENDED", "PARTIES", now);
     }
 }

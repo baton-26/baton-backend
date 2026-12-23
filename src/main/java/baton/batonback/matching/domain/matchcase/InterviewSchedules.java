@@ -27,4 +27,7 @@ public interface InterviewSchedules {
 
     /** 진행 여부, 필요한 경우 매칭 종료와 비공개 이력을 함께 저장한다. */
     UUID record(UUID id, UUID actor, Attendance attendance, InterviewSchedule next, Instant now);
+
+    /** 여러 매칭을 잠근 뒤 각 면접의 현재 일정을 변경용으로 읽는다. */
+    Optional<InterviewSchedule> lock(UUID caseId);
 }

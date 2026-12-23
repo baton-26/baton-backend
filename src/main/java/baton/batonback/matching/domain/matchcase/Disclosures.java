@@ -30,4 +30,7 @@ public interface Disclosures {
 
     /** 학원 정보 변경 및 재검수로 영향을 받는 매칭만 잠금 순서대로 찾는다. */
     List<UUID> casesForJobs(List<UUID> jobs);
+
+    /** 매칭과 면접을 잠근 후 종료할 공개 동의만 잠근다. */
+    List<Consent> lockActive(UUID id);
 }

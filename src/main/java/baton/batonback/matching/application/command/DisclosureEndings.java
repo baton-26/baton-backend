@@ -22,7 +22,7 @@ public class DisclosureEndings {
 
     /** 호출자가 해당 매칭을 잠근 상태에서 유효한 동의에만 사유와 감사 기록을 남긴다. */
     public void end(MatchCase match, UUID actor, End reason, Instant now) {
-        for (var consent : match.ending(disclosures.active(match.id()), reason, actor)) {
+        for (var consent : match.ending(disclosures.lockActive(match.id()), reason, actor)) {
             disclosures.end(consent.id(), reason, now);
             audit.record(new AuditTrail.Event(actor, AuditTrail.Target.DISCLOSURE_CONSENT, consent.id(),
                     AuditTrail.Action.END_CONSENT, AuditTrail.Purpose.INTERVIEW_DISCLOSURE, AuditTrail.Result.SUCCESS));

@@ -44,4 +44,7 @@ public interface InterviewViews {
 
     /** 종료된 면접도 포함해 잠금 전에 필요한 공고와 양측 식별자만 읽는다. */
     Optional<Parties> parties(UUID caseId);
+
+    /** 지금 성사된 회차의 면접 유지 안내만 시간 순서대로 읽는다. */
+    List<ConditionNotice> conditionChanges(Viewer viewer, UUID id, UUID roundId);
 }
