@@ -37,7 +37,8 @@ class JpaAcademyLists implements AcademyLists {
                     where p.id = :cursor and p.kind = 'ACADEMY')
                 """;
         var query = em.createQuery("""
-                select v.id, v.roundNo, v.submittedAt, v.status, v.rowVersion from VerificationJpaEntity v
+                select v.id, v.verificationType, v.roundNo, v.submittedAt, v.status, v.rowVersion
+                from VerificationJpaEntity v
                 where v.kind = 'ACADEMY' and v.status = :status
                 """ + after + " order by v.submittedAt, v.id", Ticket.class).setParameter("status", status);
         if (cursor != null) {
@@ -54,7 +55,8 @@ class JpaAcademyLists implements AcademyLists {
                     where p.id = :cursor and p.academyId = :academy)
                 """;
         var query = em.createQuery("""
-                select v.id, v.roundNo, v.submittedAt, v.status, v.reason from VerificationJpaEntity v
+                select v.id, v.verificationType, v.roundNo, v.submittedAt, v.status, v.reason
+                from VerificationJpaEntity v
                 where v.academyId = :academy
                 """ + before + " order by v.submittedAt desc, v.id desc", Outcome.class)
                 .setParameter("academy", academy);
