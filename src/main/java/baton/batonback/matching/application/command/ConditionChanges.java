@@ -1,8 +1,5 @@
 package baton.batonback.matching.application.command;
 
-import baton.batonback.matching.domain.matchcase.MatchCase.Side;
-import java.time.Clock;
-import java.time.temporal.ChronoUnit;
 import baton.batonback.instructor.api.ProfileConditionChanges;
 import baton.batonback.instructor.api.RecommendationInstructors;
 import baton.batonback.job.api.JobConditionChanges;
@@ -11,19 +8,23 @@ import baton.batonback.matching.application.command.ConditionPlan.Item;
 import baton.batonback.matching.application.query.Candidate;
 import baton.batonback.matching.domain.matchcase.InterviewSchedules;
 import baton.batonback.matching.domain.matchcase.MatchCase.Current;
+import baton.batonback.matching.domain.matchcase.MatchCase.Side;
 import baton.batonback.matching.domain.matchcase.MatchRepository;
-import baton.batonback.matching.domain.policy.ConditionImpact;
 import baton.batonback.matching.domain.policy.ConditionImpact.Action;
+import baton.batonback.matching.domain.policy.ConditionImpact;
 import baton.batonback.region.api.Regions;
 import baton.batonback.shared.BusinessException;
 import baton.batonback.shared.CommonErrorCode;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -44,6 +45,7 @@ class ConditionChanges implements JobConditionChanges, ProfileConditionChanges {
     private final JsonMapper json;
     private final Clock clock;
     private final ApplyConditions writer;
+    private final ApplicationEventPublisher events;
 
     @Value("${baton.matching.reconfirmation-period:PT48H}")
     private Duration period;
@@ -79,11 +81,13 @@ class ConditionChanges implements JobConditionChanges, ProfileConditionChanges {
             // 응답과 일정 확정이 끝나기를 기다리던 중 기한이 지났을 수 있다.
             if (lock) now = clock.instant().truncatedTo(ChronoUnit.MICROS);
             for (var current : targets) {
-                var item = assess(current, job, teacher, now);
+                var item = assess(current, job, teacher, now, lock);
                 if (item != null) items.add(item);
             }
         }
-        var keys = items.stream().filter(item -> item.impact().action() != Action.EXPIRE).map(Item::key).toList();
+        var at = now;
+        var keys = items.stream().filter(item -> item.impact().action() != Action.EXPIRE)
+                .map(item -> item.key(at)).toList();
         var form = job == null ? teacher.formKey() : job.formKey();
         var bytes = json.writeValueAsBytes(new Object[]{jobId, teacherId, form, period, keys});
         return new ConditionPlan(UUID.nameUUIDFromBytes(bytes).toString(), List.copyOf(items), now);
@@ -91,11 +95,12 @@ class ConditionChanges implements JobConditionChanges, ProfileConditionChanges {
 
     /** 과거 면접과 종료 회차를 제외하고 현재 유효한 두 조건을 기준으로 판단한다. */
     private Item assess(Current current, JobConditionChanges.Revision job, ProfileConditionChanges.Revision teacher,
-            Instant now) {
+            Instant now, boolean lock) {
         var match = current.match();
-        if (current.due(now)) return new Item(current, null, null, null, new ConditionImpact(Action.EXPIRE, null));
+        if (current.due(now)) return new Item(current, null, null, null, new ConditionImpact(Action.EXPIRE, null), false);
         if (!current.open() && (!current.matched() || current.hiringOutcome() != null)) return null;
-        var schedule = current.matched() ? schedules.current(match.id()).orElseThrow() : null;
+        var schedule = current.matched()
+                ? (lock ? schedules.lock(match.id()) : schedules.current(match.id())).orElseThrow() : null;
         if (schedule != null && !schedule.canCancel(now)) return null;
 
         var oldJob = job == null ? jobs.forChange(match.jobId()) : job.before();
@@ -105,11 +110,12 @@ class ConditionChanges implements JobConditionChanges, ProfileConditionChanges {
         if (profile == null || oldProfile == null) throw new BusinessException(CommonErrorCode.REQUEST_INVALID);
         var before = Candidate.compare(match.owner(), oldJob, Candidate.criteria(oldJob, regions.district(oldJob.region())), oldProfile);
         var after = Candidate.compare(match.owner(), opening, Candidate.criteria(opening, regions.district(opening.region())), profile);
+        boolean restricted = schedule == null && !access.allowed(match, now);
         var impact = schedule == null
-                ? ConditionImpact.response(access.allowed(match, now) && after.comparison().eligible(), now, opening.closesAt(), period)
+                ? ConditionImpact.response(!restricted && after.comparison().eligible(), now, opening.closesAt(), period)
                 : ConditionImpact.interview(RankedCandidate.offer(oldJob), RankedCandidate.offer(opening),
                         RankedCandidate.preference(oldProfile), RankedCandidate.preference(profile), after.comparison());
-        return new Item(current, before, after, schedule, impact);
+        return new Item(current, before, after, schedule, impact, restricted);
     }
 
     /** 모집 중이거나 중지한 공고의 중요 조건은 대상이 없을 때도 확인을 거친다. */
@@ -117,9 +123,11 @@ class ConditionChanges implements JobConditionChanges, ProfileConditionChanges {
     public void apply(JobConditionChanges.Revision edit, String confirmation, Instant now) {
         var plan = plan(edit, null, now, true);
         writer.apply(plan, Side.OWNER, confirmation, edit.changed());
+        // 공고 조건이 완화되면 기존 매칭이 0건이어도 새로운 후보가 생길 수 있다.
+        if (edit.changed() && plan.count(Action.EXPIRE) == 0) events.publishEvent(new Vacancy(edit.id()));
     }
 
-    /** 기존 프로필 저장과의 호환을 위해 진행 대상이 없으면 확인값을 생략할 수 있다. */
+    /** 강사 저장은 커밋 뒤 InstructorConditionsChanged로 모든 공고의 빈자리를 확인한다. */
     @Override
     public void apply(ProfileConditionChanges.Revision edit, String confirmation, Instant now) {
         var plan = plan(null, edit, now, true);

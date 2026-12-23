@@ -28,10 +28,12 @@ public final class InterviewResult {
     public sealed interface Detail permits InstructorDetail, OwnerDetail {}
 
     /** 강사에게는 장소의 종류와 지정 여부도 공개하지 않는다. */
-    public record InstructorDetail(Summary summary, Job job, Teacher instructor) implements Detail {}
+    public record InstructorDetail(Summary summary, Job job, Teacher instructor,
+            List<ConditionNotice> conditionChanges) implements Detail {}
 
     /** 원장은 본인이 지정한 장소 또는 소유 학원의 기본 주소를 확인한다. */
-    public record OwnerDetail(Summary summary, Job job, Teacher instructor, String venue) implements Detail {
+    public record OwnerDetail(Summary summary, Job job, Teacher instructor, String venue,
+            List<ConditionNotice> conditionChanges) implements Detail {
 
         /** 주소를 로그에 남기지 않는다. */
         @Override

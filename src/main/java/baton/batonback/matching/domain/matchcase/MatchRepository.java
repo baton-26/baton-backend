@@ -52,5 +52,5 @@ public interface MatchRepository {
     void replace(MatchCase.Reconfirmation replacement);
 
     /** 새 조건에서 더 이상 추천할 수 없는 건을 종료한다. */
-    void endRecommendation(MatchCase.Current current, Instant now);
+    void endRecommendation(MatchCase.Current current, boolean restricted, Instant now);
 }

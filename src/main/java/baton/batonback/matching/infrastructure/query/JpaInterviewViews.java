@@ -1,5 +1,6 @@
 package baton.batonback.matching.infrastructure.query;
 
+import baton.batonback.matching.application.query.ConditionNotice;
 import baton.batonback.matching.application.query.InterviewAccess.Parties;
 import baton.batonback.matching.application.query.InterviewViews;
 import baton.batonback.matching.application.query.RecommendationViews.Viewer;
@@ -109,5 +110,19 @@ class JpaInterviewViews implements InterviewViews {
                 select m.id, m.jobRequestId, m.ownerId, m.instructorId from MatchCaseJpaEntity m
                 where m.id=:id
                 """, Parties.class).setParameter("id", caseId).getSingleResultOrNull());
+    }
+
+    /** 현재 성사 회차의 공개용 변경 내역만 읽는다. 이전 면접과 운영 메모는 제외한다. */
+    @Override
+    public List<ConditionNotice> conditionChanges(Viewer viewer, UUID id, UUID roundId) {
+        String party = viewer.owner() ? "m.owner_id" : "m.instructor_id";
+        List<?> rows = em.createNativeQuery("""
+                select e.details ->> 'change' from progress_event e join match_case m on m.id=e.case_id
+                where e.case_id=:id and e.event_type='CONDITION_CHANGE_NOTICE' and e.visibility='PARTIES'
+                  and e.details ->> 'roundId'=:round and %s=:viewer
+                order by e.occurred_at, e.id
+                """.formatted(party), String.class).setParameter("id", id)
+                .setParameter("round", roundId.toString()).setParameter("viewer", viewer.id()).getResultList();
+        return rows.stream().map(value -> json.readValue((String) value, ConditionNotice.class)).toList();
     }
 }

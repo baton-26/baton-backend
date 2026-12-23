@@ -212,4 +212,34 @@ class ConditionSaveTests extends RecommendationSupport {
     private int count(String query) {
         return db.queryForObject(query, Integer.class, id);
     }
+
+    /** 차단은 조건 불일치와 내부 사유를 구분하고 상대에게는 일반 종료만 전달한다. */
+    @Test
+    void restrictionPreventsReconfirmation() {
+        var previous = confirmation(raised);
+        db.update("insert into account_block(id,blocker_id,blocked_id,started_at) values (?,?,?,now())",
+                UUID.randomUUID(), teacher, owner.id());
+        assertThatThrownBy(() -> jobs.revise(owner, job, 1, raised, previous)).isInstanceOf(BusinessException.class);
+        var latest = jobs.preview(owner, job, 1, raised).impact();
+        assertThat(latest.end()).isOne();
+        jobs.revise(owner, job, 1, raised, latest.confirmation());
+        assertThat(count("select count(*) from match_case where id=? and close_reason='RESTRICTED'")).isOne();
+        assertThat(count("select count(*) from match_round where case_id=? and kind='RECONFIRM'")).isZero();
+        assertThat(count("select count(*) from notification where case_id=? and kind='MATCH_ENDED'")).isEqualTo(2);
+    }
+
+    /** 공고 마감이 가까우면 미리보기와 실제 응답 기한은 모두 그 시각을 넘지 않는다. */
+    @Test
+    void shortensTheWindowToRecruitmentDeadline() {
+        db.update("update job_request set closes_at=now()+interval '2 hours' where id=?", job);
+        var next = edited("30000", "37000");
+        var preview = jobs.preview(owner, job, 1, next);
+        assertThat(preview.impact().targets().getFirst().expiresAt()).isEqualTo(next.closesAt());
+        jobs.revise(owner, job, 1, next, preview.impact().confirmation());
+        assertThat(count("""
+                select count(*) from match_round r join match_case m on m.id=r.case_id
+                join job_request j on m.job_request_id=j.id
+                where r.case_id=? and r.closed_at is null and r.expires_at=j.closes_at
+                """)).isOne();
+    }
 }

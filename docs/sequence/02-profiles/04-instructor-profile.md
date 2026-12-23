@@ -2,12 +2,14 @@
 
 [시퀀스 문서 목차](../README.md)
 
-강사가 가르칠 수 있는 분야와 근무 조건을 저장하는 구현 계획입니다. 프로필 저장과 구직 상태 변경은 분리합니다.
+강사가 가르칠 수 있는 분야와 근무 조건을 저장하는 과정입니다. 프로필 저장과 구직 상태 변경은 분리합니다.
 
 <!-- rendered-sequence -->
 ![강사 프로필과 희망 조건 저장](./images/04-instructor-profile.svg)
 
 [그림 크게 보기](./images/04-instructor-profile.svg)
+
+> 그림의 버전 정보에는 `conditionVersion`과 `updatedAt`이 포함됩니다. 변경 영향이 있으면 미리보기에서 받은 `confirmation`도 전송합니다.
 
 1. 강사는 과목별 담당 대상, 수업 경력, 희망 근무 지역, 요일별 가능 시간, 수업 형태, 희망 기간, 급여 단위와 희망 최소 급여, 시작 가능일, 가능한 수업 외 업무, 조건별 협의 여부를 입력합니다. 월요일 16~20시, 수요일 18~21시처럼 요일별 시간을 다르게 설정할 수 있습니다.
 2. [미리보기](../../condition-api.md)와 저장 모두 백엔드는 본인 프로필인지 확인하고 과목별 담당 대상의 조합, 급여 단위와 금액, 요일·시간 구간의 겹침과 선후 관계를 검사합니다. 수업 소개, 일정 추가 안내, 기타 과목명에 연락처나 학원명이 들어 있으면 저장하지 않고 해당 입력란의 오류로 돌려줍니다.
@@ -40,7 +42,7 @@ sequenceDiagram
     participant backend as 바톤 백엔드
     participant postgres as PostgreSQL
     instructorUser->>webApp: 프로필과 요일별 시간 및 희망 조건 입력
-    webApp->>backend: 입력 내용과 현재 조건 버전 전달
+    webApp->>backend: 양식과 버전, 수정 시각, 미리보기 확인값 전달
     backend->>postgres: 본인 계정과 프로필 및 현재 버전 조회
     postgres-->>backend: 현재 프로필과 구직 상태
     backend->>backend: 담당 대상과 급여 및 시간 검사와 연락처 포함 검사
@@ -48,7 +50,7 @@ sequenceDiagram
         backend->>postgres: 프로필과 과목 및 지역과 시간표를 같은 트랜잭션으로 저장
         backend->>postgres: 중요 조건이 바뀌었으면 같은 트랜잭션에서 진행 중인 추천에 반영
         postgres-->>backend: 변경된 조건 버전과 저장 결과
-        backend-->>webApp: 익명 프로필 미리보기와 현재 구직 상태 반환
+        backend-->>webApp: 저장된 프로필과 현재 구직 상태 반환
         webApp-->>instructorUser: 저장 결과 표시
     else 값 오류 또는 연락처와 학원명 포함
         backend-->>webApp: 저장하지 않고 입력란별 오류 반환
