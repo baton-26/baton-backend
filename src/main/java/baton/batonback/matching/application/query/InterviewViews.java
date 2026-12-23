@@ -33,6 +33,12 @@ public interface InterviewViews {
     /** 상세 요청은 매칭 번호를 지정하고 목록은 기준점 다음부터 읽는다. */
     List<Row> active(Viewer viewer, UUID id, Cursor after, int limit);
 
+    /** 신고한 회차의 양측 조건 버전이다. */
+    record Versions(int job, int instructor) {}
+
+    /** 다른 매칭에 속한 회차를 증거로 사용하지 않는다. */
+    Optional<Versions> versions(UUID caseId, UUID roundId);
+
     /** 조회가 허용된 회차의 익명 조건을 한 번에 읽는다. */
     Map<UUID, AnonymousSnapshot> snapshots(List<UUID> rounds);
 
