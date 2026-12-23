@@ -4,10 +4,10 @@
 
 ## 1. 적용 전 확인
 
-- [기반 구성](../terraform/README.md)과 [배포 권한 정의](../terraform/prod/deployment.tf)를 검토한다. 별도의 운영자가 [GitHub OIDC](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws) 공급자 유무와 두 저장소의 `sub` 형식을 확인한다. 조직과 저장소의 불변 ID가 들어간 `release` 주체만 허용한다. 사용자 지정 주체나 GitHub Environment를 쓰면 먼저 정확한 주체를 재검토한다.
-- 같은 공급자가 있으면 새로 만들거나 임의로 변경하지 않는다. 관리 주체와 가져오기 여부를 정한 후 진행한다. 초기 계획은 공급자 1개, 역할 2개, 인라인 정책 2개, 전용 SSM 문서 2개를 예상한다. Terraform 계획에서 EC2 교체, 삭제 또는 예상 밖의 변경이 보이면 중단한다. 운영자가 승인된 계획을 적용한다.
+- [기반 구성](../terraform/README.md)과 [배포 권한 정의](../terraform/prod/deployment.tf)를 검토한다. 별도의 운영자가 [GitHub OIDC](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws) 공급자 유무와 두 저장소의 `sub` 형식을 확인한다. 배포 역할은 조직과 저장소의 불변 ID가 들어간 `release` 주체만 허용한다. 사용자 지정 주체나 GitHub Environment를 쓰면 먼저 정확한 주체를 재검토한다.
+- 같은 공급자가 있으면 새로 만들거나 임의로 변경하지 않는다. 관리 주체와 가져오기 여부를 정한 후 진행한다. 배포용 공급자 1개, 역할 2개, 인라인 정책 2개, 전용 SSM 문서 2개에 백엔드 [백업 조회 전용 역할과 정책](backup/release-check.md)을 각각 1개 추가한다. Terraform 계획에서 EC2 교체, 삭제 또는 예상 밖의 변경이 보이면 중단한다. 운영자가 승인된 계획을 적용한다.
 - 각 GitHub 원본의 Actions **Variables**에 그 앱의 `deploy_role_arns` 출력값을 `BATON_DEPLOY_ROLE_ARN`으로, 같은 `instance_id`를 `BATON_INSTANCE_ID`로 등록한다. AWS 액세스 키나 DB 비밀번호를 넣지 않는다. SSM Agent는 [ENV_VAR 전달](https://docs.aws.amazon.com/systems-manager/latest/userguide/documents-syntax-data-elements-parameters.html)을 지원해야 한다.
-- GitHub의 역할에는 해당 앱의 ECR 게시, 전용 문서와 지정 EC2로의 명령 전송, 서울 리전 명령 결과 조회만 허용한다. [GetCommandInvocation](https://docs.aws.amazon.com/service-authorization/latest/reference/list_ssm.html)은 명령별 ARN으로 좁힐 수 없다. 다른 운영 명령도 출력에 비밀값을 남기지 않는다.
+- GitHub의 배포 역할에는 해당 앱의 ECR 게시, 전용 문서와 지정 EC2로의 명령 전송, 서울 리전 명령 결과 조회만 허용한다. [GetCommandInvocation](https://docs.aws.amazon.com/service-authorization/latest/reference/list_ssm.html)은 명령별 ARN으로 좁힐 수 없다. 다른 운영 명령도 출력에 비밀값을 남기지 않는다.
 
 ## 2. 첫 서버 준비
 

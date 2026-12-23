@@ -23,6 +23,8 @@ docker run --pull=never --network none --rm -i --entrypoint bash \
 
 ## 2. 백업 동작과 시험할 값
 
+백엔드 배포 PR과 CD는 [GitHub Actions 백업 검사](release-check.md)에서 아래 작업의 상태를 확인한다. 백업 생성과 복원 훈련은 서버의 기존 절차를 따른다.
+
 | 작업 | 초기 일정 | 성공 조건 |
 | --- | --- | --- |
 | `base` | 매일 한국 03:00 | `pg_basebackup`으로 기본 백업과 일관성에 필요한 WAL을 압축하고 모든 조각과 완료 목록을 저장 |

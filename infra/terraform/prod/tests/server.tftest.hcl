@@ -260,4 +260,43 @@ run "release_deployments" {
     ])
     error_message = "배포 역할은 자기 ECR, 전용 문서와 지정한 서버에만 배포해야 합니다."
   }
+
+  # PR 주체만 지정하면 모든 PR이 일치한다. 보호된 워크플로와 PR 참조도 함께 고정한다.
+  assert {
+    condition = (
+      length(jsondecode(aws_iam_role.backup_check.assume_role_policy).Statement) == 2 &&
+      alltrue([for s in jsondecode(aws_iam_role.backup_check.assume_role_policy).Statement :
+        s.Principal == { Federated = aws_iam_openid_connect_provider.github.arn } &&
+        s.Action == "sts:AssumeRoleWithWebIdentity" && s.Effect == "Allow"
+      ]) &&
+      jsondecode(aws_iam_role.backup_check.assume_role_policy).Statement[0].Condition == {
+        StringEquals = {
+          "token.actions.githubusercontent.com:aud"              = "sts.amazonaws.com"
+          "token.actions.githubusercontent.com:sub"              = "repo:baton-26@351170413/baton-backend@1442095702:pull_request"
+          "token.actions.githubusercontent.com:job_workflow_ref" = "baton-26/baton-backend/.github/workflows/backup-health.yml@refs/heads/develop"
+        }
+        StringLike = { "token.actions.githubusercontent.com:ref" = "refs/pull/*/merge" }
+      } &&
+      jsondecode(aws_iam_role.backup_check.assume_role_policy).Statement[1].Condition == {
+        StringEquals = {
+          "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
+          "token.actions.githubusercontent.com:sub" = "repo:baton-26@351170413/baton-backend@1442095702:ref:refs/heads/release"
+        }
+      }
+    )
+    error_message = "조회 역할은 원본의 승인된 PR 검사와 백엔드 release에만 허용합니다."
+  }
+
+  assert {
+    condition = (
+      aws_iam_role_policy.backup_check.role == "baton-prod-backup-check" &&
+      jsondecode(aws_iam_role_policy.backup_check.policy).Statement == [{
+        Effect    = "Allow"
+        Action    = "cloudwatch:GetMetricData"
+        Resource  = "*"
+        Condition = { StringEquals = { "aws:RequestedRegion" = "ap-northeast-2" } }
+      }]
+    )
+    error_message = "백업 확인에 서울 CloudWatch 지표 조회 이외의 권한을 부여하지 않습니다."
+  }
 }

@@ -5,7 +5,7 @@
 | 디렉토리 | 관리 대상 |
 | --- | --- |
 | [bootstrap](bootstrap/state.tf) | 비공개 S3 상태 버킷, 암호화, 버전 관리, HTTPS 강제 및 [월 사용료 알림](bootstrap/budget.tf) |
-| [prod](prod/compute.tf) | 서울 VPC, 고정 IP, EC2, 루트와 데이터 EBS, SSM 및 ECR 접근 권한, 앱별 비공개 저장소, GitHub OIDC, 앱별 역할과 SSM 배포 문서 |
+| [prod](prod/compute.tf) | 서울 VPC, 고정 IP, EC2, 루트와 데이터 EBS, SSM 및 ECR 접근 권한, 앱별 비공개 저장소, GitHub OIDC, 앱별 역할과 SSM 배포 문서, [백엔드 백업 조회 역할](prod/backup-check.tf) |
 | [dns](dns/main.tf) | Vercel 유지용 공개 영역과 서비스 레코드, 인증서 발급에 한정한 서버 역할 권한 |
 
 ## AWS 계정 없이 검증하기
