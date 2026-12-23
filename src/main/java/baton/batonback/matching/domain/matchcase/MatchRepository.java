@@ -9,6 +9,12 @@ import java.util.UUID;
 /** 매칭과 회차 및 진행 이력의 변경 창구다. */
 public interface MatchRepository {
 
+    /** 두 계정의 진행 건과 종료 후에도 공개 동의가 남은 건을 매칭 번호순으로 읽는다. */
+    List<UUID> restrictionTargets(UUID owner, UUID instructor);
+
+    /** 기존 성사 회차와 일정을 보존하고 면접과 매칭만 제한 종료로 기록한다. */
+    void restrictInterview(UUID id, UUID round, Instant now);
+
     /** 정기 실행이 이미 진행 중이면 대기하지 않는다. */
     boolean tryStartSweep();
 
