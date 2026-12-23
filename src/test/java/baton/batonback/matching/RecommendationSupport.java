@@ -1,5 +1,10 @@
 package baton.batonback.matching;
 
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import tools.jackson.databind.json.JsonMapper;
+import baton.batonback.job.domain.JobDetails;
 import baton.batonback.AuthenticatedApiSupport;
 import baton.batonback.academy.application.command.AcademyService;
 import baton.batonback.academy.domain.AcademyDetails;
@@ -24,10 +29,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 /** 운영 DB와 분리한 테스트에서 호출 순서를 직접 제어한다. */
 @TestPropertySource(properties = {"baton.matching.enabled=false", "baton.job.auto-pause.enabled=false"})
 abstract class RecommendationSupport extends AuthenticatedApiSupport {
 
+    @Autowired protected JsonMapper codec;
     @Autowired protected CandidateSelection selection;
     @Autowired protected ProfileService profiles;
     @Autowired protected JobService jobs;
@@ -87,5 +95,35 @@ abstract class RecommendationSupport extends AuthenticatedApiSupport {
     /** 구직자 본인으로 서비스에 요청한다. */
     protected CurrentUser instructor() {
         return new CurrentUser(teacher, "INSTRUCTOR");
+    }
+
+    /** 두 요청이 서로 다른 트랜잭션을 열도록 시작점만 동기화한다. */
+    protected List<Boolean> race(Runnable first, Runnable second) throws Exception {
+        var gate = new CyclicBarrier(2);
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            var left = pool.submit(() -> runAtGate(gate, first));
+            var right = pool.submit(() -> runAtGate(gate, second));
+            return List.of(left.get(15, TimeUnit.SECONDS), right.get(15, TimeUnit.SECONDS));
+        }
+    }
+
+    /** 먼저 처리된 요청으로 인한 상태 충돌만 예상한 실패로 인정한다. */
+    private boolean runAtGate(CyclicBarrier gate, Runnable action) throws Exception {
+        gate.await(5, TimeUnit.SECONDS);
+        try {
+            action.run();
+            return true;
+        } catch (baton.batonback.shared.BusinessException conflict) {
+            assertThat(conflict.errorCode()).isEqualTo(baton.batonback.shared.CommonErrorCode.STATE_CONFLICT);
+            return false;
+        }
+    }
+
+    /** 실제 공고의 마감과 버전은 유지하며 지정한 조건만 교체한다. */
+    protected JobDetails edited(String original, String replacement) {
+        var details = jobs.detail(owner, job).details();
+        var text = codec.writeValueAsString(details);
+        assertThat(text).contains(original);
+        return codec.readValue(text.replace(original, replacement), JobDetails.class);
     }
 }

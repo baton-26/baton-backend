@@ -1,5 +1,8 @@
 package baton.batonback.matching.application.command;
 
+import baton.batonback.matching.domain.matchcase.MatchCase.Side;
+import java.time.Clock;
+import java.time.temporal.ChronoUnit;
 import baton.batonback.instructor.api.ProfileConditionChanges;
 import baton.batonback.instructor.api.RecommendationInstructors;
 import baton.batonback.job.api.JobConditionChanges;
@@ -39,6 +42,8 @@ class ConditionChanges implements JobConditionChanges, ProfileConditionChanges {
     private final Regions regions;
     private final RecommendationAccess access;
     private final JsonMapper json;
+    private final Clock clock;
+    private final ApplyConditions writer;
 
     @Value("${baton.matching.reconfirmation-period:PT48H}")
     private Duration period;
@@ -46,7 +51,7 @@ class ConditionChanges implements JobConditionChanges, ProfileConditionChanges {
     /** 공고의 모든 진행 중인 조합을 한 시점에 비교한다. */
     @Override
     public JobConditionChanges.Impact preview(JobConditionChanges.Revision edit, Instant now) {
-        var plan = plan(edit, null, now);
+        var plan = plan(edit, null, now, false);
         return new JobConditionChanges.Impact(plan.confirmation(), plan.count(Action.RECONFIRM), plan.count(Action.END),
                 plan.count(Action.KEEP), plan.count(Action.CANCEL), plan.visible().stream().map(item ->
                 new JobConditionChanges.Target(item.number(), item.impact().action().name(), item.impact().expiresAt())).toList());
@@ -55,20 +60,25 @@ class ConditionChanges implements JobConditionChanges, ProfileConditionChanges {
     /** 여러 학원에 걸친 강사의 진행 상태를 같은 규칙으로 비교한다. */
     @Override
     public ProfileConditionChanges.Impact preview(ProfileConditionChanges.Revision edit, Instant now) {
-        var plan = plan(null, edit, now);
+        var plan = plan(null, edit, now, false);
         return new ProfileConditionChanges.Impact(plan.confirmation(), plan.count(Action.RECONFIRM), plan.count(Action.END),
                 plan.count(Action.KEEP), plan.count(Action.CANCEL), plan.visible().stream().map(item ->
                 new ProfileConditionChanges.Target(item.number(), item.impact().action().name(), item.impact().expiresAt())).toList());
     }
 
     /** 조건 변경이 없는 경우 전체 대조를 건너뛴다. 확인값은 정규화한 입력과 영향을 받는 건에만 묶는다. */
-    private ConditionPlan plan(JobConditionChanges.Revision job, ProfileConditionChanges.Revision teacher, Instant now) {
+    private ConditionPlan plan(JobConditionChanges.Revision job, ProfileConditionChanges.Revision teacher,
+            Instant now, boolean lock) {
         var jobId = job == null ? null : job.id();
         var teacherId = teacher == null ? null : teacher.id();
         var items = new ArrayList<Item>();
         if (job != null ? job.changed() : teacher.changed()) {
-            for (var id : matches.activeIds(jobId, teacherId)) {
-                var current = matches.current(id).orElseThrow();
+            var targets = matches.activeIds(jobId, teacherId).stream()
+                    .map(id -> lock ? matches.lockCurrent(id) : matches.current(id))
+                    .map(java.util.Optional::orElseThrow).toList();
+            // 응답과 일정 확정이 끝나기를 기다리던 중 기한이 지났을 수 있다.
+            if (lock) now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+            for (var current : targets) {
                 var item = assess(current, job, teacher, now);
                 if (item != null) items.add(item);
             }
@@ -76,7 +86,7 @@ class ConditionChanges implements JobConditionChanges, ProfileConditionChanges {
         var keys = items.stream().filter(item -> item.impact().action() != Action.EXPIRE).map(Item::key).toList();
         var form = job == null ? teacher.formKey() : job.formKey();
         var bytes = json.writeValueAsBytes(new Object[]{jobId, teacherId, form, period, keys});
-        return new ConditionPlan(UUID.nameUUIDFromBytes(bytes).toString(), List.copyOf(items));
+        return new ConditionPlan(UUID.nameUUIDFromBytes(bytes).toString(), List.copyOf(items), now);
     }
 
     /** 과거 면접과 종료 회차를 제외하고 현재 유효한 두 조건을 기준으로 판단한다. */
@@ -100,5 +110,19 @@ class ConditionChanges implements JobConditionChanges, ProfileConditionChanges {
                 : ConditionImpact.interview(RankedCandidate.offer(oldJob), RankedCandidate.offer(opening),
                         RankedCandidate.preference(oldProfile), RankedCandidate.preference(profile), after.comparison());
         return new Item(current, before, after, schedule, impact);
+    }
+
+    /** 모집 중이거나 중지한 공고의 중요 조건은 대상이 없을 때도 확인을 거친다. */
+    @Override
+    public void apply(JobConditionChanges.Revision edit, String confirmation, Instant now) {
+        var plan = plan(edit, null, now, true);
+        writer.apply(plan, Side.OWNER, confirmation, edit.changed());
+    }
+
+    /** 기존 프로필 저장과의 호환을 위해 진행 대상이 없으면 확인값을 생략할 수 있다. */
+    @Override
+    public void apply(ProfileConditionChanges.Revision edit, String confirmation, Instant now) {
+        var plan = plan(null, edit, now, true);
+        writer.apply(plan, Side.INSTRUCTOR, confirmation, !plan.visible().isEmpty());
     }
 }

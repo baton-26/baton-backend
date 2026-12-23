@@ -132,4 +132,16 @@ class JobController {
             @Valid @RequestBody Edit input) {
         return service.preview(user, id, JobDraftForm.version(input.rowVersion()), input.details().toDetails());
     }
+
+    /** 공고 본문과 전후 조건, 확인한 영향을 함께 저장한다. */
+    @PutMapping("/{id}/conditions")
+    Detail revise(@AuthenticationPrincipal CurrentUser user, @PathVariable UUID id,
+            @Valid @RequestBody Revision input) {
+        return service.revise(user, id, JobDraftForm.version(input.rowVersion()), input.details().toDetails(),
+                input.confirmation());
+    }
+
+    /** 미리보기와 동일한 양식에 사용자가 확인한 결과를 함께 보낸다. */
+    record Revision(@NotNull @PositiveOrZero BigDecimal rowVersion, @NotNull JobDraftForm details,
+            String confirmation) {}
 }

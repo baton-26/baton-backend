@@ -47,4 +47,10 @@ public interface MatchRepository {
 
     /** 변경하지 않는 미리보기에서 최신 회차를 조회한다. */
     Optional<MatchCase.Current> current(UUID matchId);
+
+    /** 이전 회차를 닫아 중복 활성 회차 없이 새 회차를 저장한다. */
+    void replace(MatchCase.Reconfirmation replacement);
+
+    /** 새 조건에서 더 이상 추천할 수 없는 건을 종료한다. */
+    void endRecommendation(MatchCase.Current current, Instant now);
 }

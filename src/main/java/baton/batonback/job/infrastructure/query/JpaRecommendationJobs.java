@@ -62,4 +62,11 @@ class JpaRecommendationJobs implements RecommendationJobs {
     public Opening forChange(UUID id) {
         return JobOpening.from(mapper.read(em.find(JobRequestJpaEntity.class, id)));
     }
+
+    /** 열린 매칭이 아직 없는 시점에도 공고 변경 도중 이전 조건으로 추천되지 않게 한다. */
+    @Override
+    public boolean share(UUID id) {
+        return !em.createNativeQuery("select id from job_request where id = :id for share")
+                .setParameter("id", id).getResultList().isEmpty();
+    }
 }

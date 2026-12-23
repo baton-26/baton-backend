@@ -210,4 +210,48 @@ class JpaMatchRepository implements MatchRepository {
                 """).setParameter("id", UUID.randomUUID()).setParameter("caseId", id).setParameter("type", type)
                 .setParameter("visibility", visibility).setParameter("now", now).setParameter("round", round).executeUpdate();
     }
+
+    /** 활성 회차 부분 고유 인덱스가 있으므로 이전 종료를 먼저 DB에 반영한다. */
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void replace(MatchCase.Reconfirmation replacement) {
+        var next = replacement.next();
+        var id = next.match().id();
+        var at = next.round().window().sentAt();
+        var old = em.find(MatchRoundJpaEntity.class, replacement.previous());
+        old.outcome = "REPLACED";
+        old.closedAt = at;
+        em.find(MatchCaseJpaEntity.class, id).updatedAt = at;
+        em.flush();
+        var round = mapper.round(next);
+        round.kind = "RECONFIRM";
+        round.changedSide = replacement.side().name();
+        if (replacement.retainWant()) {
+            if (replacement.side() == MatchCase.Side.OWNER) {
+                round.ownerIntent = old.ownerIntent;
+                round.ownerIntentAt = old.ownerIntentAt;
+            } else {
+                round.instructorIntent = old.instructorIntent;
+                round.instructorIntentAt = old.instructorIntentAt;
+            }
+        }
+        em.persist(round);
+        event(id, round.id, "RECONFIRM_REQUEST", "PARTIES", at);
+    }
+
+    /** 조건 종료는 거절이 아니므로 기존 희망과 미응답을 수정하지 않는다. */
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void endRecommendation(MatchCase.Current current, Instant now) {
+        var id = current.match().id();
+        var round = em.find(MatchRoundJpaEntity.class, current.roundId());
+        round.closedAt = now;
+        round.outcome = "CONDITION_ENDED";
+        var row = em.find(MatchCaseJpaEntity.class, id);
+        row.state = MatchCase.State.CLOSED;
+        row.closeReason = "CONDITION_CHANGED";
+        row.closedAt = now;
+        row.updatedAt = now;
+        event(id, round.id, "CONDITION_ENDED", "PARTIES", now);
+    }
 }

@@ -46,4 +46,10 @@ public interface MatchNotifications {
 
     /** 종료 알림은 학원 제외 등 내부 사유를 담지 않는다. */
     void ended(UUID match, UUID recipient, UUID round, Instant now);
+
+    /** 재확인은 변경 상대에게만 발송한다. */
+    void reconfirm(UUID match, UUID round, UUID recipient, Instant now, Instant emailAt);
+
+    /** 조건 변경으로 끝난 추천을 양쪽에 안내한다. */
+    void conditionEnded(UUID match, UUID round, UUID recipient, Instant now);
 }

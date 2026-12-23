@@ -26,4 +26,10 @@ public interface JobRepository {
 
     /** 채용 보고와 동시에 종료할 공고를 매칭보다 먼저 잠근다. */
     void lockForClosing(UUID id, UUID academy);
+
+    /** 조건 변경 전후의 익명 내용만 공고 이력에 남긴다. */
+    void recordRevision(JobRequest previous, JobRequest next, UUID owner);
+
+    /** 새 추천과 조건 수정의 순서를 결정한 후 최신 공고를 읽는다. */
+    JobRequest lockOwned(UUID id, List<UUID> academyIds);
 }

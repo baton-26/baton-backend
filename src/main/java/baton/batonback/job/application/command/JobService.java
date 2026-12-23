@@ -136,4 +136,19 @@ public class JobService {
         return new JobConditionChanges.Revision(current.id(), UUID.nameUUIDFromBytes(bytes),
                 current.conditionVersion() != next.conditionVersion(), JobOpening.from(current), JobOpening.from(next));
     }
+
+    /** 공고를 먼저 잠그고 영향 검증과 저장을 한 번에 처리한다. */
+    public Detail revise(CurrentUser user, UUID id, long version, JobDetails details, String confirmation) {
+        var owner = user.require("OWNER");
+        var current = jobs.lockOwned(id, academies.idsOf(owner));
+        var rules = academies.forWrite(owner, current.academyId());
+        var at = now();
+        var next = current.revise(version, details, at, rules.containsName(), this::validRegion);
+        var edit = revision(current, next);
+        changes.apply(edit, confirmation, at);
+        if (current.equals(next)) return Detail.saved(current);
+        var saved = jobs.update(next);
+        if (edit.changed()) jobs.recordRevision(current, saved, owner);
+        return Detail.saved(saved);
+    }
 }
