@@ -16,7 +16,7 @@
 
 **관련 테이블:** `interview.selected_slot_id`, `schedule_version`, `instructor_confirmed_at`, `interview_slot`, `progress_event`, `notification`.
 
-**미정·제안:** 강사가 후보를 선택해 응답하는 행위를 해당 시간에 대한 강사 확인으로 기록하는 설계입니다. 이미 선택한 시간을 바꾸려면 이전 확인을 그대로 유지하지 않고 [재조율](04-reschedule-cancel.md)로 처리합니다. 중복 클릭은 같은 결과를 반환하고 알림을 중복 생성하지 않습니다.
+[강사 응답 API](../../interview-api.md)에서 선택하면 해당 시간에 대한 강사 확인이 기록됩니다. 같은 선택은 한 번만 저장합니다. 유효한 선택을 바꾸려면 [재조율](04-reschedule-cancel.md)을 거칩니다. 원장이 확인하기 전에 선택 시간이 지나면 남은 후보를 다시 고를 수 있습니다. 다른 일정 요청은 현재 제시된 후보를 보존하고 회차를 한 번만 올립니다.
 
 다음: [학원이 일정 최종 확인](03-schedule-confirm.md)
 

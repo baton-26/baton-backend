@@ -1,0 +1,397 @@
+# 면접 일정과 정보 공개, 채용 결과 API
+
+[추천](recommendation-api.md)에 양쪽 모두 면접 희망으로 답하면 같은 매칭 ID로 면접이 열린다. 면접 당사자는 자신의 기록만 본다. 운영자 대리 기록은 별도 주소를 사용한다. [공통 규칙](convention/api-convention.md)에 따라 웹은 쿠키와 변경 요청의 CSRF 토큰을, 앱은 Bearer 토큰을 사용한다.
+
+| 순서 | 요청 | 대상 | 성공 |
+| --- | --- | --- | --- |
+| 1 | `GET /api/v1/interviews?size=10` | 원장·강사 | `200` 내 면접 목록 |
+| 2 | `GET /api/v1/interviews/{id}` | 원장·강사 | `200` 현재 일정과 익명 조건 |
+| 3 | `POST /api/v1/interviews/{id}/slots` | 해당 원장 | `201` 저장된 일정 회차와 후보 ID |
+| 4 | `POST /api/v1/interviews/{id}/select-slot` | 해당 강사 | `200` 후보 선택 |
+| 5 | `POST /api/v1/interviews/{id}/request-slots` | 해당 강사 | `200` 다른 후보 요청 |
+| 6 | `POST /api/v1/interviews/{id}/confirm` | 해당 원장 | `200` 일정 확정 |
+| 7 | `POST /api/v1/interviews/{id}/reschedule` | 원장·강사 | `200` 기존 일정 해제 |
+| 8 | `POST /api/v1/interviews/{id}/cancel` | 원장·강사 | `200` 면접 취소 |
+| 9 | `GET /api/v1/accounts/me/contact` | 강사 | `200` 본인 연락처와 버전 |
+| 10 | `PATCH /api/v1/accounts/me/contact` | 강사 | `200` 본인 성명·연락처 저장 |
+| 11 | `GET /api/v1/interviews/{id}/disclosure` | 원장·강사 | `200` 본인 미리보기 |
+| 12 | `POST /api/v1/interviews/{id}/disclosure/consent` | 원장·강사 | `200` 본인 동의와 공개 가능 여부 |
+| 13 | `GET /api/v1/interviews/{id}/disclosure/status` | 원장·강사 | `200` 현재 유효한 동의 상태 |
+| 14 | `PATCH /api/v1/interviews/{id}/venue` | 원장 | `200` 변경 후 원장 미리보기 |
+| 15 | `GET /api/v1/interviews/{id}/disclosure/counterpart` | 원장·강사 | `200` 상대가 공개한 항목만 반환 |
+| 16 | `POST /api/v1/interviews/{id}/attendance` | 해당 원장 | `200` 현재 일정의 진행 여부 기록 |
+| 17 | `POST /api/v1/admin/interviews/{id}/attendance` | 운영자 | `200` 원장 대신 기록 |
+| 18 | `POST /api/v1/interviews/{id}/hiring-result` | 해당 원장 | `200` 채용 결과 보고 |
+| 19 | `POST /api/v1/admin/interviews/{id}/hiring-result` | 운영자 | `200` 대리 보고 |
+| 20 | `GET /api/v1/interviews/hiring-results?size=10` | 원장·강사 | `200` 진행한 내 면접 결과 목록 |
+| 21 | `GET /api/v1/interviews/{id}/hiring-result` | 원장·강사 | `200` 현재 결과와 기한 |
+| 22 | `POST /api/v1/interviews/{id}/hiring-response` | 해당 강사 | `200` 채용 확인 또는 이의 접수 |
+| 23 | `GET /api/v1/admin/hiring-disputes` | 운영자 | `200` 미처리 이의 목록 |
+| 24 | `POST /api/v1/admin/hiring-disputes/{id}/resolve` | 운영자 | `200` 양측 확인 후 최종 결과 |
+
+`id`는 매칭 UUID다. `matchNo`는 화면에 표시할 익명 번호다. `scheduleVersion`은 이번 면접의 일정 회차로, 추천 회차와 독립적으로 바뀐다.
+
+## 양측 면접 희망 직후
+
+목록은 최근에 면접이 성사된 순으로 정렬한다. 시각이 같으면 성사된 추천 회차 ID의 내림차순이다. `size`는 기본 10, 허용 범위 1~50이다. 다음 요청은 받은 `nextCursor`를 그대로 `cursor`에 넣는다. 값이 `null`이면 마지막 페이지다.
+
+```json
+{
+  "items": [
+    {
+      "id": "5faf8cf3-564f-44ce-8114-a99431fa1dce",
+      "matchNo": 482131,
+      "matchedAt": "2026-12-22T02:00:00Z",
+      "state": "SCHEDULING",
+      "scheduleVersion": 1,
+      "workRegionId": "4719010100",
+      "subjects": ["ART"],
+      "grades": ["ELEM_HIGH", "ELEM_LOW"],
+      "needsProposal": true,
+      "selectedSlotId": null,
+      "awaitingOwnerConfirmation": false,
+      "confirmedAt": null,
+      "canReviewDisclosure": false,
+      "slots": []
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+| 화면에서 확인할 값 | 의미 |
+| --- | --- |
+| `SCHEDULING`과 빈 `slots` | 아직 후보를 제시하지 않았다. 원장은 새 후보를 입력할 수 있다. |
+| `available` | 조율 중에 유효한 선택이 없고 현재 시각이 해당 후보 시작 전이면 참이다. |
+| `needsProposal` | 조율 중이며 아직 제시하지 않았거나 모든 후보가 만료됐다. 원장에게 입력 화면을 열어 준다. |
+| `CONFIRMED` | 일정이 확정되어 추가 제시와 선택을 할 수 없다. `selectedSlotId`와 같은 후보가 확정 일정이다. |
+
+취소·종료한 면접과 조회 자격을 잃은 면접은 목록에서 빠진다. 양측의 계정 상태, 제재, 양방향 차단, 학원 승인·소유권, 강사의 학원 제외를 다시 확인한다.
+
+## 원장이 후보 3개 제시
+
+상세에서 읽은 `summary.scheduleVersion`을 보낸다. 시각은 UTC 기준 ISO 8601 형식이다. 아래 첫 후보는 한국 시간 12월 24일 오후 2시부터 2시 30분까지다.
+
+```json
+{
+  "scheduleVersion": 1,
+  "slots": [
+    {"startAt": "2026-12-24T05:00:00Z", "endAt": "2026-12-24T05:30:00Z"},
+    {"startAt": "2026-12-24T05:30:00Z", "endAt": "2026-12-24T06:30:00Z"},
+    {"startAt": "2026-12-25T07:00:00Z", "endAt": "2026-12-25T07:30:00Z"}
+  ]
+}
+```
+
+- 시작과 종료는 정각 또는 30분이며 한 후보는 최소 30분이다. 모두 미래에 시작해야 한다. 중복과 겹침은 거절하며 끝나는 시각에 다음 후보가 시작할 수 있다.
+- 요청 본문 최상위의 `venue`를 생략하거나 비우면 공고를 등록한 학원 주소를 쓴다. 다른 장소를 지정할 때만 `"venue": "별관 상담실"`처럼 함께 보낸다. 원장이 직접 지정한 장소는 앞뒤 공백을 제거한다.
+- 최초 제시는 현재 회차에 저장한다. 한 후보라도 남아 있으면 다른 후보나 장소로 바꿀 수 없다. 전부 만료되면 현재 회차 번호로 새 후보를 제출하고 서버가 회차를 하나 올린다. 이전 후보는 보존한다.
+
+성공 응답의 `slotIds`는 시작 시각 순서다. 현재 회차에 같은 시간·장소를 다시 보내면 순서가 달라도 같은 ID를 반환하며 이력과 알림을 다시 만들지 않는다. 재제시 후 회차가 바뀌었다면 이전 번호로 보낸 재시도는 `409`이므로 상세를 다시 읽는다.
+
+```json
+{
+  "id": "5faf8cf3-564f-44ce-8114-a99431fa1dce",
+  "scheduleVersion": 1,
+  "slotIds": ["ca9e1b30-0e3b-4757-9d20-ee913ddccced", "d23c2933-9d94-4d12-9c04-504ee17a3aa4", "fa30a079-59d2-4e9c-b007-41c9e434ba4e"]
+}
+```
+
+## 강사가 상세에서 후보 확인
+
+12월 24일 05:00 UTC에 조회한 예시다. 첫 후보는 시작 시각에 도달해 선택할 수 없다. `summary.slots`는 면접 후보이고 `job.slots`와 `instructor.slots`는 추천 당시 주간 수업 조건이다.
+
+```json
+{
+  "summary": {
+    "id": "5faf8cf3-564f-44ce-8114-a99431fa1dce",
+    "matchNo": 482131,
+    "matchedAt": "2026-12-22T02:00:00Z",
+    "state": "SCHEDULING",
+    "scheduleVersion": 1,
+    "workRegionId": "4719010100",
+    "subjects": ["ART"],
+    "grades": ["ELEM_HIGH", "ELEM_LOW"],
+    "needsProposal": false,
+    "selectedSlotId": null,
+    "awaitingOwnerConfirmation": false,
+    "confirmedAt": null,
+    "canReviewDisclosure": false,
+    "slots": [
+      {
+        "id": "ca9e1b30-0e3b-4757-9d20-ee913ddccced",
+        "startAt": "2026-12-24T05:00:00Z",
+        "endAt": "2026-12-24T05:30:00Z",
+        "available": false
+      },
+      {
+        "id": "d23c2933-9d94-4d12-9c04-504ee17a3aa4",
+        "startAt": "2026-12-24T05:30:00Z",
+        "endAt": "2026-12-24T06:30:00Z",
+        "available": true
+      },
+      {
+        "id": "fa30a079-59d2-4e9c-b007-41c9e434ba4e",
+        "startAt": "2026-12-25T07:00:00Z",
+        "endAt": "2026-12-25T07:30:00Z",
+        "available": true
+      }
+    ]
+  },
+  "job": {
+    "workType": "REGULAR",
+    "payUnit": "HOURLY",
+    "payMin": 22000,
+    "payMax": 30000,
+    "minCareerMonths": 0,
+    "slots": [
+      {"weekday": 2, "startMin": 900, "endMin": 1020}
+    ],
+    "term": {"type": "LONG", "startOn": null, "startNegotiable": true, "endOn": null},
+    "extraDuties": ["NONE"],
+    "adjustments": {
+      "teaching": "REQUIRED",
+      "schedule": "REQUIRED",
+      "term": "NEGOTIABLE",
+      "pay": "REQUIRED",
+      "career": "NEGOTIABLE",
+      "duties": "REQUIRED"
+    }
+  },
+  "instructor": {
+    "teaching": [
+      {"subject": "ART", "grade": "ELEM_HIGH"},
+      {"subject": "ART", "grade": "ELEM_LOW"}
+    ],
+    "workTypes": ["REGULAR"],
+    "minimumPay": 32500,
+    "careerMonths": 12,
+    "slots": [
+      {"weekday": 2, "startMin": 840, "endMin": 1080}
+    ],
+    "term": {"type": "LONG", "startOn": null, "startNegotiable": true, "endOn": null},
+    "extraDuties": ["NONE"],
+    "adjustments": {
+      "teaching": "REQUIRED",
+      "region": "REQUIRED",
+      "schedule": "REQUIRED",
+      "pay": "NEGOTIABLE",
+      "duties": "REQUIRED"
+    }
+  }
+}
+```
+
+- 원장 본인의 상세에만 최상위 `venue`가 추가된다. 직접 지정한 장소 또는 학원 주소다. 강사용 상세와 양쪽 목록에 장소·주소·장소 유형 필드는 없다. 양쪽 모두 상대의 이름, 연락처, 회원·학원 ID와 자유 문구는 받지 않는다.
+- 제시가 저장되면 강사에게 `SLOT_SELECT_REQUEST`를 남긴다. 조율 중 마지막 후보까지 만료되면 정기 점검에서 원장에게 `SLOT_REPROPOSE_REQUEST`를 회차당 한 번 남긴다. 점검 전에 다시 제시하거나 확정·취소되면 지난 회차에는 알리지 않는다.
+
+## 강사의 선택과 다른 일정 요청
+
+| POST 경로 | JSON 요청 | 처리 |
+| --- | --- | --- |
+| `/api/v1/interviews/{id}/select-slot` | `{"scheduleVersion":1,"slotId":"d23c2933-9d94-4d12-9c04-504ee17a3aa4"}` | 현재 후보 중 하나를 고르고 원장의 확인을 기다린다. |
+| `/api/v1/interviews/{id}/request-slots` | `{"scheduleVersion":1}` | 선택 가능한 후보가 남았지만 모두 맞지 않을 때 다음 회차로 넘어간다. |
+
+두 요청 모두 성공하면 `200`과 `id`, `scheduleVersion`, `state`, `selectedSlotId`를 반환한다. 당사자인 강사만 제출할 수 있다. 다른 면접의 후보, 이전 회차, 시작된 후보, 유효한 선택을 바꾸는 요청은 `409`로 거절한다.
+
+- 선택 후에도 상태는 `SCHEDULING`이다. 목록과 상세에서 `awaitingOwnerConfirmation`이 참이 되고 `selectedSlotId`에 선택한 ID가 표시된다. 같은 선택을 반복해도 알림은 한 번만 저장한다.
+- 선택한 시간이 확정 전에 시작하면 선택 표시가 사라진다. 남은 유효 후보를 고르거나 다른 일정을 요청할 수 있다. 전부 만료되면 기존 재제시 절차를 따른다.
+- 다른 일정 요청은 회차를 하나 올리고 선택과 장소를 비운다. 원장은 새 번호로 후보를 제시한다. 새 회차에 후보가 등록되기 전 같은 요청을 재전송해도 회차가 다시 올라가지 않는다.
+
+## 원장 최종 확인
+
+`POST /api/v1/interviews/{id}/confirm`에 강사가 선택한 `slotId`와 `scheduleVersion`을 보낸다. 원장이 확인하기 전에 시간이 시작됐거나 선택과 다른 후보를 보내면 `409`다.
+
+- 성공하면 `200`과 `id`, `scheduleVersion`, `state: CONFIRMED`, `selectedSlotId`를 돌려준다. 같은 확정을 반복해도 진행 이력과 양측의 `INTERVIEW_CONFIRMED` 알림은 추가되지 않는다.
+- 목록과 상세에서 `confirmedAt`은 원장의 현재 확정 시각이다. `canReviewDisclosure`가 참이면 **본인 정보 공개 동의 절차**로 안내한다. 이 값만으로는 상대 정보를 열람할 수 없다.
+
+## 재조율과 취소
+
+두 요청의 본문은 동일하다. 최신 상세에 표시된 값을 그대로 보낸다. 선택한 시간이 없을 때는 `selectedSlotId`가 `null`이다.
+
+```json
+{"scheduleVersion":1,"state":"CONFIRMED","selectedSlotId":"d23c2933-9d94-4d12-9c04-504ee17a3aa4"}
+```
+
+- 강사가 선택한 뒤에는 양측 누구나 재조율할 수 있다. 선택 전에는 강사의 `request-slots`를 사용한다. 기존 일정과 동의가 즉시 해제된다고 요청 전에 안내한다. 성공 시 `SCHEDULING`과 다음 회차를 받는다. 원장 제시, 강사 선택, 원장 확인을 다시 진행한다.
+- 취소는 조율 중이거나 확정 후 시작 전이면 가능하다. 상대의 승인을 기다리지 않는다. 성공 시 `CANCELLED`로 응답하고 매칭을 종료한다. 상대에게만 취소 사실을 알린다. 학원 제외도 시작 전이면 같은 방식으로 취소하되 제외 사실을 알리지 않는다.
+- 두 응답 모두 `id`, `scheduleVersion`, `state`, `selectedSlotId`를 반환한다. 회차·상태·선택이 바뀌었거나 확정한 시간이 시작된 경우 `409`를 받으면 다시 조회한다. 직후 동일한 요청을 반복해도 이력·알림이 늘지 않는다.
+
+## 강사 본인 연락처
+
+`GET /api/v1/accounts/me/contact`의 결과는 아래와 같은 형태다. 가입 직후 `name`과 `phone`은 비어 있을 수 있다. 같은 경로에 `PATCH`로 두 값과 조회했던 `infoVersion`을 보낸다.
+
+```json
+{"infoVersion":1,"name":"테스트강사","phone":"010-0000-0001"}
+```
+
+성명은 80자 이내다. 전화번호는 공백과 하이픈을 지운 8~11자리 숫자로 저장한다. 실제 값이 바뀌면 버전이 오르고 기존 강사 동의가 종료된다. 문자 인증은 하지 않는다. 저장 후 미리보기를 다시 읽어 본인 번호를 확인하고 면접별로 동의한다.
+
+## 정보 공개 동의
+
+1. **본인 미리보기**에서 `own`의 실제 값과 `notice`를 표시한다. `counterpartFields`는 상대가 공개할 항목의 종류다. 원장의 `own`에는 `academyName`, `academyContact`, `venue`만, 강사에게는 `name`, `phone`만 있다. 학원 연락처는 담당자 번호다. `complete`가 거짓이면 본인 정보를 먼저 채운다.
+2. **동의 제출**은 본인이 체크한 뒤 아래처럼 `agree`와 미리보기의 `preview` 객체만 보낸다. 연락처나 장소 원문은 보내지 않는다. 아래는 성명과 연락처를 처음 저장한 강사의 예다.
+3. **상태 조회**와 제출 결과는 `myConsent`와 `bothConsented`뿐이다. 두 번째 동의가 성립할 때 두 사람에게 `DISCLOSURE_READY`를 한 번씩 남긴다. 이 API에서는 양측이 동의해도 상대 원문이 나오지 않는다. 실제 열람은 [7-6의 별도 절차](sequence/05-interviews/06-private-info-read.md)에서 다룬다.
+
+```json
+{
+  "agree": true,
+  "preview": {
+    "scheduleVersion": 1,
+    "slotId": "d23c2933-9d94-4d12-9c04-504ee17a3aa4",
+    "fields": ["NAME", "PHONE"],
+    "noticeVersion": "v1",
+    "accountInfoVersion": 2,
+    "academyInfoVersion": null,
+    "venueVersion": null,
+    "revision": 0
+  }
+}
+```
+
+원장의 `fields`는 `["ACADEMY_NAME","ACADEMY_CONTACT","VENUE"]`이고 학원·장소 버전도 함께 보낸다. `revision`은 해당 당사자의 종료된 동의 수다. 숫자를 직접 만들지 않는다. 이전 동의가 종료되면 같은 내용도 새로 확인해야 한다. 양식·회차·후보·입력 버전이 바뀌면 `409`를 받고 미리보기부터 다시 시작한다.
+
+| 변경 사유 | 기존 동의 처리 |
+| --- | --- |
+| 강사 성명·연락처 또는 학원 담당자 연락처 | 정보를 바꾼 쪽만 종료 |
+| 재조율·면접 취소·학원 제외·학원 재검수 | 양쪽 종료. 제외를 풀거나 재승인해도 자동 복구하지 않는다. |
+| 원장이 면접 장소만 변경 | 기존 동의와 일정 유지. 강사에게 주소 없이 `INTERVIEW_PLACE_CHANGED`로 안내 |
+| 차단·제재·계정 비활성·학원 미승인 | 자격 확인에서 접근을 차단한다. 추후 차단·탈퇴 기능 구현 시 동의 종료도 연결한다. |
+
+## 면접 장소 변경
+
+확정한 면접 시작 전까지 원장이 `PATCH /api/v1/interviews/{id}/venue`에 현재 미리보기의 네 값과 새 장소를 보낸다. 빈 문자열로 보내면 학원 주소를 쓴다. 변경 후 이전 장소를 본 원장이 제출한 동의는 거절한다.
+
+```json
+{
+  "scheduleVersion": 1,
+  "slotId": "d23c2933-9d94-4d12-9c04-504ee17a3aa4",
+  "venueVersion": 0,
+  "academyInfoVersion": 1,
+  "venue": "면접실 2"
+}
+```
+
+## 오류 처리
+
+| 응답 | 화면에서 할 일 |
+| --- | --- |
+| `400 REQUEST_INVALID` | 후보 수, 시각·길이·겹침, 양의 회차 번호, 페이지 크기와 커서를 확인한다. |
+| `401 AUTH_LOGIN_REQUIRED` | 로그인을 확인한다. |
+| `403 AUTH_FORBIDDEN` | 원장만 제시·확정·장소 변경을, 강사만 선택·다른 시간 요청·본인 연락처 입력을 할 수 있다. 운영자는 대리 동의할 수 없다. |
+| `404 RESOURCE_NOT_FOUND` | 없는 면접이나 접근할 수 없는 면접을 목록에서 제거한다. 제한 사유를 추측해 표시하지 않는다. |
+| `409 STATE_CONFLICT` | 현재 회차·진행 상태와 후보를 다시 확인한다. 기본 주소가 없으면 직접 장소를 정한다. |
+
+[기능 요구사항](functional-requirements.md) · [처리 흐름](sequence/05-interviews/01-slots-propose.md) · [ERD](erd.md)
+
+## 상대 정보 열람
+
+양쪽이 동의한 뒤에만 `GET /api/v1/interviews/{id}/disclosure/counterpart`를 호출한다. 이 주소는 읽기 전용이다. 동의 상태나 면접 목록의 응답으로 연락처를 대신 표시할 수 없다.
+
+| 요청자 | 응답 필드 |
+| --- | --- |
+| 해당 원장 | `name`, `phone` |
+| 해당 강사 | `academyName`, `academyContact`, `venue` (별도 장소가 없으면 학원 주소) |
+
+- 매번 현재 회차·확정 후보·양측 동의·원본 버전과 접근 자격을 다시 검사한다. 채용 확정 건도 유효한 동의가 있어야 한다. 일반 운영자는 `403`, 제3자·한쪽만 동의·자격 상실·이의 접수는 `404`다.
+- 인증한 요청의 허용과 거부를 `VIEW_PRIVATE`로 감사한다. 감사 저장 실패 시 값을 반환하지 않는다. 응답은 `Cache-Control: no-store`로 보낸다. 화면을 벗어나거나 다시 조회할 때 이전 원문을 지운다.
+
+## 면접 진행 여부
+
+예정 **종료 시각부터** 확정된 일정에 한해 기록한다. 시간이 지나도 자동 완료하지 않는다. 전화·화상으로 실제 면접을 마쳤다면 `HELD`다. 원장과 운영자 모두 화면에서 본 현재 회차와 확정 후보를 보낸다.
+
+```json
+{
+  "scheduleVersion": 1,
+  "slotId": "ca9e1b30-0e3b-4757-9d20-ee913ddccced",
+  "status": "NOT_HELD",
+  "reason": "NO_SHOW",
+  "next": "RESCHEDULE"
+}
+```
+
+| 입력 | 처리 |
+| --- | --- |
+| `HELD` | `reason`, `next`는 생략한다. 면접을 닫고 매칭과 유효 동의를 유지한다. 채용 결과를 기록할 수 있다. |
+| `NOT_HELD` + `RESCHEDULE` | 미진행 이력만 보존하고 선택과 동의를 해제한다. 원장이 새 회차에서 후보를 제시한다. |
+| `NOT_HELD` + `CLOSE` | 매칭을 `INTERVIEW_NOT_HELD`로 종료하고 양쪽에 종료 사실을 알린다. |
+
+미진행이면 사유 `CANCELLED`(일정 취소), `NO_SHOW`(상대 불참), `OTHER`(기타) 중 하나와 후속 선택이 모두 필수다. 잘못된 조합은 `400`이다. 미확정·종료 전·지난 회차나 상충하는 기록은 `409`다. 같은 기록자가 동일 요청을 즉시 재전송해도 이력과 알림은 한 번만 저장한다.
+
+응답은 `status`, `next`, 처리 후의 `scheduleVersion`을 담는다. 예시에서는 2회차가 열린다. 사유는 강사에게 공개하지 않는다.
+
+## 채용 결과
+
+`HELD`를 기록한 뒤부터 별도 결과 목록과 상세에서 확인한다. 목록은 매칭 ID 오름차순이다. `size`는 1~50이며 다음 페이지는 받은 `nextCursor`를 `cursor`로 전달한다. 강사와 원장 모두 상대 연락처·사유·기록자 없이 결과만 받는다.
+
+**원장이 채용과 모집 종료를 함께 선택한 예**
+
+```json
+{
+  "outcome": "HIRED",
+  "closeJob": true,
+  "jobVersion": 1
+}
+```
+
+- 원장이 `HIRED`를 선택하면 `closeJob`을 명시한다. `true`일 때만 원장용 공고 상세의 `rowVersion`을 `jobVersion`으로 보낸다. 모집을 종료해도 다른 매칭은 유지한다. 같은 보고를 재전송하면 결과만 돌려준다. 버전 충돌 시 두 변경 모두 반영하지 않는다.
+- 운영자 대리 보고는 모집을 닫을 수 없다. `NOT_HIRED`는 해당 매칭과 양측 동의만 종료한다. `UNDECIDED`이면 3일 후에도 그대로일 때 원장에게 한 번만 알린다.
+- `UNDECIDED`에서 채용·미채용으로 변경할 때만 `reason`(공백 제외 내용 필요, 최대 500자)을 함께 보낸다. 사유는 운영 이력에만 남긴다. 일반 보고로 이미 처리한 결과나 이의 확인 중인 건을 덮어쓸 수 없다.
+
+**보고 직후 결과 예**
+
+```json
+{
+  "id": "5faf8cf3-564f-44ce-8114-a99431fa1dce",
+  "matchNo": 123456,
+  "status": "AWAITING_CONFIRMATION",
+  "confirmDueAt": "2026-12-24T06:00:00Z",
+  "confirmedAt": null,
+  "message": "강사가 기한까지 답하지 않으면 채용으로 확정돼요."
+}
+```
+
+| `status` | 의미 |
+| --- | --- |
+| `PENDING` | 면접 진행 후 최초 보고 전 |
+| `UNDECIDED` | 원장이 아직 결정하지 않음 |
+| `AWAITING_CONFIRMATION` | 채용 보고 후 강사 확인 대기. 확인 기한은 기본 48시간 |
+| `UNDER_REVIEW` | 이의 접수 후 운영자 확인 중 |
+| `HIRED` / `NOT_HIRED` | 채용 확정 / 미채용 종료 |
+
+`HIRING_CONFIRM_REQUEST` 알림은 매칭 ID로 결과 상세에 연결한다. 확인 대기라면 `confirmDueAt`과 `message`를 함께 표시한다. 화면에서 2일을 직접 계산하지 않는다. 기한은 `baton.matching.hiring-confirm-period`(기본 `P2D`), 결정 전 안내는 `baton.matching.hiring-reminder-delay`(기본 `P3D`)로 조절한다.
+
+## 채용 확인과 이의 처리
+
+### 강사 응답
+
+`POST /api/v1/interviews/{id}/hiring-response`에서 해당 강사만 `CONFIRM`(확인) 또는 `DISPUTE`(이의)를 보낸다. 응답 모양은 [채용 결과](#채용-결과)와 같다.
+
+```json
+{ "answer": "DISPUTE" }
+```
+
+| 상황 | 결과와 공개 범위 |
+| --- | --- |
+| 기한 전 확인 | `HIRED`로 매칭을 닫고 유효한 양측 동의를 유지한다. |
+| 기한 전 이의 | `UNDER_REVIEW`로 전환하고 양측 동의를 즉시 종료한다. 원장에게 이의 접수를 알린다. |
+| 기한 정각부터 무응답 | 원래 확인 기한에 채용으로 확정한다. 정기 실행이 늦어도 조회에는 확정 결과가 보인다. 뒤늦은 이의는 `409`이며 확정은 유지한다. |
+| 미채용·아직 결정 전 | 확인 대상이 아니므로 `409`다. |
+
+같은 응답을 재전송해도 알림은 한 번만 만든다. 반대 응답이나 운영자 결정 이후의 이의는 거부한다. 채용 확정 후 학원을 제외하면 채용 기록은 보존하고 양측 동의만 종료한다. 제외를 해제해도 이전 동의로 상대 정보를 볼 수 없다.
+
+### 운영자 처리
+
+1. `GET /api/v1/admin/hiring-disputes?size=10`에서 미처리 건의 `id`, `matchNo`, `reportedAt`, `disputedAt`을 확인한다. 매칭 ID 오름차순이며 `cursor`와 `size`는 결과 목록과 같다. 조회는 처리 상태를 바꾸지 않는다.
+2. 양측에 사실을 확인한 다음에만 `POST /api/v1/admin/hiring-disputes/{id}/resolve`로 결과를 제출한다. `id`는 매칭 ID다.
+
+```json
+{
+  "bothChecked": true,
+  "outcome": "NOT_HIRED",
+  "grounds": "양측 모두 근무를 시작하지 않았다고 확인함"
+}
+```
+
+3. `bothChecked`는 반드시 참이어야 한다. `outcome`은 `HIRED` 또는 `NOT_HIRED`, `grounds`는 공백만으로 작성할 수 없고 최대 1,000자다. 확인 방법과 결론을 기록하되 이름과 연락처는 적지 않는다.
+4. 처리자·시각·근거·결론은 운영자 전용 이력에 남는다. 양측에는 결과만 알린다. 같은 운영자가 동일 결정을 반복하면 기존 결과를 돌려주고 다른 결정은 `409`다. 이미 끝난 모집과 동의는 복원하지 않는다.

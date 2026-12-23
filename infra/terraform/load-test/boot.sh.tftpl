@@ -1,0 +1,26 @@
+#!/bin/bash
+# 작업 도중 제어 연결을 잃었을 때의 안전장치다. 최종 정리는 별도 destroy로 확인한다.
+set -euo pipefail
+shutdown -P +55
+export DEBIAN_FRONTEND=noninteractive
+if ! snap list amazon-ssm-agent >/dev/null 2>&1; then
+    snap install amazon-ssm-agent --classic
+fi
+snap start --enable amazon-ssm-agent
+apt-get -o Acquire::Retries=4 update
+apt-get -o Acquire::Retries=4 install -y --no-install-recommends curl jq
+%{ if role == "target" ~}
+apt-get -o Acquire::Retries=4 install -y --no-install-recommends docker.io docker-compose-v2
+systemctl enable --now docker
+docker compose version
+snap install aws-cli --classic
+%{ else ~}
+# Mac의 사전 검사와 같은 k6 버전을 사용한다. 공식 릴리스의 파일 해시와 다르면 기동하지 않는다.
+cd /run
+curl -fsSL --retry 3 https://github.com/grafana/k6/releases/download/v2.3.0/k6-v2.3.0-linux-amd64.tar.gz -o k6.tar.gz
+echo '39c3117b6af817592dcd0ce4242105c0a7af10948c2a425306f0be8f7a8a8ab1  k6.tar.gz' | sha256sum -c -
+tar -xzf k6.tar.gz k6-v2.3.0-linux-amd64/k6
+install -m 0755 k6-v2.3.0-linux-amd64/k6 /usr/local/bin/k6
+/usr/local/bin/k6 version
+%{ endif ~}
+touch /run/baton-load-${role}

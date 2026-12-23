@@ -1,18 +1,40 @@
 #!/bin/bash
 # 새 프로젝트와 임시 CA를 사용한다. 실제 DNS, SES, 회원 데이터에 접근하지 않는다.
 set -euo pipefail
-[[ $# == 2 ]] || { echo "check-https.sh <backend-image> <frontend-image>" >&2; exit 2; }
+[[ $# == 2 || ( $# == 3 && $3 =~ ^--(recovery|load-local|load-local-full|load-ec2|rebuild-seed|rebuild)$ ) ]] || {
+    echo "check-https.sh <backend-image> <frontend-image> [--recovery|--load-local|--load-local-full|--load-ec2|--rebuild-seed|--rebuild]" >&2
+    exit 2
+}
+# 로컬 소켓만 사용한다. 원격 Docker에서 장애 시험이나 임시 경로 마운트를 시도하지 않는다.
+[[ ${DOCKER_HOST:-unix://} == unix://* && $(docker context inspect --format '{{.Endpoints.docker.Host}}') == unix://* ]] ||
+    { echo '로컬 Docker 소켓이 필요합니다.' >&2; exit 2; }
+docker image inspect "$1" "$2" >/dev/null
+export NO_PROXY='*' no_proxy='*'
 cd "$(dirname "$0")/../../.."
 source infra/scripts/https/certificate.sh
 source infra/scripts/https/site.sh
-root=$(mktemp -d /tmp/baton-https.XXXXXXXX)
+# EC2에서만 일회용 데이터 디스크를 사용한다. 운영 서버나 루트 디스크로 대체하지 않는다.
+base=/tmp
+if [[ ${3:-} == --load-ec2 ]]; then
+    [[ -f /run/baton-load-target && ! -e /opt/baton && $(hostname -I) == *"10.74.3.10 "* ]]
+    mountpoint -q /data
+    base=/data
+fi
+if [[ ${3:-} == --rebuild* ]]; then
+    [[ -d ${BATON_REBUILD_DIR:?} && ! -L $BATON_REBUILD_DIR && ! -e /opt/baton ]]
+    if [[ -f /run/baton-rebuild ]]; then
+        mountpoint -q /data
+        base=/data
+    fi
+fi
+root=$(mktemp -d "$base/baton-https.XXXXXXXX")
 home=$root
 app_project=baton-tls-$(openssl rand -hex 6)
 data_project=$app_project-data
 export BATON_POSTGRES_DATA_DIR=$root/postgres BATON_TLS_DIR=$root/nginx
 export BATON_DATA_NETWORK=$data_project-internal
 export BATON_BACKEND_IMAGE=$1 BATON_FRONTEND_IMAGE=$2
-export BATON_SES_ENABLED=false BATON_SIGNUP_ENABLED=true
+export BATON_SES_ENABLED=false BATON_SES_USERNAME="" BATON_SES_PASSWORD="" BATON_SIGNUP_ENABLED=true
 export CURL_CA_BUNDLE=$root/ca.crt SSL_CERT_FILE=$root/ca.crt
 read -r BATON_TLS_PORT BATON_HTTP_PORT BATON_REDIRECT_PORT < <(python3 -c '
 import socket
@@ -27,15 +49,20 @@ BATON_JWT_PRIVATE_KEY=$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:
     openssl pkcs8 -topk8 -nocrypt -outform DER | openssl base64 -A)
 export BATON_JWT_PRIVATE_KEY
 
-# 임시 프로젝트의 컨테이너가 완전히 내려간 뒤에만 테스트 데이터를 삭제한다.
+paused_redis=
+# 응답 지연 시험 중 중단돼도 같은 임시 Redis만 해제한 뒤 정리한다.
 cleanup() {
+    if [[ -n $paused_redis ]]; then docker unpause "$paused_redis" >/dev/null 2>&1 || true; fi
     app down --timeout 10 >/dev/null || return 1
     data down --timeout 15 >/dev/null || return 1
-    if [[ $root =~ ^/tmp/baton-https[.][a-zA-Z0-9]{8}$ ]]; then rm -rf -- "$root"; fi
+    if [[ $root =~ ^/(tmp|data)/baton-https[.][a-zA-Z0-9]{8}$ ]]; then rm -rf -- "$root"; fi
 }
 trap cleanup EXIT
-trap 'echo "HTTPS 검사 실패 (행 $LINENO)" >&2' ERR
+set -E
+trap 'echo "HTTPS 검사 실패 (${BASH_SOURCE[0]}:$LINENO)" >&2' ERR
 mkdir "$root/postgres" "$root/state" "$root/nginx"
+# PostgreSQL 18은 권한을 낮춘 뒤 마운트 지점을 통과한다. 바깥 임시 폴더와 실제 PGDATA는 0700이다.
+chmod 0755 "$root/postgres"
 echo local-https-verify-google-123456 > "$root/state/google-site-verification"
 openssl req -new -newkey rsa:2048 -nodes -x509 -days 2 -subj '/CN=Baton Test CA' \
     -addext basicConstraints=critical,CA:TRUE -keyout "$root/ca.key" -out "$root/ca.crt" 2>/dev/null
@@ -48,7 +75,7 @@ test_pair() {
         -keyout "$folder/privkey.pem" -out "$root/server.csr" 2>/dev/null
     openssl x509 -req -in "$root/server.csr" -CA "$root/ca.crt" -CAkey "$root/ca.key" \
         -set_serial "$2" -days 1 -out "$folder/fullchain.pem" \
-        -extfile <(echo 'subjectAltName=DNS:baton26.kr,DNS:www.baton26.kr') 2>/dev/null
+        -extfile <(echo 'subjectAltName=DNS:baton26.kr,DNS:www.baton26.kr,DNS:load.baton.invalid') 2>/dev/null
     cat "$folder/fullchain.pem" "$folder/privkey.pem" > "$root/$1.pem"
     chmod 644 "$root/$1.pem"
 }
@@ -57,6 +84,11 @@ test_pair second 2
 chmod 755 "$root/nginx"
 activate_pair "$root/first.pem"
 start_base
+if [[ ${3:-} == --rebuild ]]; then
+    # 격리된 복원본으로부터 전달받은 구조와 공개 자료만 빈 앱 DB에 가져온다.
+    source infra/scripts/tests/rebuild/import.sh
+    import_catalog
+fi
 app up -d --wait --wait-timeout 150 --no-deps backend frontend
 backend_id=$(app ps -q backend)
 data_ids=$(data ps -q | sort)
@@ -65,6 +97,16 @@ proxy_id=$(app ps -q nginx)
 # 포트 범위, 프록시 대상과 기존 배포 검사까지 확인한다.
 docker inspect --format '{{json .NetworkSettings.Ports}}' "$proxy_id" |
     jq -e '[.[][]? | .HostIp] == ["127.0.0.1","127.0.0.1","127.0.0.1"]' >/dev/null
+frontend_id=$(app ps -q frontend)
+pg_id=$(data ps -q postgres)
+redis_id=$(data ps -q redis)
+# 네 서비스는 호스트에 포트를 열지 않으며 DB 전용망에는 백엔드와 두 저장소만 붙는다.
+docker inspect --format '{{json .NetworkSettings.Ports}}' "$backend_id" "$frontend_id" "$pg_id" "$redis_id" |
+    jq -se 'length == 4 and all(.[]; [.[][]?] == [])' >/dev/null
+docker network inspect "$BATON_DATA_NETWORK" |
+    jq -e --arg api "$backend_id" --arg pg "$pg_id" --arg redis "$redis_id" \
+        '.[0] | .Internal and ((.Containers | keys) == ([$api,$pg,$redis] | sort))' >/dev/null
+echo 'Nginx만 로컬에 공개, PostgreSQL·Redis 전용망 분리 확인'
 probe_deployment backend
 # 임시 DB에서만 테스트용 메일 토큰을 설정한다. 실제 SES, 별도 운영 쿠키 및 외부 DNS는 사용하지 않는다.
 [[ $data_project == baton-tls-*-data && $BATON_POSTGRES_DATA_DIR == "$root/postgres" ]]
@@ -85,6 +127,7 @@ test_challenge() {
     local purpose=$1 email=$2 token id
     token=$(openssl rand -hex 22)
     token=${token:0:43}
+    printf '%s\n' "$token" >> "$root/markers"
     id=$(data exec -T postgres psql -qAt -U postgres -d baton -v ON_ERROR_STOP=1 <<SQL
 UPDATE auth_challenge SET secret_digest = sha256(convert_to('$token','UTF8'))
  WHERE purpose='$purpose' AND lower(target)=lower('$email') AND consumed_at IS NULL
@@ -107,9 +150,34 @@ check_reset() {
     echo '재설정 완료, 링크 재사용 거부 및 해당 회원의 세션만 만료 확인'
 }
 
+# 시험용 쿠키 셋을 로그 검사용으로만 기록한다. 파일은 임시 프로젝트와 함께 삭제한다.
+record_test_cookies() {
+    awk '$6 ~ /^__Host-baton-(access|refresh|csrf)$/ && length($7) {
+        print $7
+        seen[$6] = 1
+    }
+    END {exit !(seen["__Host-baton-access"] && seen["__Host-baton-refresh"] && seen["__Host-baton-csrf"])}' \
+        "$1" >> "$root/markers"
+}
+
+# 세션 소실 뒤에도 같은 계정으로 처음부터 로그인할 수 있어야 한다.
+login_test_member() {
+    local jar="$root/$1.cookies" csrf json name flag cookie
+    json=$(jq -nc --arg email "$1@example.test" '{email:$email,password:"baton-local-only"}')
+    csrf=$("${client[@]}" -c "$jar" "$www/api/v1/auth/csrf" | jq -er '.token')
+    printf '%s\n' "$csrf" >> "$root/markers"
+    expect_post 200 auth/login "$json" -H "X-XSRF-TOKEN: $csrf" -b "$jar" -c "$jar" -D "$root/login.headers"
+    for name in access refresh; do
+        cookie=$(grep -i "^set-cookie: __Host-baton-$name=" "$root/login.headers")
+        for flag in 'Path=/' Secure HttpOnly SameSite=Lax; do [[ $cookie == *"$flag"* ]]; done
+        [[ $cookie != *Domain=* ]]
+    done
+    record_test_cookies "$jar"
+}
+
 # 실제 메일 없이 가입부터 로그인까지 동일한 API를 통과한다.
 signup_and_login() {
-    local role=$1 email="$1@example.test" jar="$root/$1.cookies" csrf json
+    local role=$1 email="$1@example.test" json
     json=$(jq -nc --arg email "$email" --arg role "$role" \
         '{email:$email, role:$role, password:"baton-local-only", agreedTerms:[
         {type:"SERVICE_TERMS",version:"0.1"},{type:"PRIVACY_POLICY",version:"0.1"}]}')
@@ -117,23 +185,55 @@ signup_and_login() {
     expect_post 204 email-verifications/confirm "$(test_challenge EMAIL_VERIFY "$email")"
     json=$(jq -c '{email,password}' <<<"$json")
     expect_post 403 auth/login "$json"
-    csrf=$("${client[@]}" -c "$jar" "$www/api/v1/auth/csrf" | jq -er '.token')
-    expect_post 200 auth/login "$json" -H "X-XSRF-TOKEN: $csrf" -b "$jar" -c "$jar"
+    login_test_member "$role"
 }
 
 # 사용자별 세션을 교차 검사한다. 인증서 갱신 후에도 같은 기기로 유지되는지 재검사한다.
 check_accounts() {
     local role
     for role in OWNER INSTRUCTOR; do
-        "${client[@]}" -fb "$root/$role.cookies" "$www/api/v1/auth/me" |
-            jq -e --arg role "$role" '.role == $role' >/dev/null
+        "${client[@]}" -fb "$root/$role.cookies" -D "$root/me.headers" "$www/api/v1/auth/me" |
+            jq -e --arg role "$role" --arg id "$(cat "$root/$role.id")" \
+                'keys == ["id","role"] and .role == $role and .id == $id' >/dev/null
+        grep -qi '^cache-control: .*private.*no-store' "$root/me.headers"
     done
 }
 
+# 최초 가입 결과를 DB에서 읽어 세션 조회와 대조한다. 복구 후에도 같은 두 ID여야 한다.
+remember_test_accounts() {
+    local role id
+    for role in OWNER INSTRUCTOR; do
+        id=$(data exec -T postgres psql -qAt -U postgres -d baton -v ON_ERROR_STOP=1 \
+            -c "SELECT account_id FROM auth_identity
+                WHERE provider='EMAIL' AND provider_subject=lower('$role@example.test')")
+        [[ $id =~ ^[0-9a-f-]{36}$ ]]
+        printf '%s\n' "$id" > "$root/$role.id"
+    done
+    [[ $(cat "$root/OWNER.id") != "$(cat "$root/INSTRUCTOR.id")" ]]
+}
+
+printf '%s\n' 'example.test' 'baton-local-only' 'baton-local-new-password' 'query-test-private' > "$root/markers"
 signup_and_login OWNER
 signup_and_login INSTRUCTOR
+remember_test_accounts
 check_accounts
 echo '원장과 강사 가입, 테스트용 이메일 인증, CSRF 없는 로그인 거부와 세션 격리 확인'
+if [[ ${3:-} == --rebuild-seed ]]; then
+    # 로컬 예행연습에만 쓸 가상 회원이 담긴 원본을 만든다.
+    [[ ! -e /run/baton-rebuild && ! -e $BATON_REBUILD_DIR/seed ]]
+    data exec -T postgres pg_dump -Fc --no-owner --no-acl -U postgres baton > "$BATON_REBUILD_DIR/seed"
+    exit 0
+elif [[ ${3:-} == --rebuild ]]; then
+    "${client[@]}" -fb "$root/OWNER.cookies" "$www/api/v1/regions" | jq -e '.items[0].level == "SIDO"' >/dev/null
+    check_accounts
+    echo 'REBUILD_WEB_OK'
+    exit 0
+fi
+if [[ ${3:-} == --load-* ]]; then
+    source "$bundle/scripts/tests/load/target.sh"
+    serve_load_test "$3"
+    exit 0
+fi
 serving "$root/first/fullchain.pem"
 activate_pair "$root/second.pem"
 serving "$root/second/fullchain.pem"
@@ -146,6 +246,10 @@ grep -q 'cannot load certificate' "$root/expected-failure"
 serving "$root/second/fullchain.pem"
 cmp -s "$root/nginx/site.pem" <(cat "$root/second/fullchain.pem" "$root/second/privkey.pem")
 check_accounts
+if [[ ${3:-} == --recovery ]]; then
+    source infra/scripts/tests/recovery.sh
+    check_recovery
+fi
 check_reset
 # 같은 IP에서 잘못된 인증 요청을 반복하면 거절한다. 조회와 다른 경로는 계속 동작해야 한다.
 for attempt in {1..24}; do
@@ -155,10 +259,23 @@ for attempt in {1..24}; do
 done
 [[ $status == 429 ]]
 echo '인증 쓰기 요청의 과도한 반복 거절 확인'
-if app logs --no-log-prefix nginx 2>&1 | grep -E 'example[.]test|google-site-verification|XSRF|/api/|role=owner|__Host-baton-' >/dev/null; then
+"${client[@]}" -fsS -o /dev/null "$www/guide?role=owner&probe=query-test-private"
+proxy_log=$(app logs --no-log-prefix nginx 2>&1)
+grep -q 'upstream=' <<<"$proxy_log"
+if grep -Ei 'google-site-verification|XSRF|/api/|role=owner|__Host-baton-' <<<"$proxy_log" >/dev/null; then
     echo "요청 정보가 프록시 로그에 남았습니다." >&2
     exit 1
 fi
+app_log=$(app logs --no-log-prefix backend frontend 2>&1)
+[[ -n $app_log && -s $root/markers ]]
+if grep -iF -f "$root/markers" <<<"$proxy_log"$'\n'"$app_log" >/dev/null; then
+    echo '테스트 이메일, 암호, 쿠키 또는 쿼리 값이 앱 로그에 남았습니다.' >&2
+    exit 1
+elif [[ $? != 1 ]]; then
+    echo '로그 대조에 실패했습니다.' >&2
+    exit 1
+fi
+echo '프록시와 두 앱 로그에서 시험용 개인정보·인증값 미검출'
 [[ $proxy_id == "$(app ps -q nginx)" ]]
 echo 'Nginx 교체 없이 인증서 변경 및 잘못된 파일 복귀 확인'
 bash "$bundle/scripts/https/probe.sh" all "$home/state/google-site-verification"

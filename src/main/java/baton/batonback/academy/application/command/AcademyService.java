@@ -81,7 +81,8 @@ public class AcademyService {
 
     /** 최초 제출 이력이 있으면 어떤 상태에서도 원장이 삭제할 수 없다. */
     public void delete(CurrentUser user, UUID id, Long version) {
-        var academy = get(user, id);
+        // 초안 작성 중이라면 그 결과까지 확인한 뒤 삭제 가능 여부를 판단한다.
+        var academy = repository.forDeletion(id, user.require("OWNER"));
         academy.expect(version);
         if (academy.status() != ReviewStatus.NOT_SUBMITTED || repository.latest(id).isPresent()) {
             throw new BusinessException(CommonErrorCode.STATE_CONFLICT);

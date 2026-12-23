@@ -1,0 +1,20 @@
+[Unit]
+Description=Baton operating metrics and safe log counts
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+# 데이터 디스크나 Docker가 내려가도 수집기가 장애를 보고할 수 있어야 한다.
+Type=oneshot
+StateDirectory=baton-monitoring
+StateDirectoryMode=0700
+UMask=0077
+LimitCORE=0
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+Environment=PATH=/usr/local/bin:/usr/bin:/bin:/snap/aws-cli/current/bin
+Environment=AWS_MAX_ATTEMPTS=2
+ExecStart=/usr/bin/env python3 -B /opt/baton/monitoring/collector.py --publish
+TimeoutStartSec=55s

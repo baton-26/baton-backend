@@ -97,3 +97,56 @@ bash infra/scripts/tests/check-rollout.sh baton-back:stage3 baton-front:stage3
 ```
 
 [통합 시험](tests/check-rollout.sh)은 잠금, 첫 실패, 독립 교체, 같은 이미지에서 가입 닫기·열기, 실패 복귀 후 다시 닫기, 데이터 컨테이너와 Redis 키 유지를 확인한다. [가입 화면](https://github.com/baton-26/baton-frontend/pull/85)의 버튼과 실제 API 응답을 함께 대조한다. 별도 DB에서만 회원을 생성하고 SES 발송을 끈다. 세 번째 인수로 가입 설정 도입 전의 백엔드 이미지를 주면 구버전으로 복귀할 수 없을 때 백엔드만 중지하는 동작까지 확인한다. Terraform 모의 검사는 [인프라 안내](../terraform/README.md)를 따른다.
+
+### 7-4-1 보안 점검과 7-4-2 장애 복구 시험
+
+로컬 Docker에서 시험할 두 커밋으로 이미지를 먼저 빌드한다. [HTTPS 시험](https/README.md#로컬-리허설)에서 사용하는 OpenSSL 3과 로컬 Unix 소켓이 필요하다. 다음은 이미지 이름의 예다.
+
+```bash
+bash infra/scripts/tests/check-https.sh baton-back:check baton-front:check --recovery
+bash infra/scripts/tests/check-rollout.sh baton-back:check baton-front:check
+```
+
+첫 명령에서 `--recovery`를 빼면 서비스 중단 시험을 생략한다. 두 명령은 별도 프로젝트를 만들고 각자 정리한다. 운영용 환경 파일과 실제 메일은 사용하지 않는다.
+
+| 시험 | 통과 조건 |
+| --- | --- |
+| 웹과 데이터 접근 | Nginx만 로컬 포트를 사용한다. 내부 데이터 네트워크에는 백엔드·PostgreSQL·Redis만 연결된다. 비로그인 요청과 CSRF 값이 빠진 로그인을 거부한다. |
+| 회원 정보 | 원장과 강사가 각자 자신의 ID·역할만 받는다. 로그인 쿠키의 보호 속성과 캐시 금지를 확인한다. 프록시와 두 앱 로그에 시험용 이메일·암호·쿠키 값·쿼리 표식이 남지 않는다. |
+| 백엔드·DB | 격리된 컨테이너 안에서 JVM에 TERM, PostgreSQL에 QUIT를 차례로 보낸다. 각 서비스는 동일 컨테이너에서 한 번 자동 재시작하고, 두 계정의 기존 쿠키로 같은 ID와 역할을 조회할 수 있어야 한다. |
+| Redis 응답 지연 | Redis를 일시 정지하면 로그인 상태 조회와 재발급은 503을 반환하고 쿠키는 그대로다. 정지 해제 후 기존 로그인과 재발급이 동작한다. |
+| Redis 재시작 | 메모리의 로그인 기록이 사라진 뒤 이전 쿠키로 조회·재발급하면 401을 받는다. 새 로그인은 가능하다. |
+| 배포 실패 | 두 번째 명령에서 잘못된 이미지를 배포하면 해당 앱만 직전 정상 이미지로 돌아온다. |
+
+[복구 시험](tests/recovery.sh)은 실행 직전에 임시 프로젝트와 컨테이너의 소속을 대조한다. 재시작 횟수와 Docker 상태 검사를 최대 120초 기다린 뒤 HTTPS 요청을 확인한다. 출력 시간에는 상태 검사 주기가 포함된다. 실제 EC2 중단 시간이나 복구 보장 시간으로 해석하지 않는다.
+
+### 7-4-3 k6 부하 시험
+
+기존 HTTPS 검사에 쓰는 두 이미지와 로컬 k6를 준비한다. 시험 코드의 Python 검사는 외부 연결을 사용하지 않는다.
+
+```bash
+python3 -B -m unittest discover -s infra/scripts/tests/load
+bash infra/scripts/tests/check-https.sh baton-back:check baton-front:check --load-local
+bash infra/scripts/tests/check-https.sh baton-back:check baton-front:check --load-local-full
+```
+
+첫 번째 Docker 실행은 2명으로 10초간 조회한다. 두 번째는 아래 전체 시나리오다. 두 시험 모두 자동으로 별도 프로젝트를 만들고 종료한다. 개인 k6 설정과 프록시를 비우고, 전용 호스트 `load.baton.invalid`를 루프백으로 지정한다. 로컬 k6에서만 임시 인증서 검증을 끄며, [EC2 시험](../terraform/load-test/README.md)은 사설 IP를 고정하고 임시 CA를 검증한다. 리디렉션을 따라가지 않는다.
+
+1. 원장과 강사의 임시 가입·인증을 확인한다. 새 DB에서 두 가상 계정을 바탕으로 서로 다른 ID를 가진 회원을 준비한다. 운영 데이터와 메일 발송은 사용하지 않는다.
+2. k6는 CSRF 토큰을 받은 뒤 회원별로 로그인하고 각자의 세션을 유지한다. 한 IP의 인증 제한을 지키도록 로그인 사이에 2.05초 쉰다. 로그인 POST 지연은 따로 기록한다.
+3. 10명, 50명, 100명까지 각각 10초간 늘리고 60초간 유지한다. 각 사용자는 홈, 역할별 이용 안내, 내 정보, 지역 목록을 번갈아 조회한다. 요청 사이에 0.8~1.2초 쉰다. 브라우저의 정적 파일 로드와 화면 렌더링은 포함하지 않는다.
+4. [시나리오](tests/load/scenario.js)는 HTTP 상태 외에도 회원 ID·역할과 지역 응답을 확인한다. 유지 구간별 조회 수를 60으로 나눠 초당 요청 수를 구한다. 응답 시간은 전송부터 수신 완료까지의 k6 요청 시간이다. p95는 요청의 95%가 그 시간 안에 끝났다는 뜻이다.
+5. 초기 통과 기준은 유지 구간별 오류율 1% 미만, 전체 조회 p95 1초 미만, 조회 수가 인원수의 4배 이상이다. 준비 후 누적 조회 오류율이 5% 이상이면 조기 종료한다. 이 수치는 시험 기준이며 서비스 보장치로 사용하지 않는다. EC2는 같은 측정 구간에서 [두 서버의 CPU와 가용 메모리](tests/load/sample.py)를 2초마다 확인한다.
+
+### 7-4-4 재구축 예행연습
+
+Docker, Compose v2, Python 3.10 이상, AWS CLI v2, jq와 OpenSSL을 사용한다. 저장소 루트에서 양쪽 release 커밋으로 빌드한 로컬 이미지 이름을 넘긴다. 실제 AWS 계정 설정은 MinIO에 전달되지 않는다.
+
+```bash
+python3 -B -m unittest discover -s infra/scripts/tests/rebuild
+docker pull "$(cd infra/scripts/backup && python3 -B -c 'from postgres import IMAGE;print(IMAGE)')"
+docker pull "$(cd infra/scripts/backup && python3 -B -c 'from drill import MINIO;print(MINIO)')"
+python3 -B infra/scripts/tests/rebuild/local.py "${BACKEND_IMAGE:?}" "${FRONTEND_IMAGE:?}"
+```
+
+가상 회원 두 명을 가진 임시 DB를 생성하고 백업 후에만 추가한 지역 행으로 WAL 재생을 확인한다. 원본 DB가 사라진 뒤 새 DB로 구조와 공개 데이터만 옮긴다. 회원 테이블이 비어 있는지 확인한 다음 일회용 인증서와 새 계정으로 로그인·세션 분리와 지역 API를 검증한다. 실제 S3와 ECR은 [승인된 AWS 재구축 훈련](../terraform/rebuild/README.md)에서만 사용한다.

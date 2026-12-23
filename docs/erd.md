@@ -1,8 +1,8 @@
 # 바톤 ERD v3
 
-최종 수정: 2026-12-19 · PostgreSQL · 테이블 29개, 칸 304개, 외래 키 59개
+설계 도면 기준일 2026-12-19 · 구현 설명 갱신 2026-12-22 · PostgreSQL · 테이블 29개, 칸 304개, 외래 키 59개
 
-이 문서는 [ERDCloud의 바톤 MVP v3](https://www.erdcloud.com/d/Mpda2qQJioX3scryQ)에서 내용을 그대로 가져와 만들었습니다. 원본은 ERDCloud이며, 둘이 다르면 ERDCloud를 기준으로 합니다. 실제 DB를 만드는 스크립트가 아니라 설계 도면입니다.
+이 문서는 [ERDCloud의 바톤 MVP v3](https://www.erdcloud.com/d/Mpda2qQJioX3scryQ)의 설계 도면을 바탕으로 작성했습니다. 표의 집계는 원본 설계 기준이며, 단계별 구현 내용과 알림·이력 값은 백엔드 기준으로 덧붙였습니다. 실제 테이블은 [Flyway 마이그레이션](../src/main/resources/db/migration)에서 확인할 수 있습니다.
 
 서비스 소개는 [프로젝트 개요](project-overview.md), 기능 목록은 [기능 요구사항](functional-requirements.md), 처리 흐름은 [시퀀스 다이어그램](sequence/README.md)을 봅니다.
 
@@ -544,7 +544,7 @@ erDiagram
 | `case_id` | 매칭 ID | UUID | FK → `match_case.id` | 선택 | 제약: `CHECK (num_nonnulls(case_id, job_request_id) = 1)` |
 | `job_request_id` | 구인 ID | UUID | FK → `job_request.id` | 선택 | 매칭 없이 공고에만 남기는 이력일 때 채웁니다.<br>제약: `CHECK (num_nonnulls(case_id, job_request_id) = 1)` |
 | `actor_id` | 기록자 ID | UUID | FK → `account.id` | 선택 |  |
-| `event_type` | 사건 종류 | TEXT |  | 필수 | 화면에서 확인한 값: RECOMMENDED(익명 추천 도착) / CONDITION_VIEWED(추천 조건 확인) / REPORTED(신고 접수) / OPERATOR_NOTICE(운영 안내 전송) / INTERNAL_MEMO(내부 메모). 2026-12-17에 추가한 값: EXCLUDED_AUTO_CLOSED(강사의 학원 제외로 매칭 자동 종료. 열람 범위는 항상 OPERATOR_ONLY) / HIRING_DISPUTED(채용 이의 접수) / HIRING_DISPUTE_RESOLVED(운영자 최종 결정. OPERATOR_ONLY로 담당자, 시각, 근거와 결과 기록). 나머지는 구현하면서 추가합니다. |
+| `event_type` | 사건 종류 | TEXT |  | 필수 | 화면에서 확인한 값: RECOMMENDED(익명 추천 도착) / INTENT_RECORDED(첫 희망, 운영자 전용) / MATCHED(면접 조율 시작) / SLOTS_PROPOSED(후보 제시) / SLOTS_EXPIRED(후보 전체 만료 안내) / SLOT_SELECTED(강사 선택) / OTHER_SLOTS_REQUESTED(다른 후보 요청) / INTERVIEW_CONFIRMED(일정 확정) / INTERVIEW_RESCHEDULED(재조율) / INTERVIEW_CANCELLED(직접 취소) / INTERVIEW_PLACE_CHANGED(장소 변경) / MATCH_ENDED(일반 종료) / CONDITION_VIEWED(추천 조건 확인) / REPORTED(신고 접수) / OPERATOR_NOTICE(운영 안내 전송) / INTERNAL_MEMO(내부 메모). 2026-12-17에 추가한 값: EXCLUDED_AUTO_CLOSED(강사의 학원 제외로 매칭 자동 종료. 열람 범위는 항상 OPERATOR_ONLY) / INTERVIEW_ATTENDANCE(회차별 진행 여부) / HIRING_REPORTED(결과 보고·변경) / RESULT_RECORD_REQUEST(결정 전 안내) / HIRING_CONFIRMED(강사 확인) / HIRING_AUTO_CONFIRMED(기한 무응답) / HIRING_DISPUTED(채용 이의 접수) / HIRING_DISPUTE_RESOLVED(운영자 최종 결정. OPERATOR_ONLY로 담당자, 시각, 근거와 결과 기록). 나머지는 구현하면서 추가합니다. |
 | `visibility` | 열람 범위 | TEXT |  | 필수 | PARTIES(당사자에게 보임) / OPERATOR_ONLY(운영자만) |
 | `occurred_at` | 발생 시각 | TIMESTAMPTZ |  | 필수 |  |
 | `details` | 사건별 내용 | JSONB |  | 필수 |  |
@@ -566,38 +566,44 @@ erDiagram
 
 #### interview (첫 면접)
 
-한 매칭의 첫 면접 한 건입니다. 양쪽이 모두 면접을 희망한 시점(match_round.outcome = MATCHED)에 일정 조율 중(SCHEDULING) 상태로 만듭니다. 후보 시간, 선택한 후보, 재조율 회차를 구분합니다. match_case가 다시 추천되어 이 줄을 다시 쓰면 schedule_version을 올리고 선택한 후보·확인 시각·진행 기록을 비웁니다.
+6-5에서 `case_id`, `state`, `schedule_version`을 만들고 [7-1 마이그레이션](../src/main/resources/db/migration/matching/V20261221222300__create_interview_slots.sql)에서 `venue`와 `interview_slot`을 추가합니다. 7-2에서는 강사 선택과 확인 시각을 함께 기록하고 아래 복합 외래 키로 후보의 매칭·회차를 검사합니다. [7-3 마이그레이션](../src/main/resources/db/migration/matching/V20261221234800__confirm_interview.sql)부터 확정 상태는 강사의 선택과 양측 확인 시각이 있어야 합니다. 재조율해도 최초 확정 시각은 보존합니다.
+
+한 매칭의 첫 면접 한 건입니다. 양쪽이 모두 면접을 희망한 시점(match_round.outcome = MATCHED)에 일정 조율 중(SCHEDULING) 상태로 만듭니다. 7-4에서 재조율하면 회차를 올리고 장소·선택·현재 확인 시각을 초기화합니다. 직접 취소는 면접을 `CANCELLED`, 매칭을 `CLOSED / INTERVIEW_CANCELLED`로 끝내고 추천 회차의 성사 기록과 지난 후보는 보존합니다. match_case가 다시 추천되어 이 줄을 다시 쓰면 schedule_version을 올리고 선택한 후보·확인 시각·진행 기록을 비웁니다.
 
 | 칸 | 뜻 | 타입 | 키 | 필수 | 설명 |
 | --- | --- | --- | --- | --- | --- |
 | `case_id` | 매칭 ID | UUID | PK<br>FK → `match_case.id` | 필수 |  |
 | `state` | 면접 상태 | TEXT |  | 필수 | SCHEDULING(일정 조율 중) / CONFIRMED(일정 확정) / CANCELLED(면접 전 한쪽이 직접 취소했거나 조건 변경으로 자동 취소. 강사가 학원을 제외해 취소된 면접도 이 값) / CLOSED(진행 여부 기록 뒤 종료) |
 | `schedule_version` | 일정 회차 | INTEGER |  | 필수 |  |
-| `selected_slot_id` | 선택한 후보 ID | UUID | FK → `interview_slot.id` | 선택 |  |
+| `selected_slot_id` | 선택한 후보 ID | UUID | FK → `interview_slot.id` | 선택 | 강사 확인 시각과 함께 저장합니다. 확정 전 시작한 후보는 다시 선택하지 못합니다. |
 | `owner_confirmed_at` | 원장 확정 시각 | TIMESTAMPTZ |  | 선택 |  |
 | `instructor_confirmed_at` | 강사 확정 시각 | TIMESTAMPTZ |  | 선택 |  |
 | `first_confirmed_at` | 최초 확정 시각 | TIMESTAMPTZ |  | 선택 |  |
 | `venue` | 면접 장소 | TEXT |  | 선택 | 원장이 정하는 면접 장소입니다. 비워 두면 공고를 등록한 학원의 주소(academy.address)를 씁니다. 카페나 화상 면접처럼 다른 장소를 적을 수 있습니다.<br>강사에게는 양쪽이 공개에 동의한 뒤에만 보여 줍니다. 면접 시간 전까지 원장이 바꿀 수 있고, 동의 뒤에 바꾸면 강사에게 알림만 보내며 동의를 다시 받지 않습니다. |
-| `held_status` | 면접 진행 여부 | TEXT |  | 선택 | HELD(진행함. 전화·화상 면접 포함) / NOT_HELD(진행하지 않음). 원장이 기록하며 운영자가 대신 기록할 수 있습니다. |
+| `held_status` | 면접 진행 여부 | TEXT |  | 선택 | HELD(진행함. 전화·화상 면접 포함) / NOT_HELD(진행하지 않음). 예정 종료 시각부터 원장 또는 운영자가 기록합니다. 재조율 시 이전 결과는 운영자 전용 INTERVIEW_ATTENDANCE 이력으로 보존하고 새 회차의 값은 비웁니다. |
 | `not_held_reason` | 미진행 사유 | TEXT |  | 선택 | CANCELLED(일정 취소) / NO_SHOW(상대가 참석하지 않음) / OTHER(기타). 진행하지 않음일 때 필수이며 이후 일정을 다시 잡거나 매칭을 종료합니다. |
 | `held_recorded_at` | 진행 여부 기록 시각 | TIMESTAMPTZ |  | 선택 |  |
 | `held_recorded_by` | 진행 여부 기록자 | UUID | FK → `account.id` | 선택 | 원장 또는 대신 기록한 운영자입니다. |
 
 #### interview_slot (면접 후보 일정)
 
-한 면접의 한 회차에서 제시한 후보 시간입니다. 제시된 후보를 ID로 선택합니다.
+한 면접의 한 회차에서 원장이 제시한 후보 3개입니다. [면접 API](interview-api.md)는 시작 전인 후보만 유효하다고 표시합니다. 현재 회차의 후보가 모두 만료되고 새로 제시할 때 회차를 올립니다. 재추천이 성사되면 지난 장소를 비우고 새 회차로 시작합니다.
+
+후보 제시 이력은 `SLOTS_PROPOSED`, 전체 만료 이력은 `SLOTS_EXPIRED`입니다. `progress_event.details`에는 일정 회차 번호만 담습니다. 만료 이력에는 매칭과 회차별 고유 인덱스를 두며 알림과 함께 저장합니다.
 
 | 칸 | 뜻 | 타입 | 키 | 필수 | 설명 |
 | --- | --- | --- | --- | --- | --- |
 | `id` | 후보 일정 ID | UUID | PK | 필수 | 제약: `UNIQUE (case_id, schedule_version, id)`<br>제약: `UNIQUE (case_id, id)` |
 | `case_id` | 면접의 매칭 ID | UUID | FK → `interview.case_id` | 필수 | 제약: `UNIQUE (case_id, schedule_version, id)`<br>제약: `UNIQUE (case_id, id)` |
 | `schedule_version` | 일정 회차 | INTEGER |  | 필수 | 제약: `UNIQUE (case_id, schedule_version, id)` |
-| `start_at` | 시작 시각 | TIMESTAMPTZ |  | 필수 |  |
-| `end_at` | 종료 시각 | TIMESTAMPTZ |  | 필수 |  |
+| `start_at` | 시작 시각 | TIMESTAMPTZ |  | 필수 | 미래의 정각 또는 30분. 이 시각부터 선택할 수 없습니다. |
+| `end_at` | 종료 시각 | TIMESTAMPTZ |  | 필수 | 정각 또는 30분이며 시작보다 최소 30분 늦습니다. 같은 면접과 회차에서 구간 중복을 금지합니다. |
 | `proposed_by` | 제시자 ID | UUID | FK → `account.id` | 필수 |  |
 | `created_at` | 제시 시각 | TIMESTAMPTZ |  | 필수 |  |
 
 #### disclosure_consent (정보 공개 동의)
+
+[7-5 마이그레이션](../src/main/resources/db/migration/matching/V20261221235800__create_disclosure_consent.sql)에서 매칭·후보 복합 외래 키와 매칭·당사자별 활성 동의 한 건 제약을 적용합니다. [동의 API](interview-api.md)의 `revision`은 해당 측의 종료 동의 수, `venueVersion`은 이 매칭의 장소 변경 이력 수입니다. 미리보기 검사에 쓰며 개인정보와 별도 버전 칸을 추가하지 않습니다.
 
 한 당사자가 특정 상대·일정·정보 버전에 대해 직접 동의한 기록입니다. 원장과 강사의 동의를 각각 저장합니다. 별도 열람 권한 테이블 없이 현재 양측 동의·일정·정보 버전과 이용 상태로 열람 가능 여부를 판단합니다. 면접 장소(interview.venue)를 바꾸는 것은 동의를 종료하지 않습니다. 채용 이의 접수 시 양측의 유효한 동의를 종료하며, 운영자 결정 뒤에도 복구하지 않습니다.
 
@@ -606,7 +612,7 @@ erDiagram
 | `id` | 공개 동의 ID | UUID | PK | 필수 |  |
 | `case_id` | 매칭 ID | UUID | FK → `match_case.id` | 필수 |  |
 | `side` | 동의자 측 | TEXT |  | 필수 | OWNER(원장) / INSTRUCTOR(강사) |
-| `slot_id` | 동의한 일정 ID | UUID | FK → `interview_slot.id` | 필수 |  |
+| `slot_id` | 동의한 일정 ID | UUID | 복합 FK | 필수 | `(case_id, slot_id)` → `interview_slot(case_id, id)` |
 | `fields` | 공개 허용 항목 | TEXT[] |  | 필수 | 동의할 때 화면에 보여 준 공개 항목 목록입니다. 첫 버전은 묶음 동의라 원장은 학원명·학원 연락처·면접 장소, 강사는 이름·연락처로 고정이며 항목을 고르는 기능은 없습니다. |
 | `notice_version` | 안내문 버전 | TEXT |  | 필수 |  |
 | `account_info_version` | 계정 정보 버전 | INTEGER |  | 필수 |  |
@@ -706,7 +712,7 @@ erDiagram
 | `actor_id` | 행위자 ID | UUID | FK → `account.id` | 선택 |  |
 | `target_type` | 대상 유형 | TEXT |  | 필수 |  |
 | `target_id` | 대상 ID | UUID |  | 필수 |  |
-| `action` | 행위 종류 | TEXT |  | 필수 |  |
+| `action` | 행위 종류 | TEXT |  | 필수 | 면접·채용은 VIEW_PRIVATE, RECORD_ATTENDANCE, REPORT_HIRING, CONFIRM_HIRING, DISPUTE_HIRING, RESOLVE_HIRING 등을 기록합니다. |
 | `purpose` | 처리 목적 | TEXT |  | 필수 |  |
 | `result` | 처리 결과 | TEXT |  | 필수 |  |
 | `occurred_at` | 발생 시각 | TIMESTAMPTZ |  | 필수 |  |
@@ -720,7 +726,7 @@ erDiagram
 | `id` | 알림 ID | UUID | PK | 필수 |  |
 | `recipient_id` | 수신자 ID | UUID | FK → `account.id` | 필수 | 제약: `UNIQUE (event_key, recipient_id)` |
 | `event_key` | 사건 중복방지 키 | TEXT |  | 필수 | 알림을 만든 사건의 ID와 알림 종류를 합친 값입니다(사건 ID 예: match_round.id, progress_event.id, verification_case.id, abuse_report.id). 같은 사건으로 같은 사람에게 알림이 두 번 만들어지지 않게 합니다.<br>제약: `UNIQUE (event_key, recipient_id)` |
-| `kind` | 알림 종류 | TEXT |  | 필수 | NEW_MATCH(추천 도착) / RECONFIRM_REQUEST(조건 변경 뒤 다시 응답 요청) / RESPONSE_DUE_SOON(응답 기한 하루 전) / SLOT_SELECT_REQUEST(면접 후보 시간 선택 요청) / INTERVIEW_CONFIRMED(면접 일정 확정) / CONDITION_CHANGE_NOTICE(조건 변경 안내. 면접은 그대로 진행) / INTERVIEW_PLACE_CHANGED(면접 장소 변경. 강사에게만 보냄) / INTERVIEW_CANCELLED(면접 취소) / RESULT_RECORD_REQUEST(채용 결과 기록 요청) / HIRING_CONFIRM_REQUEST(채용 기록 확인 요청. 원장이 채용을 기록하면 강사에게 보냄) / HIRING_DISPUTED(채용 이의 접수, 원장) / HIRING_DISPUTE_RESOLVED(운영자 최종 결과, 양측) / JOB_AUTO_PAUSED(모집 마감이 지나 모집 중지됨. 원장에게 보냄) / VERIFICATION_RESULT(학원 심사 결과) / PROFILE_CHECK(프로필 확인 필요). 나머지는 구현하면서 추가합니다.<br>자기가 한 일은 본인에게 알리지 않습니다. 상대가 한 일과 서버가 자동으로 처리한 일을 알립니다. |
+| `kind` | 알림 종류 | TEXT |  | 필수 | NEW_MATCH(추천 도착) / MATCHED(양측 희망으로 면접 조율 시작) / MATCH_ENDED(추천 종료) / RECONFIRM_REQUEST(조건 변경 뒤 다시 응답 요청) / RESPONSE_DUE_SOON(응답 기한 하루 전) / SLOT_SELECT_REQUEST(강사에게 면접 후보 시간 선택 요청) / SLOT_REPROPOSE_REQUEST(전체 만료 뒤 원장에게 새 후보 요청) / SLOT_SELECTED(강사의 시간 선택) / OTHER_SLOTS_REQUESTED(강사의 다른 일정 요청) / INTERVIEW_CONFIRMED(면접 일정 확정) / INTERVIEW_RESCHEDULED(재조율) / DISCLOSURE_READY(양측 동의 성립) / CONDITION_CHANGE_NOTICE(조건 변경 안내. 면접은 그대로 진행) / INTERVIEW_PLACE_CHANGED(면접 장소 변경. 강사에게만 보냄) / INTERVIEW_CANCELLED(면접 취소) / INTERVIEW_NOT_HELD(미진행 종료, 양측) / RESULT_RECORD_REQUEST(결정 전 3일 뒤 원장에게 한 번만 기록 요청) / NOT_HIRED(미채용 결과, 강사) / HIRING_CONFIRM_REQUEST(채용 기록 확인 요청. 원장이 채용을 기록하면 강사에게 보냄) / HIRING_CONFIRMED(강사 확인 시 원장, 무응답 확정 시 양측) / HIRING_DISPUTED(채용 이의 접수, 원장) / HIRING_DISPUTE_RESOLVED(운영자 최종 결과, 양측) / JOB_AUTO_PAUSED(모집 마감이 지나 모집 중지됨. 원장에게 보냄) / VERIFICATION_RESULT(학원 심사 결과) / PROFILE_CHECK(프로필 확인 필요). 나머지는 구현하면서 추가합니다.<br>자기가 한 일은 본인에게 알리지 않습니다. 상대가 한 일과 서버가 자동으로 처리한 일을 알립니다. |
 | `case_id` | 관련 매칭 ID | UUID | FK → `match_case.id` | 선택 |  |
 | `job_request_id` | 관련 공고 ID | UUID | FK → `job_request.id` | 선택 | 매칭이 없는 공고 알림(모집 상태, 운영 안내 등)을 공고에 연결합니다. |
 | `verification_id` | 관련 검수 ID | UUID | FK → `verification_case.id` | 선택 |  |
