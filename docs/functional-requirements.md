@@ -64,7 +64,7 @@
 | ACAD-02 | 원장 한 명이 학원을 여러 곳 등록합니다. "+ 학원 추가"로 신청서를 하나씩 더 만들고, 인증 신청 전인 학원은 삭제할 수 있습니다. 다만 구인 공고 초안이 남아 있는 학원은 삭제할 수 없고 초안을 먼저 지워야 합니다 | 원장 | [학원 정보 저장](sequence/02-profiles/01-academy-draft.md) |
 | ACAD-03 | 학원마다 따로 인증을 신청하고 상태를 확인합니다: 신청 전, 검수 대기, 보완 요청, 인증 완료, 반려 | 원장 | [학원 인증 신청](sequence/02-profiles/02-academy-verification-submit.md) |
 | ACAD-04 | 운영자가 사업자등록번호, 대표자 이름, 개업일자를 국세청 정보와 대조해 승인, 보완 요청, 반려 가운데 하나로 결정하고 사유를 남깁니다 | 운영자 | [인증 심사](sequence/02-profiles/03-academy-verification-review.md) |
-| ACAD-05 | 보완 요청을 받으면 정보를 고쳐서 다시 신청합니다. 이전 신청 기록은 지우지 않습니다 | 원장 | [학원 인증 신청](sequence/02-profiles/02-academy-verification-submit.md) |
+| ACAD-05 | 최초 인증·승인 후 재검수·반려 후 재신청은 각각 1차부터 시작합니다. 보완 제출은 같은 유형으로 회차만 올립니다. 원장과 운영자는 과거 이력에서도 유형과 회차를 확인합니다 | 원장·운영자 | [학원 인증 신청](sequence/02-profiles/02-academy-verification-submit.md) |
 | ACAD-06 | 인증된 학원이 학원명, 주소, 사업자 정보를 고치면 다시 검수받습니다. 담당자 연락처만 고치면 다시 검수받지 않습니다. 다시 검수받는 동안에는 이미 모집 중인 공고를 그대로 두고 새 추천만 멈춥니다 | 원장 | [학원 정보 저장](sequence/02-profiles/01-academy-draft.md) |
 | ACAD-07 | 인증이 끝난 학원만 모집을 시작할 수 있습니다. 구인 초안은 인증 전에도 만들 수 있습니다 | 서버 | [모집 상태](sequence/03-jobs/04-job-status.md) |
 | ACAD-08 | 인증을 신청할 때 입력한 값은 신청 회차마다 그대로 보관합니다. 운영자는 1차 신청과 재신청의 값을 비교해 볼 수 있습니다 | 서버 | [학원 인증 신청](sequence/02-profiles/02-academy-verification-submit.md) |

@@ -1,6 +1,6 @@
 # 바톤 ERD v3
 
-설계 도면 기준일 2026-12-19 · 구현 설명 갱신 2026-12-23 · PostgreSQL · 테이블 29개, 칸 304개, 외래 키 59개
+설계 도면 기준일 2026-12-19 · 구현 설명 갱신 2026-12-24 · PostgreSQL · 원본 도면 기준 테이블 29개, 칸 304개, 외래 키 59개
 
 이 문서는 [ERDCloud의 바톤 MVP v3](https://www.erdcloud.com/d/Mpda2qQJioX3scryQ)의 설계 도면을 바탕으로 작성했습니다. 표의 집계는 원본 설계 기준이며, 단계별 구현 내용과 알림·이력 값은 백엔드 기준으로 덧붙였습니다. 실제 테이블은 [Flyway 마이그레이션](../src/main/resources/db/migration)에서 확인할 수 있습니다.
 
@@ -24,7 +24,7 @@
 |  | [`auth_challenge`](#auth_challenge-일회성-인증) | 일회성 인증 | 11 |
 |  | [`terms_acceptance`](#terms_acceptance-약관-동의-이력) | 약관 동의 이력 | 6 |
 |  | [`academy`](#academy-학원) | 학원 | 18 |
-|  | [`verification_case`](#verification_case-항목별-검수) | 항목별 검수 | 20 |
+|  | [`verification_case`](#verification_case-항목별-검수) | 항목별 검수 | 도면 20 · 구현 21 |
 | 구인 조건 | [`job_request`](#job_request-구인-공고) | 구인 공고 | 28 |
 |  | [`job_subject`](#job_subject-구인-과목) | 구인 과목 | 2 |
 |  | [`job_grade`](#job_grade-구인-수강-대상) | 구인 수강 대상 | 2 |
@@ -244,6 +244,10 @@ erDiagram
 
 #### verification_case (항목별 검수)
 
+학원 검수는 [신청 유형과 회차](academy-api.md#신청-유형과-회차)를 함께 보관합니다. 학원별로 새 묶음의 1차에서 유형을 정하고, 보완 회차에는 같은 값을 저장합니다. 이후 심사 결과가 바뀌어도 신청 유형은 유지합니다.
+
+[이관 스크립트](../src/main/resources/db/migration/academy/V20261224005109__add_academy_verification_type.sql)는 이전 묶음의 마지막 결과를 기준으로 기존 회차의 유형을 채웁니다. 제출 순서나 회차 연결을 확인할 수 없으면 해당 마이그레이션을 중단합니다. 구버전 앱으로 복귀할 때 새 칸이 없는 학원 신청은 삽입 시점에만 `verification_type_for_legacy_insert` 트리거가 유형을 채웁니다.
+
 학원 등록·담당 권한 또는 강사 본인·경력을 확인한 심사에서 신청 한 회차입니다. 보완 요청 뒤 다시 신청하면 같은 root_case_id로 새 줄을 만듭니다. 어느 정보 버전을 검수했는지와 신청 당시 입력값의 사본(submitted_snapshot)을 남깁니다. 서류 파일은 받지 않습니다. 운영자가 입력된 정보를 국세청 조회 결과와 대조합니다.
 
 | 칸 | 뜻 | 타입 | 키 | 필수 | 설명 |
@@ -252,6 +256,7 @@ erDiagram
 | `academy_id` | 대상 학원 ID | UUID | FK → `academy.id` | 선택 |  |
 | `instructor_id` | 대상 강사 ID | UUID | FK → `instructor_profile.account_id` | 선택 |  |
 | `kind` | 검수 항목 | TEXT |  | 필수 | ACADEMY(학원 등록·담당 권한) / INSTRUCTOR(강사 본인·경력) |
+| `verification_type` | 신청 유형 | TEXT |  | 학원 필수 | `INITIAL`(최초 인증) / `REVERIFICATION`(승인 후 주요 정보 변경) / `REAPPLICATION`(반려 후 재신청). 강사 검수는 NULL입니다. |
 | `root_case_id` | 첫 제출 건 ID | UUID | FK → `verification_case.id` | 필수 | 같은 검수의 1차 제출 건을 가리킵니다. 1차 제출이면 자기 자신의 ID입니다.<br>제약: `UNIQUE (root_case_id, round_no)` |
 | `round_no` | 제출 회차 | INTEGER |  | 필수 | 1차부터 시작합니다.<br>제약: `UNIQUE (root_case_id, round_no)`<br>제약: `CHECK (round_no >= 1)` |
 | `subject_version` | 신청 정보 버전 | INTEGER |  | 필수 | 학원 검수에서는 신청 당시의 academy.verification_version입니다. 승인 뒤 학원의 현재 값과 다르면 재검수 대상입니다. |

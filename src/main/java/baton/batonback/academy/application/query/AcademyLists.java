@@ -1,6 +1,7 @@
 package baton.batonback.academy.application.query;
 
 import baton.batonback.academy.domain.ReviewStatus;
+import baton.batonback.academy.domain.VerificationType;
 import baton.batonback.shared.Slice;
 import java.time.Instant;
 import java.util.UUID;
@@ -28,10 +29,12 @@ public interface AcademyLists {
     }
 
     /** 운영자는 별도의 열람 절차를 거쳐야 신청 원문을 볼 수 있다. */
-    record Ticket(UUID id, int roundNo, Instant submittedAt, ReviewStatus status, long rowVersion) {}
+    record Ticket(UUID id, VerificationType verificationType, int roundNo, Instant submittedAt,
+            ReviewStatus status, long rowVersion) {}
 
-    /** 운영 메모를 포함할 수 없는 원장 전용 응답이다. */
-    record Outcome(UUID id, int roundNo, Instant submittedAt, ReviewStatus status, String reason) {
+    /** 원장과 운영자가 함께 보는 이력에는 내부 메모와 심사자 정보를 넣지 않는다. */
+    record Outcome(UUID id, VerificationType verificationType, int roundNo, Instant submittedAt,
+            ReviewStatus status, String reason) {
 
         /** 사유는 출력하지 않는다. */
         @Override

@@ -6,11 +6,13 @@ import baton.batonback.academy.application.command.AcademyService;
 import baton.batonback.academy.domain.AcademyDetails;
 import baton.batonback.academy.domain.ReviewStatus;
 import baton.batonback.academy.domain.Verification;
+import baton.batonback.academy.domain.VerificationType;
 import baton.batonback.notification.api.VerificationNotifications;
 import baton.batonback.platform.CurrentUser;
 import baton.batonback.shared.BusinessException;
 import com.jayway.jsonpath.JsonPath;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
@@ -22,6 +24,7 @@ import org.springframework.http.MediaType;
 import org.springframework.transaction.support.TransactionTemplate;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.contains;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -59,10 +62,14 @@ class AcademyApiTests extends AuthenticatedApiSupport {
         mvc.perform(get(ACADEMIES).header("Authorization", bearer(member("INSTRUCTOR"))))
                 .andExpect(status().isForbidden());
         var response = mvc.perform(post(academy + "/verifications").header("Authorization", token)
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"rowVersion\":0,\"verificationVersion\":1}"))
-                .andExpect(status().isOk()).andReturn().getResponse();
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"rowVersion":0,"verificationVersion":1,"verificationType":"REAPPLICATION"}
+                                """))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.verificationType").value("INITIAL"))
+                .andReturn().getResponse();
         String review = JsonPath.read(response.getContentAsString(), "$.id");
         mvc.perform(get(ADMIN + "/" + review).header("Authorization", token)).andExpect(status().isForbidden());
+        mvc.perform(get(academy + "/verifications").header("Authorization", other)).andExpect(status().isNotFound());
         mvc.perform(get(ADMIN).header("Authorization", admin)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].snapshot").doesNotExist());
         mvc.perform(get(ADMIN + "/" + review).header("Authorization", admin))
@@ -75,6 +82,7 @@ class AcademyApiTests extends AuthenticatedApiSupport {
                                 """))
                 .andExpect(status().isNoContent());
         mvc.perform(get(academy + "/verifications").header("Authorization", token))
+                .andExpect(jsonPath("$.items[0].verificationType").value("INITIAL"))
                 .andExpect(jsonPath("$.items[0].reason").value("다시 확인"))
                 .andExpect(jsonPath("$.items[0].internalNote").doesNotExist());
         assertThat(db.queryForObject("select count(*) from audit_event where target_id=?", Integer.class,
@@ -109,13 +117,134 @@ class AcademyApiTests extends AuthenticatedApiSupport {
         assertThat(contact.status()).isEqualTo(ReviewStatus.APPROVED);
         assertThat(contact.infoVersion()).isEqualTo(approved.infoVersion() + 1);
         assertThat(contact.verificationVersion()).isEqualTo(approved.verificationVersion());
+        var renamed = academies.edit(owner, original.id(), contact.rowVersion(),
+                new AcademyDetails("별관", "두번째 학원", "4719000000", "예시로 1", "01012340000",
+                        "0000000000", "테스트", LocalDate.of(2020, 1, 1)), false);
+        assertThat(renamed.status()).isEqualTo(ReviewStatus.APPROVED);
+        assertThat(academies.history(owner, original.id(), null, 10).items()).hasSize(2);
         var next = details("이전 학원", CONTACT);
-        assertThatThrownBy(() -> academies.edit(owner, original.id(), contact.rowVersion(), next, false))
+        assertThatThrownBy(() -> academies.edit(owner, original.id(), renamed.rowVersion(), next, false))
                 .isInstanceOf(BusinessException.class);
-        assertThat(academies.edit(owner, original.id(), contact.rowVersion(), next, true).status())
+        assertThat(academies.edit(owner, original.id(), renamed.rowVersion(), next, true).status())
                 .isEqualTo(ReviewStatus.PENDING);
-        assertThatThrownBy(() -> academies.delete(owner, original.id(), contact.rowVersion() + 1))
+        assertThatThrownBy(() -> academies.delete(owner, original.id(), renamed.rowVersion() + 1))
                 .isInstanceOf(BusinessException.class);
+    }
+
+    /** 반려 뒤 동시 신청은 한 묶음만 만들며, 재전송으로 유형과 회차가 달라지지 않는다. */
+    @Test
+    void concurrentReapplicationKeepsOneReceipt() throws Exception {
+        var owner = user("OWNER");
+        var academy = academies.create(owner, details("동시 신청 학원", CONTACT));
+        var first = academies.submit(owner, academy.id(), 0, 1);
+        reviews.decide(user("OPERATOR"), first.id(), 0, first.academyVersion(), decision(ReviewStatus.REJECTED));
+        long expected = academies.get(owner, academy.id()).rowVersion();
+        var barrier = new CyclicBarrier(2);
+        Callable<AcademyService.Receipt> submit = () -> {
+            barrier.await(5, TimeUnit.SECONDS);
+            try {
+                return academies.submit(owner, academy.id(), expected, 1);
+            } catch (org.springframework.dao.OptimisticLockingFailureException conflict) {
+                // 이미 대기 중인 같은 요청을 재전송하면 최초 접수증을 돌려준다.
+                return academies.submit(owner, academy.id(), expected, 1);
+            }
+        };
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            var a = pool.submit(submit);
+            var b = pool.submit(submit);
+            var receipt = a.get(10, TimeUnit.SECONDS);
+            assertThat(receipt.verificationType()).isEqualTo(VerificationType.REAPPLICATION);
+            assertThat(receipt.roundNo()).isOne();
+            assertThat(b.get(10, TimeUnit.SECONDS).id()).isEqualTo(receipt.id());
+            assertThat(academies.submit(owner, academy.id(), expected, 1).id()).isEqualTo(receipt.id());
+        }
+        assertThat(academies.history(owner, academy.id(), null, 10).items()).hasSize(2);
+    }
+
+    /** 최초·재검수·반려 후 재신청의 보완과 반복 재검수를 양쪽 화면에서 대조한다. */
+    @Test
+    void sameSevenRoundsForOwnerAndOperator() throws Exception {
+        var owner = user("OWNER");
+        var operator = user("OPERATOR");
+        var school = academies.create(owner, details("본점", CONTACT));
+        String token = bearer(owner.id());
+        String admin = bearer(operator.id());
+        String path = ACADEMIES + "/" + school.id() + "/verifications";
+
+        var first = apply(token, path, 0, 1, "INITIAL", 1);
+        reviews.decide(operator, first, 0, 1, decision(ReviewStatus.SUPPLEMENT_REQUESTED));
+        var second = apply(token, path, 2, 1, "INITIAL", 2);
+        reviews.decide(operator, second, 0, 3, decision(ReviewStatus.APPROVED));
+
+        // 학원명과 소재지 변경은 별도 신청 버튼을 누르지 않아도 곧바로 접수된다.
+        var change = academies.edit(owner, school.id(), 4L, details("새 학원", CONTACT), true);
+        var third = academies.history(owner, school.id(), null, 1).items().getFirst().id();
+        reviews.decide(operator, third, 0, change.rowVersion(), decision(ReviewStatus.SUPPLEMENT_REQUESTED));
+        var fourth = apply(token, path, 6, 2, "REVERIFICATION", 2);
+        reviews.decide(operator, fourth, 0, 7, decision(ReviewStatus.REJECTED));
+
+        var fifth = apply(token, path, 8, 2, "REAPPLICATION", 1);
+        reviews.decide(operator, fifth, 0, 9, decision(ReviewStatus.SUPPLEMENT_REQUESTED));
+        var sixth = apply(token, path, 10, 2, "REAPPLICATION", 2);
+        reviews.decide(operator, sixth, 0, 11, decision(ReviewStatus.APPROVED));
+        var moved = new AcademyDetails("본원", "새 학원", "4719000000", "이전로 2", CONTACT,
+                "0000000000", "테스트", LocalDate.of(2020, 1, 1));
+        academies.edit(owner, school.id(), 12L, moved, true);
+        var last = academies.history(owner, school.id(), null, 1).items().getFirst().id();
+
+        var history = List.of(
+                new Round(last, last, "REVERIFICATION", 1, "PENDING"),
+                new Round(sixth, fifth, "REAPPLICATION", 2, "APPROVED"),
+                new Round(fifth, fifth, "REAPPLICATION", 1, "SUPPLEMENT_REQUESTED"),
+                new Round(fourth, third, "REVERIFICATION", 2, "REJECTED"),
+                new Round(third, third, "REVERIFICATION", 1, "SUPPLEMENT_REQUESTED"),
+                new Round(second, first, "INITIAL", 2, "APPROVED"),
+                new Round(first, first, "INITIAL", 1, "SUPPLEMENT_REQUESTED"));
+        assertHistory(token, path, history);
+        assertHistory(admin, ADMIN + "/" + last + "/history", history);
+        for (var row : history) {
+            mvc.perform(get(ADMIN + "/" + row.id()).header("Authorization", admin))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.review.verificationType").value(row.type()))
+                    .andExpect(jsonPath("$.review.roundNo").value(row.number()))
+                    .andExpect(jsonPath("$.review.rootCaseId").value(row.root().toString()));
+        }
+        mvc.perform(get(ADMIN).param("size", "50").header("Authorization", admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[?(@.id == '" + last + "')].verificationType",
+                        contains("REVERIFICATION")));
+    }
+
+    /** 두 이력 화면과 검수 상세에서 공통으로 확인할 회차별 기대값이다. */
+    private record Round(UUID id, UUID root, String type, int number, String status) {}
+
+    /** 회차별 사유는 조회할 수 있지만 운영 메모와 심사자는 이력에서 제외한다. */
+    private void assertHistory(String token, String path, List<Round> history) throws Exception {
+        var response = mvc.perform(get(path).header("Authorization", token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(history.size()));
+        for (int i = 0; i < history.size(); i++) {
+            var row = history.get(i);
+            String item = "$.items[" + i + "]";
+            response.andExpect(jsonPath(item + ".id").value(row.id().toString()))
+                    .andExpect(jsonPath(item + ".verificationType").value(row.type()))
+                    .andExpect(jsonPath(item + ".roundNo").value(row.number()))
+                    .andExpect(jsonPath(item + ".status").value(row.status()))
+                    .andExpect(jsonPath(item + ".internalNote").doesNotHaveJsonPath())
+                    .andExpect(jsonPath(item + ".reviewer").doesNotHaveJsonPath());
+        }
+    }
+
+    /** 원장은 두 버전만 보내며, 서버가 계산한 유형과 회차를 접수증에서 확인한다. */
+    private UUID apply(String token, String path, long row, int version, String type, int round) throws Exception {
+        var response = mvc.perform(post(path).header("Authorization", token).contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"rowVersion":%d,"verificationVersion":%d}
+                                """.formatted(row, version)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.verificationType").value(type))
+                .andExpect(jsonPath("$.roundNo").value(round))
+                .andReturn().getResponse();
+        return UUID.fromString(JsonPath.read(response.getContentAsString(), "$.id"));
     }
 
     /** 동시 심사와 중복 이벤트에도 알림과 발송 대기는 한 건씩만 생성한다. */
