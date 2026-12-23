@@ -76,6 +76,7 @@ public class JobService {
         var owner = user.require("OWNER");
         var current = jobs.get(id, academies.idsOf(owner));
         var rules = academies.forWrite(owner, current.academyId());
+        if (event == JobEvent.Type.OPENED || event == JobEvent.Type.RESUMED) academies.requireRecruiter(owner);
         var next = current.change(event, version, now(), rules.approved(), rules.containsName(), this::validRegion);
         if (current.equals(next)) {
             return Detail.saved(current);

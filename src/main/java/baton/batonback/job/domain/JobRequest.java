@@ -70,6 +70,11 @@ public record JobRequest(UUID id, UUID academyId, Integer publicNo, JobStatus st
         };
     }
 
+    /** 계정 제한은 공고의 조건이나 게시 설정을 변경하지 않는다. */
+    public JobRequest pauseForRestriction(Instant now) {
+        return status == JobStatus.OPEN ? withState(JobStatus.PAUSED, details, now) : this;
+    }
+
     /** 마감 연장과 재개는 별개의 결정이다. 연장만으로 중지한 모집을 다시 열지 않는다. */
     public JobRequest extendDeadline(long version, Instant requested, Instant now) {
         expect(version);

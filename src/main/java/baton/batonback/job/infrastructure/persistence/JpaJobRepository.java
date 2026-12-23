@@ -23,6 +23,16 @@ class JpaJobRepository implements JobRepository {
     private final JobMapper mapper;
     private final JsonMapper json;
 
+    /** 마감 작업이나 채용 보고와 동시에 바뀐 공고는 최신 상태를 기준으로 처리한다. */
+    @Override
+    public List<JobRequest> lockRecruiting(List<UUID> academies) {
+        if (academies.isEmpty()) return List.of();
+        return em.createQuery("""
+                select j from JobRequestJpaEntity j where j.academyId in :ids and j.status=OPEN order by j.id
+                """, JobRequestJpaEntity.class).setParameter("ids", academies)
+                .setLockMode(LockModeType.PESSIMISTIC_WRITE).getResultList().stream().map(mapper::read).toList();
+    }
+
     /** 소유권을 먼저 제한해야 다른 원장에게 모집 상태를 노출하지 않는다. */
     @Override
     public JobRequest get(UUID id, List<UUID> academyIds) {

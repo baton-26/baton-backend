@@ -76,6 +76,13 @@ class JpaHiringRecords implements HiringRecords {
         }
     }
 
+    /** 실제 이의 접수와 구별되는 내부 이력만 남긴다. */
+    @Override
+    public UUID requireReview(UUID id, Hiring review, Instant now) {
+        mapper.writeHiring(em.find(MatchCaseJpaEntity.class, id), review, now);
+        return event(id, null, "HIRING_REVIEW_REQUIRED", now, java.util.Map.of());
+    }
+
     /** 최초 보고자는 그대로 두고 사건별 실제 처리자와 시각은 별도 이력에 남긴다. */
     @Override
     public UUID decide(UUID id, UUID actor, Hiring.Event type, Hiring hiring, String grounds, Instant now) {

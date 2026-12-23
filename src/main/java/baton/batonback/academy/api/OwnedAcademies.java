@@ -7,6 +7,9 @@ import java.util.function.Predicate;
 /** 구인 모듈이 원장 소유의 학원만 사용하고 비공개 학원명은 받지 않게 한다. */
 public interface OwnedAcademies {
 
+    /** 소유한 공고를 모집하기 전 원장 회원이 이용 가능한 상태인지 확인한다. */
+    void requireRecruiter(UUID owner);
+
     /** 공고 조회 범위를 결정할 때 사용하는 학원 ID만 반환한다. */
     List<UUID> idsOf(UUID ownerId);
 

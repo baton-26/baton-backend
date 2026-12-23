@@ -9,6 +9,9 @@ import java.util.UUID;
 /** 매칭과 회차 및 진행 이력의 변경 창구다. */
 public interface MatchRepository {
 
+    /** 한 계정의 모든 상대에 걸친 이용 제한 대상이다. */
+    List<UUID> restrictionTargets(UUID member);
+
     /** 두 계정의 진행 건과 종료 후에도 공개 동의가 남은 건을 매칭 번호순으로 읽는다. */
     List<UUID> restrictionTargets(UUID owner, UUID instructor);
 
