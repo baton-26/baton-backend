@@ -32,6 +32,7 @@ public class HiringDecisions {
 
     private final InterviewViews views;
     private final OutcomeLock lock;
+    private final HiringReview review;
     private final HiringRecords records;
     private final DisclosureEndings endings;
     private final MatchNotifications notifications;
@@ -85,6 +86,8 @@ public class HiringDecisions {
     public HiringResult autoConfirm(OutcomeLock.Locked locked, Instant now) {
         requireOpen(locked);
         var current = locked.current();
+        var checked = review.route(current.match(), current.hiring(), now);
+        if (checked.outcome() == Outcome.UNDER_REVIEW) return HiringResult.of(current.match(), checked, now);
         return save(current.match(), null, Event.HIRING_AUTO_CONFIRMED, current.hiring().expire(now), null, now);
     }
 
@@ -123,7 +126,8 @@ public class HiringDecisions {
                 AuditTrail.Purpose.HIRING, AuditTrail.Result.SUCCESS));
         var notice = switch (type) {
             case HIRING_DISPUTED -> InterviewNotice.HIRING_DISPUTED;
-            case HIRING_DISPUTE_RESOLVED -> InterviewNotice.HIRING_DISPUTE_RESOLVED;
+            case HIRING_DISPUTE_RESOLVED -> next.disputedAt() == null
+                    ? InterviewNotice.HIRING_REVIEW_RESOLVED : InterviewNotice.HIRING_DISPUTE_RESOLVED;
             case HIRING_CONFIRMED, HIRING_AUTO_CONFIRMED -> InterviewNotice.HIRING_CONFIRMED;
         };
         notifications.interview(id, event, match.owner(), notice, now);

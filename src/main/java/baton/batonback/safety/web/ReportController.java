@@ -2,6 +2,7 @@ package baton.batonback.safety.web;
 
 import baton.batonback.platform.CurrentUser;
 import baton.batonback.safety.application.command.ReportIntake;
+import baton.batonback.safety.application.query.ReviewQuery;
 import baton.batonback.safety.domain.AbuseReport;
 import com.fasterxml.jackson.annotation.JsonAnySetter;
 import jakarta.validation.Valid;
@@ -11,6 +12,8 @@ import jakarta.validation.constraints.Size;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -23,6 +26,13 @@ import org.springframework.web.bind.annotation.RestController;
 class ReportController {
 
     private final ReportIntake intake;
+    private final ReviewQuery query;
+
+    /** 신고자는 본인 접수 번호의 공개용 답변만 읽을 수 있다. */
+    @GetMapping("/{reportNo}")
+    ReviewQuery.Reply reply(@AuthenticationPrincipal CurrentUser user, @PathVariable String reportNo) {
+        return query.reply(user, reportNo);
+    }
 
     /** 매칭·회차·요청 번호와 신고자가 직접 적을 수 있는 항목만 받는다. */
     record Input(@NotNull UUID requestId, @NotNull UUID caseId, @NotNull UUID roundId,

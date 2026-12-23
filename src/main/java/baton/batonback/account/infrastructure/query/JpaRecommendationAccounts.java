@@ -15,6 +15,14 @@ class JpaRecommendationAccounts implements RecommendationAccounts {
 
     private final EntityManager em;
 
+    /** 정지 처리 전이면 공고 상태 저장까지 기다리게 하고, 이후라면 재개를 거절한다. */
+    @Override
+    public boolean lockActiveOwner(UUID owner) {
+        return em.createNativeQuery("""
+                select id from account where id=:id and role='OWNER' and status='ACTIVE' for share
+                """, UUID.class).setParameter("id", owner).getSingleResultOrNull() != null;
+    }
+
     /** {@inheritDoc} */
     @Override
     public boolean activeOwner(UUID owner) {

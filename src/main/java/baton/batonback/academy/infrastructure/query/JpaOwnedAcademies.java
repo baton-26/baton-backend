@@ -2,6 +2,7 @@ package baton.batonback.academy.infrastructure.query;
 
 import baton.batonback.academy.api.OwnedAcademies;
 import baton.batonback.academy.domain.ReviewStatus;
+import baton.batonback.account.api.RecommendationAccounts;
 import baton.batonback.shared.BusinessException;
 import baton.batonback.shared.CommonErrorCode;
 import jakarta.persistence.EntityManager;
@@ -21,6 +22,14 @@ import org.springframework.transaction.annotation.Transactional;
 class JpaOwnedAcademies implements OwnedAcademies {
 
     private final EntityManager em;
+    private final RecommendationAccounts accounts;
+
+    /** 학원 소유권 검사와 별도로 로그인 이후 발생한 이용 제한을 확인한다. */
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void requireRecruiter(UUID owner) {
+        if (!accounts.lockActiveOwner(owner)) throw new BusinessException(CommonErrorCode.AUTH_FORBIDDEN);
+    }
 
     /** {@inheritDoc} */
     @Override

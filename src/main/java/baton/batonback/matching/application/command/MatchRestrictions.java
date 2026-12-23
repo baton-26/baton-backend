@@ -1,5 +1,6 @@
 package baton.batonback.matching.application.command;
 
+import baton.batonback.account.api.AccountRestricted;
 import baton.batonback.instructor.api.RecommendationInstructors;
 import baton.batonback.matching.application.query.InterviewViews;
 import baton.batonback.matching.application.query.RecommendationViews.Viewer;
@@ -16,6 +17,8 @@ import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.event.EventListener;
+import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,6 +29,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(propagation = Propagation.MANDATORY)
 public class MatchRestrictions implements BlockMatches {
 
+    private final HiringReview review;
     private final InterviewViews views;
     private final RecommendationInstructors instructors;
     private final MatchRepository matches;
@@ -72,6 +76,15 @@ public class MatchRestrictions implements BlockMatches {
         }
     }
 
+    /** 모집·구직을 먼저 중지한 뒤 처리하므로 점검 도중 새 추천이 끼어들지 않는다. */
+    @EventListener
+    @Order(20)
+    public void restrictAccount(AccountRestricted restriction) {
+        for (var id : matches.restrictionTargets(restriction.member())) {
+            restrict(id, restriction.member(), End.SUSPENDED);
+        }
+    }
+
     /** 이미 시작한 면접과 결과는 남기되 채용 확정 뒤에도 양측의 공개 권한을 종료한다. */
     private void restrict(UUID id, UUID member, End reason) {
         var current = matches.lockCurrent(id).orElseThrow();
@@ -79,6 +92,9 @@ public class MatchRestrictions implements BlockMatches {
         var schedule = current.matched() ? schedules.lock(id).orElseThrow() : null;
         var now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         endings.end(match, reason == End.BLOCKED ? member : null, reason, now);
+        if (reason != End.BLOCKED && match.instructor().equals(member) && current.matched()) {
+            review.route(match, current.hiring(), now);
+        }
         var peer = match.owner().equals(member) ? match.instructor() : match.owner();
         if (current.open()) {
             matches.endRecommendation(current, true, now);

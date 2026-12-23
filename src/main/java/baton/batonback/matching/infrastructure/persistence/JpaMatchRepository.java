@@ -22,6 +22,16 @@ class JpaMatchRepository implements MatchRepository {
     private final EntityManager em;
     private final MatchMapper mapper;
 
+    /** 공고 또는 프로필을 먼저 중지한 상태에서 전체 매칭을 한 방향으로 잠근다. */
+    @Override
+    public List<UUID> restrictionTargets(UUID member) {
+        return em.createQuery("""
+                select m.id from MatchCaseJpaEntity m where (m.ownerId=:id or m.instructorId=:id)
+                  and (m.state <> CLOSED or exists (select c.id from DisclosureJpaEntity c
+                      where c.caseId=m.id and c.endedAt is null)) order by m.id
+                """, UUID.class).setParameter("id", member).getResultList();
+    }
+
     /** 원장이 다른 학원에서 올린 공고도 같은 계정이면 검사한다. */
     @Override
     public List<UUID> restrictionTargets(UUID owner, UUID instructor) {

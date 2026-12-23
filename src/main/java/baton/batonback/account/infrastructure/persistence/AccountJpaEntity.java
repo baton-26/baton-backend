@@ -103,6 +103,12 @@ public class AccountJpaEntity {
     protected AccountJpaEntity() {
     }
 
+    /** 이용 상태 전환은 개인정보 버전과 비밀번호 버전을 변경하지 않는다. */
+    void updateStatus(AccountStatus next, Instant at) {
+        status = next;
+        updatedAt = at;
+    }
+
     /** 정보 변경 결과를 옮기고 번호가 달라진 경우에만 이전 인증 시각을 지운다. */
     void updateContact(InstructorContact contact, Instant now) {
         if (!java.util.Objects.equals(phone, contact.phone())) phoneVerifiedAt = null;

@@ -12,6 +12,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
@@ -44,11 +45,14 @@ class JpaInstructorRepository implements InstructorRepository {
     /** {@inheritDoc} */
     @Override
     public InstructorProfile lock(UUID id) {
-        var row = em.find(InstructorJpaEntity.class, id, LockModeType.PESSIMISTIC_WRITE);
-        if (row == null) {
-            throw new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND);
-        }
-        return read(row);
+        return lockExisting(id).orElseThrow(() -> new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND));
+    }
+
+    /** 프로필 생성 없이 기존 행만 잠근다. */
+    @Override
+    public Optional<InstructorProfile> lockExisting(UUID id) {
+        return Optional.ofNullable(em.find(InstructorJpaEntity.class, id, LockModeType.PESSIMISTIC_WRITE))
+                .map(this::read);
     }
 
     /** JPA의 비정형 네이티브 결과를 명시한 투영 타입으로 확인한다. */

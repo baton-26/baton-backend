@@ -24,6 +24,9 @@ public interface JobRepository {
     /** 삭제하려는 학원에 공고가 하나라도 남았는지 확인한다. */
     boolean existsForAcademy(UUID academyId);
 
+    /** 한 원장 소유의 모집 공고를 같은 순서로 잠근다. */
+    List<JobRequest> lockRecruiting(List<UUID> academies);
+
     /** 채용 보고와 동시에 종료할 공고를 매칭보다 먼저 잠근다. */
     void lockForClosing(UUID id, UUID academy);
 

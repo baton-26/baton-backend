@@ -29,6 +29,12 @@ class ReportJpaEntity {
     UUID targetCaseId;
     UUID targetRoundId;
     String status;
+    UUID handledBy;
+    String actionLevel;
+    String resolution;
+    String reporterReply;
+    String internalNote;
+    Instant resolvedAt;
     String reason;
     @JdbcTypeCode(SqlTypes.JSON) String reportedSnapshot;
     @Version long rowVersion;
