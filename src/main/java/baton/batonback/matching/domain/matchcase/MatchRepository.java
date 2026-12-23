@@ -41,4 +41,10 @@ public interface MatchRepository {
 
     /** 마지막 추천의 성사 결과를 보존한 채 면접 취소로 매칭을 종료한다. */
     void closeInterview(UUID caseId, Instant now);
+
+    /** 한 공고 또는 한 강사의 진행 중 매칭만 ID 순으로 가져온다. */
+    List<UUID> activeIds(UUID jobId, UUID instructorId);
+
+    /** 변경하지 않는 미리보기에서 최신 회차를 조회한다. */
+    Optional<MatchCase.Current> current(UUID matchId);
 }

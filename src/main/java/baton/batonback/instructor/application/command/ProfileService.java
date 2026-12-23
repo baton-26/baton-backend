@@ -1,5 +1,9 @@
 package baton.batonback.instructor.application.command;
 
+import baton.batonback.instructor.api.ProfileConditionChanges;
+import baton.batonback.instructor.application.query.TeachingProfile;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.SerializationFeature;
 import baton.batonback.account.api.InstructorAccounts;
 import baton.batonback.instructor.api.AcademyExcluded;
 import baton.batonback.instructor.api.InstructorConditionsChanged;
@@ -32,6 +36,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class ProfileService {
 
     private final InstructorRepository repository;
+    private final ProfileConditionChanges changes;
+    private final JsonMapper json;
     private final InstructorAccounts accounts;
     private final Regions regions;
     private final Clock clock;
@@ -49,12 +55,7 @@ public class ProfileService {
         UUID id = user.require("INSTRUCTOR");
         var previous = repository.lockOrCreate(id, now());
         previous.expect(version, seenAt);
-        var saved = previous.edit(conditions, intro, note, now());
-        for (String region : conditions.regions()) {
-            if (regions.district(region) == null) {
-                throw invalidRegion();
-            }
-        }
+        var saved = validate(previous, conditions, intro, note, now());
         repository.save(previous, saved);
         if (previous.conditionVersion() > 0 && saved.conditionVersion() != previous.conditionVersion()) {
             events.publishEvent(new InstructorConditionsChanged(id, previous.conditionVersion(), saved.conditionVersion()));
@@ -115,5 +116,40 @@ public class ProfileService {
     /** 저장 직후 반환한 시각과 PostgreSQL에서 다시 읽는 값의 정밀도를 맞춘다. */
     private Instant now() {
         return clock.instant().truncatedTo(ChronoUnit.MICROS);
+    }
+
+    /** 이전 조건과 수정안, 영향받는 익명 매칭을 본인에게만 돌려준다. */
+    public record Preview(int conditionVersion, Instant updatedAt, boolean changed, Preferences before,
+            Preferences after, ProfileConditionChanges.Impact impact) {}
+
+    /** 프로필이 없는 경우에도 행을 생성하지 않고 같은 시점의 데이터를 대조한다. */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Preview preview(CurrentUser user, int version, Instant seenAt, Preferences conditions,
+            String intro, String note) {
+        var previous = repository.find(user.require("INSTRUCTOR"));
+        previous.expect(version, seenAt);
+        var at = now();
+        var next = validate(previous, conditions, intro, note, at);
+        var edit = revision(previous, next);
+        return new Preview(version, seenAt, edit.changed(), previous.preferences(), conditions, changes.preview(edit, at));
+    }
+
+    /** 프로필 검증과 희망 지역 코드 확인을 저장과 미리보기에 같이 적용한다. */
+    private InstructorProfile validate(InstructorProfile previous, Preferences conditions, String intro,
+            String note, Instant at) {
+        var next = previous.edit(conditions, intro, note, at);
+        for (String region : conditions.regions()) {
+            if (regions.district(region) == null) throw invalidRegion();
+        }
+        return next;
+    }
+
+    /** 자유 입력을 공개하지 않고 마지막 수정 시각과 요청 내용을 식별한다. */
+    private ProfileConditionChanges.Revision revision(InstructorProfile previous, InstructorProfile next) {
+        var bytes = json.writer().with(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS)
+                .writeValueAsBytes(new Object[]{previous.conditionVersion(), previous.updatedAt(),
+                        next.preferences(), next.intro(), next.scheduleNote()});
+        return new ProfileConditionChanges.Revision(previous.accountId(), UUID.nameUUIDFromBytes(bytes),
+                !previous.preferences().equals(next.preferences()), TeachingProfile.from(previous), TeachingProfile.from(next));
     }
 }

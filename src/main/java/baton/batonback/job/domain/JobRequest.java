@@ -91,4 +91,15 @@ public record JobRequest(UUID id, UUID academyId, Integer publicNo, JobStatus st
             throw new BusinessException(CommonErrorCode.STATE_CONFLICT);
         }
     }
+
+    /** 게시 설정과 마감은 전용 절차에서만 바꾼다. 안내만 고쳤다면 추천 조건은 그대로 둔다. */
+    public JobRequest revise(long version, JobDetails next, Instant now,
+            Predicate<String> containsName, Predicate<String> validRegion) {
+        expect(version);
+        require(status == JobStatus.OPEN || status == JobStatus.PAUSED);
+        require(details.closesAt().equals(next.closesAt()) && details.boardVisible().equals(next.boardVisible()));
+        next.requireComplete(containsName, validRegion);
+        if (details.conditions().equals(next.conditions())) return withState(status, next, now);
+        return new JobRequest(id, academyId, publicNo, status, next, conditionVersion + 1, now, version, now);
+    }
 }

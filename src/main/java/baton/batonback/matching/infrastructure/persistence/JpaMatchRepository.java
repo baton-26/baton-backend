@@ -69,7 +69,30 @@ class JpaMatchRepository implements MatchRepository {
     @Transactional(propagation = Propagation.MANDATORY)
     public Optional<MatchCase.Current> lockCurrent(UUID matchId) {
         var row = em.find(MatchCaseJpaEntity.class, matchId, LockModeType.PESSIMISTIC_WRITE);
+        return latest(row);
+    }
+
+    /** 미리보기에서는 잠금을 획득하지 않는다. */
+    @Override
+    public Optional<MatchCase.Current> current(UUID matchId) {
+        return latest(em.find(MatchCaseJpaEntity.class, matchId));
+    }
+
+    /** 조건 주체에 해당하는 인덱스를 사용하고, 상대가 여럿이어도 항상 같은 순서로 잠근다. */
+    @Override
+    public List<UUID> activeIds(UUID jobId, UUID instructorId) {
+        String filter = jobId == null ? "m.instructorId = :id" : "m.jobRequestId = :id";
+        return em.createQuery("""
+                select m.id from MatchCaseJpaEntity m where m.state in (RESPONDING, INTERVIEWING)
+                and m.hiringOutcome is null and
+                """ + filter + " order by m.id", UUID.class)
+                .setParameter("id", jobId == null ? instructorId : jobId).getResultList();
+    }
+
+    /** 조회와 저장이 같은 최신 회차를 사용한다. */
+    private Optional<MatchCase.Current> latest(MatchCaseJpaEntity row) {
         if (row == null) return Optional.empty();
+        var matchId = row.id;
         var latest = em.createQuery("""
                 select r from MatchRoundJpaEntity r where r.caseId=:id order by r.roundNo desc
                 """, MatchRoundJpaEntity.class).setParameter("id", matchId).setMaxResults(1).getSingleResultOrNull();
