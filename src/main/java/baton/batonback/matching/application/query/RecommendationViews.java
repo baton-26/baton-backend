@@ -41,4 +41,10 @@ public interface RecommendationViews {
 
     /** 접근이 허용된 페이지의 조건만 한 번에 읽는다. */
     Map<UUID, Content> contents(Viewer viewer, List<UUID> rounds);
+
+    /** 재확인 회차에서만 바로 이전에 대체된 조건을 복원한다. */
+    Optional<Previous> previous(Viewer viewer, UUID roundId);
+
+    /** 직전의 응답이나 회원 번호는 포함하지 않는다. */
+    record Previous(String changedSide, AnonymousSnapshot snapshot) {}
 }

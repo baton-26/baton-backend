@@ -19,4 +19,7 @@ public interface ProfileConditionChanges {
 
     /** 변경 없이 현재 조건에 미치는 영향만 확인한다. */
     Impact preview(Revision revision, Instant now);
+
+    /** 현재 대상을 다시 확인하고 같은 트랜잭션에서 후속 변경을 반영한다. */
+    void apply(Revision revision, String confirmation, Instant now);
 }

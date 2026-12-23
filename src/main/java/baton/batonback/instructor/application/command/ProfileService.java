@@ -52,10 +52,18 @@ public class ProfileService {
     /** 입력을 전부 확인한 뒤 조건과 시간표를 함께 저장한다. */
     public InstructorProfile save(CurrentUser user, int version, Instant seenAt, Preferences conditions,
             String intro, String note) {
+        return save(user, version, seenAt, conditions, intro, note, null);
+    }
+
+    /** 프로필 잠금 이후에 상대 조건과 대상을 다시 확인한다. */
+    public InstructorProfile save(CurrentUser user, int version, Instant seenAt, Preferences conditions,
+            String intro, String note, String confirmation) {
         UUID id = user.require("INSTRUCTOR");
         var previous = repository.lockOrCreate(id, now());
         previous.expect(version, seenAt);
-        var saved = validate(previous, conditions, intro, note, now());
+        var at = now();
+        var saved = validate(previous, conditions, intro, note, at);
+        changes.apply(revision(previous, saved), confirmation, at);
         repository.save(previous, saved);
         if (previous.conditionVersion() > 0 && saved.conditionVersion() != previous.conditionVersion()) {
             events.publishEvent(new InstructorConditionsChanged(id, previous.conditionVersion(), saved.conditionVersion()));

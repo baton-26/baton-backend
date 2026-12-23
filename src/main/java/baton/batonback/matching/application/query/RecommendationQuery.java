@@ -63,7 +63,8 @@ public class RecommendationQuery {
         var key = allowed(viewer, views.active(viewer, matchId, now), now).stream().findFirst()
                 .orElseThrow(() -> new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND));
         var data = views.contents(viewer, List.of(key.roundId()));
-        return RecommendationResult.detail(key, data.get(key.roundId()));
+        var previous = views.previous(viewer, key.roundId()).orElse(null);
+        return RecommendationResult.detail(key, data.get(key.roundId()), previous);
     }
 
     /** 추천 후 생긴 차단·정지·탈퇴도 반영한다. 모집·구직 중지는 기존 추천을 닫지 않는다. */

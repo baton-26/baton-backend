@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.UUID;
 
 /** 저장 시 같은 대상으로 판단했는지 검사하기 위한 내부 계획이다. 응답으로 직접 반환하지 않는다. */
-record ConditionPlan(String confirmation, List<Item> items) {
+record ConditionPlan(String confirmation, List<Item> items, Instant at) {
 
     /** 상대의 응답과 내부 식별자를 외부에 제공하지 않고 해당 회차에만 변경을 적용한다. */
     record Item(Current current, Candidate before, Candidate after, InterviewSchedule schedule, ConditionImpact impact) {

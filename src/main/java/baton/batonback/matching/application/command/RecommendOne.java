@@ -1,5 +1,6 @@
 package baton.batonback.matching.application.command;
 
+import baton.batonback.job.api.RecommendationJobs;
 import baton.batonback.instructor.api.RecommendationInstructors;
 import baton.batonback.matching.application.query.Candidate;
 import baton.batonback.matching.application.query.CandidateSelection;
@@ -22,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class RecommendOne {
 
+    private final RecommendationJobs jobs;
     private final RecommendationInstructors instructors;
     private final CandidateSelection selection;
     private final MatchRepository matches;
@@ -31,12 +33,12 @@ public class RecommendOne {
     @Value("${baton.matching.response-period:PT48H}")
     private Duration period;
 
-    /** 프로필 → 기존 매칭 순서로 잠근다. 다른 공고와 강사의 진행은 막지 않는다. */
+    /** 공고 공유 잠금 → 프로필 → 기존 매칭 순서로 잠근다. 다른 공고와 강사의 진행은 막지 않는다. */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean save(Candidate candidate, int capacity) {
         var instructor = candidate.instructor().id();
         var job = candidate.job().id();
-        if (!instructors.lock(instructor)) return false;
+        if (!jobs.share(job) || !instructors.lock(instructor)) return false;
         var prior = matches.lock(job, instructor);
         var checked = selection.recheck(candidate).orElse(null);
         if (checked == null || matches.occupied(job) >= capacity) return false;

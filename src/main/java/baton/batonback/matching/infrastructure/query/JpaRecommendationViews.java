@@ -85,4 +85,20 @@ class JpaRecommendationViews implements RecommendationViews {
     private String party(Viewer viewer) {
         return viewer.owner() ? "m.owner_id" : "m.instructor_id";
     }
+
+    /** 활성 재확인 상세에서만 바로 앞 대체 회차를 읽는다. 재추천 이전 사본은 노출하지 않는다. */
+    @Override
+    public Optional<Previous> previous(Viewer viewer, UUID roundId) {
+        String member = viewer.owner() ? "m.ownerId" : "m.instructorId";
+        var row = em.createQuery("""
+                select r.changedSide, p.snapshot from MatchRoundJpaEntity r
+                join MatchCaseJpaEntity m on m.id=r.caseId
+                join MatchRoundJpaEntity p on p.caseId=r.caseId and p.roundNo=r.roundNo-1
+                where r.id=:id and r.kind='RECONFIRM' and p.outcome='REPLACED'
+                  and r.closedAt is null and %s=:viewer
+                """.formatted(member), Object[].class).setParameter("id", roundId)
+                .setParameter("viewer", viewer.id()).getSingleResultOrNull();
+        if (row == null) return Optional.empty();
+        return Optional.of(new Previous((String) row[0], json.readValue((String) row[1], AnonymousSnapshot.class)));
+    }
 }
