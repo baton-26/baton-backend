@@ -38,7 +38,8 @@ public class MemberRestrictions implements AccountMeasures {
         var next = before.suspend();
         if (before == next) return;
         states.save(next, clock.instant());
-        events.publishEvent(new AccountRestricted(member, next.role() == AccountRole.OWNER, actor));
+        events.publishEvent(new AccountRestricted(member, next.role() == AccountRole.OWNER,
+                actor, AccountRestricted.Reason.SUSPENSION));
     }
 
     /** 보호 요청의 만료 검사와 운영자의 조기 해제에서 같은 조건을 적용한다. */

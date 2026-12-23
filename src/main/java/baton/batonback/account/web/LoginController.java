@@ -1,8 +1,10 @@
 package baton.batonback.account.web;
 
+import baton.batonback.account.application.command.AccountWithdrawal;
 import baton.batonback.account.application.command.LoginService;
 import baton.batonback.account.application.port.LoginStore.Mode;
 import baton.batonback.platform.CurrentUser;
+import com.fasterxml.jackson.annotation.JsonAnySetter;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.CookieValue;
@@ -23,6 +25,37 @@ import org.springframework.web.bind.annotation.RestController;
 class LoginController {
 
     private final LoginService service;
+    private final AccountWithdrawal withdrawal;
+
+    /** 본인의 현재 비밀번호와 탈퇴 확인만 입력받는다. */
+    record Withdraw(String password, Boolean confirmed) {
+
+        /** 대상 계정 ID 등 추가 입력은 허용하지 않는다. */
+        @JsonAnySetter
+        public void unsupported(String name, Object value) {
+            throw new IllegalArgumentException("지원하지 않는 탈퇴 항목입니다.");
+        }
+
+        /** 비밀번호를 로그에 남기지 않는다. */
+        @Override
+        public String toString() {
+            return "Withdraw[가림]";
+        }
+    }
+
+    /** 인증 필터가 검증한 웹 또는 앱의 한 기기만 지정하고, 성공한 웹 요청은 인증 쿠키도 지운다. */
+    @PostMapping("/api/v1/accounts/me/withdraw")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void withdraw(@AuthenticationPrincipal CurrentUser user, @RequestBody Withdraw input,
+            @CookieValue(value = "__Host-baton-access", required = false) String access,
+            @RequestHeader(value = "Authorization", required = false) String header, HttpServletResponse response) {
+        var token = header == null ? access : header.substring(7);
+        withdrawal.withdraw(user, token, Boolean.TRUE.equals(input.confirmed()), input.password());
+        if (header == null) {
+            cookie(response, "access", "", 0);
+            cookie(response, "refresh", "", 0);
+        }
+    }
 
     /** 로그인 자체도 CSRF 검사를 거친다. */
     @PostMapping("/api/v1/auth/login")

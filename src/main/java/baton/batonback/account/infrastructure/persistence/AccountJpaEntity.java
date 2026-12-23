@@ -106,6 +106,7 @@ public class AccountJpaEntity {
     /** 이용 상태 전환은 개인정보 버전과 비밀번호 버전을 변경하지 않는다. */
     void updateStatus(AccountStatus next, Instant at) {
         status = next;
+        if (next == AccountStatus.WITHDRAWN && withdrawnAt == null) withdrawnAt = at;
         updatedAt = at;
     }
 

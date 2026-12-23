@@ -24,6 +24,9 @@ public interface AccountRepository {
     /** 잠근 로그인 수단의 비밀번호와 자격 버전만 저장한다. */
     void savePassword(Account account);
 
+    /** 본인 탈퇴 확인에는 로그인한 회원의 이메일 로그인 수단만 잠근다. */
+    Optional<Account> lockEmailIdentity(UUID accountId);
+
     /** 인증 완료와 같은 순서로 로그인 수단을 잠근 뒤 재발송할 회원을 불러온다. */
     Optional<Account> lockByLoginEmail(EmailAddress email);
 

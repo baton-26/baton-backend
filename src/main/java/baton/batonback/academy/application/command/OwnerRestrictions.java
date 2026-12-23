@@ -22,6 +22,7 @@ class OwnerRestrictions {
     @Order(10)
     public void restrict(AccountRestricted restriction) {
         if (!restriction.owner()) return;
-        events.publishEvent(new OwnerRestricted(academies.idsOf(restriction.member()), restriction.actor()));
+        events.publishEvent(new OwnerRestricted(academies.idsOf(restriction.member()),
+                restriction.actor(), restriction.withdrawn()));
     }
 }

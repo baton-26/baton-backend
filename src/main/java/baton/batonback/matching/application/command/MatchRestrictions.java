@@ -81,7 +81,7 @@ public class MatchRestrictions implements BlockMatches {
     @Order(20)
     public void restrictAccount(AccountRestricted restriction) {
         for (var id : matches.restrictionTargets(restriction.member())) {
-            restrict(id, restriction.member(), End.SUSPENDED);
+            restrict(id, restriction.member(), restriction.withdrawn() ? End.ACCOUNT_WITHDRAWN : End.SUSPENDED);
         }
     }
 
