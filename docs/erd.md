@@ -682,14 +682,16 @@ erDiagram
 | 칸 | 뜻 | 타입 | 키 | 필수 | 설명 |
 | --- | --- | --- | --- | --- | --- |
 | `id` | 신고 ID | UUID | PK | 필수 |  |
+| `request_id` | 재시도 식별자 | UUID | 회원과 함께 고유 | 필수 | 같은 입력의 중복 접수를 방지합니다. |
+| `target_round_id` | 신고 회차 | UUID | FK → `match_round` | 필수 | 매칭과 회차를 함께 참조합니다. |
 | `reporter_id` | 신고자 ID | UUID | FK → `account.id` | 필수 |  |
 | `report_no` | 신고 번호 | TEXT |  | 필수 | 연도와 그해 순번을 이은 값입니다(예: 2026-0101). 화면에는 RPT-를 붙여 RPT-2026-0101로 표시합니다.<br>제약: `UNIQUE (report_no)` |
 | `category` | 신고 대상 구분 | TEXT |  | 필수 | JOB_CONTENT(공고 내용) / PROFILE_CONTENT(프로필 내용) / OTHER(기타) |
-| `report_type` | 신고 유형 | TEXT |  | 선택 | 신고 내용의 종류입니다(화면 예: 부정확한 구인 조건 안내, 프로필 수업 경력). 선택 목록 전체는 아직 정해지지 않았습니다. |
+| `report_type` | 신고 유형 | TEXT |  | 필수 | [신고 유형 7개](safety-api.md) 중 하나입니다. |
 | `target_account_id` | 대상 회원 ID | UUID | FK → `account.id` | 선택 | 제약: `CHECK (num_nonnulls(target_account_id, target_academy_id, target_job_id) = 1)` |
 | `target_academy_id` | 대상 학원 ID | UUID | FK → `academy.id` | 선택 |  |
 | `target_job_id` | 대상 구인 ID | UUID | FK → `job_request.id` | 선택 |  |
-| `target_case_id` | 대상 매칭 ID | UUID | FK → `match_case.id` | 선택 | 신고가 시작된 매칭입니다. 대상 하나와 함께 채울 수 있습니다. |
+| `target_case_id` | 대상 매칭 ID | UUID | FK → `match_case.id` | 필수 | 매칭에서만 접수합니다. 대상 하나와 함께 저장합니다. |
 | `status` | 처리 상태 | TEXT |  | 필수 | NEW(신규 접수·미조치) / REVIEWING(검토 중) / RESOLVED(처리 완료) |
 | `reason` | 신고 사유 | TEXT |  | 필수 |  |
 | `reported_snapshot` | 신고 당시 표시 내용 | JSONB |  | 필수 | 신고자가 신고할 때 화면에서 실제로 본 내용을 서버가 그대로 보존한 사본입니다(대상 종류, 추천 회차 또는 조건 버전, 당시 표시된 익명 항목). 당시 비공개였던 정보는 넣지 않습니다. 이후 공고나 프로필이 바뀌어도 이 값은 바뀌지 않습니다.<br>첫 버전에서는 신고에 파일을 첨부하지 않습니다. |

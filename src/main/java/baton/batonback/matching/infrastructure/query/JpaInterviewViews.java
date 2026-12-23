@@ -27,6 +27,16 @@ class JpaInterviewViews implements InterviewViews {
     private final EntityManager em;
     private final JsonMapper json;
 
+    /** 현재 버전이 아닌 신고자가 지목한 추천 회차의 두 버전을 읽는다. */
+    @Override
+    public Optional<Versions> versions(UUID caseId, UUID roundId) {
+        return Optional.ofNullable(em.createQuery("""
+                select r.jobVersion,r.instructorVersion from MatchRoundJpaEntity r
+                where r.caseId=:caseId and r.id=:roundId
+                """, Versions.class).setParameter("caseId", caseId).setParameter("roundId", roundId)
+                .getSingleResultOrNull());
+    }
+
     /** 역할에 맞는 당사자만 이전 페이지의 기준점을 가져올 수 있다. */
     @Override
     public Optional<Cursor> cursor(Viewer viewer, UUID roundId) {
