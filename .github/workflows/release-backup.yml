@@ -1,0 +1,35 @@
+name: Release backup
+on:
+  pull_request:
+    branches: [release]
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+
+permissions: {}
+
+jobs:
+  inspect:
+    # 변경 가능한 PR 병합본의 워크플로에는 조회 역할을 허용하지 않는다.
+    uses: baton-26/baton-backend/.github/workflows/backup-health.yml@develop
+    permissions:
+      contents: read
+      id-token: write
+
+  required:
+    name: release-backup
+    # 검사 작업이 건너뛰어진 경우도 명시적으로 실패시키는 release 전용 필수 검사다.
+    needs: inspect
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: 검사 실행 및 통과 여부 확인
+        env:
+          RESULT: ${{ needs.inspect.result }}
+          VERIFIED: ${{ needs.inspect.outputs.verified }}
+        run: |
+          set -euo pipefail
+          if [[ "$RESULT" != success || "$VERIFIED" != true ]]; then
+            echo '원본 develop → release PR인지 확인하고 백업 검사 요약에서 원인을 확인하세요.' >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo '운영 DB 백업 검사를 통과했습니다. 배포 직전에 다시 확인합니다.' >> "$GITHUB_STEP_SUMMARY"

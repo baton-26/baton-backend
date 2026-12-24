@@ -1,0 +1,56 @@
+name: Backup health
+on:
+  workflow_call:
+    outputs:
+      verified:
+        description: 승인된 경로에서 상태 검사를 통과한 경우에만 true
+        value: ${{ jobs.read.outputs.verified }}
+
+permissions: {}
+
+jobs:
+  read:
+    # 호출자가 바뀌어도 보호된 develop에 있는 이 작업에서 권한을 받기 전에 다시 확인한다.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.repository == 'baton-26/baton-backend' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.head_ref == 'develop' && github.base_ref == 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      verified: ${{ steps.status.outputs.verified }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/heads/develop
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/check-backup
+            infra/scripts/backup
+
+      - name: 원본 develop의 최신 배포 PR인지 확인
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          SOURCE: ${{ github.head_ref }}
+          TARGET: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          if [[ "$SOURCE" != develop || "$TARGET" != release ]]; then
+            echo '::error::원본 develop에서 release로 보내는 PR만 검사합니다.'
+            exit 1
+          fi
+          [[ "$(git rev-parse HEAD)" == "$HEAD_SHA" ]] || {
+            echo '::error::develop이 변경됐습니다. 최신 커밋의 검사를 확인하세요.'
+            exit 1
+          }
+
+      - name: 운영 DB 백업 확인
+        id: status
+        uses: ./.github/actions/check-backup
+        with:
+          role-arn: ${{ vars.BATON_BACKUP_CHECK_ROLE_ARN }}
+          instance-id: ${{ vars.BATON_INSTANCE_ID }}

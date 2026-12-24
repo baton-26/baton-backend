@@ -1,6 +1,7 @@
 package baton.batonback.academy.infrastructure.persistence;
 
 import baton.batonback.academy.domain.ReviewStatus;
+import baton.batonback.academy.domain.VerificationType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -30,6 +31,10 @@ public class VerificationJpaEntity {
 
     @Column(name = "root_case_id")
     UUID rootCaseId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "verification_type", updatable = false)
+    VerificationType verificationType;
 
     @Column(name = "round_no")
     int roundNo;

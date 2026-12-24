@@ -107,8 +107,14 @@ class CollectorTest(unittest.TestCase):
         self.assertEqual(1, collector.wal_health(self.now))
         self.assertEqual(0, collector.wal_health(self.now + 120))
         self.assertEqual(0, collector.wal_health(self.now - 60))
-        (self.home / "base.ok").write_text(f"42 {self.now - 26 * 3600 - 1}")
-        self.assertEqual(0, collector.backup_health(self.now))
+        for kind in ("base", "dump"):
+            with self.subTest(kind=kind):
+                marker = self.home / f"{kind}.ok"
+                marker.write_text(f"42 {self.now - 26 * 3600}")
+                self.assertEqual(1, collector.backup_health(self.now))
+                marker.write_text(f"42 {self.now - 26 * 3600 - 1}")
+                self.assertEqual(0, collector.backup_health(self.now))
+                marker.write_text(f"42 {self.now - 1}")
 
     def test_http_failure(self):
         """응답이 다른 서버에서 왔거나 5xx인 경우 401 숫자만 믿지 않는다."""

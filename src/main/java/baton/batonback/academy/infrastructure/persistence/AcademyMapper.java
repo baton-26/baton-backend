@@ -53,9 +53,9 @@ class AcademyMapper {
     Verification read(VerificationJpaEntity row) {
         var decision = row.status == ReviewStatus.PENDING ? null : new Verification.Decision(row.status,
                 row.checkBasicInfo, row.checkBusiness, row.checkAuthority, row.reason, row.internalNote);
-        return new Verification(row.id, row.academyId, row.rootCaseId, row.roundNo, row.subjectVersion,
-                json.readValue(row.submittedSnapshot, AcademyDetails.class), row.submittedAt, row.status,
-                decision, row.reviewedBy, row.reviewedAt, row.rowVersion);
+        return new Verification(row.id, row.academyId, row.rootCaseId, row.verificationType,
+                row.roundNo, row.subjectVersion, json.readValue(row.submittedSnapshot, AcademyDetails.class),
+                row.submittedAt, row.status, decision, row.reviewedBy, row.reviewedAt, row.rowVersion);
     }
 
     /** 새 회차에 한해 당시 신청 내용을 확정한다. */
@@ -65,6 +65,7 @@ class AcademyMapper {
         row.academyId = review.academyId();
         row.kind = "ACADEMY";
         row.rootCaseId = review.rootCaseId();
+        row.verificationType = review.verificationType();
         row.roundNo = review.roundNo();
         row.subjectVersion = review.subjectVersion();
         row.submittedSnapshot = json.writeValueAsString(review.snapshot());

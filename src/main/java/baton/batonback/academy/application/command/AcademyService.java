@@ -8,6 +8,7 @@ import baton.batonback.academy.domain.AcademyDetails;
 import baton.batonback.academy.domain.AcademyRepository;
 import baton.batonback.academy.domain.ReviewStatus;
 import baton.batonback.academy.domain.Verification;
+import baton.batonback.academy.domain.VerificationType;
 import baton.batonback.platform.CurrentUser;
 import baton.batonback.region.api.Regions;
 import baton.batonback.shared.BusinessException;
@@ -71,7 +72,7 @@ public class AcademyService {
         }
         var saved = repository.update(next, clock.instant());
         if (recheck) {
-            repository.submit(Verification.open(saved, null, clock.instant()));
+            repository.submit(Verification.reverify(saved, clock.instant()));
         }
         if (current.verificationVersion() != saved.verificationVersion() || current.infoVersion() != saved.infoVersion()) {
             events.publishEvent(new AcademyChanged(id, recheck, current.infoVersion() != saved.infoVersion()));
@@ -101,7 +102,8 @@ public class AcademyService {
         }
         academy.expect(expected);
         var saved = repository.update(academy.submit(subjectVersion, today()), clock.instant());
-        var review = Verification.open(saved, previous, clock.instant());
+        // 저장된 학원은 이미 PENDING이므로 신청 직전 상태로 최초·보완·반려 후 재신청을 구분한다.
+        var review = Verification.submit(academy, previous, clock.instant());
         repository.submit(review);
         return receipt(review, saved);
     }
@@ -126,7 +128,8 @@ public class AcademyService {
 
     /** 신청자에게 내부 메모와 담당자 정보를 넘기지 않는다. */
     private Receipt receipt(Verification review, Academy academy) {
-        return new Receipt(review.id(), review.roundNo(), review.submittedAt(), academy.rowVersion());
+        return new Receipt(review.id(), review.verificationType(), review.roundNo(), review.submittedAt(),
+                academy.rowVersion());
     }
 
     /** 지역 기준은 지역 모듈의 공개 조회만 사용한다. */
@@ -142,5 +145,6 @@ public class AcademyService {
     }
 
     /** 검수 신청 결과를 확인하기 위한 최소 항목이다. */
-    public record Receipt(UUID id, int roundNo, Instant submittedAt, long academyVersion) {}
+    public record Receipt(UUID id, VerificationType verificationType, int roundNo, Instant submittedAt,
+            long academyVersion) {}
 }
