@@ -108,6 +108,8 @@ HTTPS     클라이언트 → Elastic IP → EC2의 Nginx
 
 [협업 컨벤션](convention/collaboration-convention.md)에 따라 이슈와 개인 fork의 작업 브랜치를 연결한다. 필수 CI를 통과한 개발 PR은 원본 `develop`에 Squash and merge로, 원본 `develop`에서 `release`로 보내는 배포 PR은 Create a merge commit으로 병합한다.
 
+백엔드는 [운영 DB 백업 검사](../infra/scripts/backup/release-check.md)를 배포 PR과 CD에서 각각 수행한다. PR에서는 `release-backup`을 필수 검사로 등록한다. CD에서는 이미지를 게시한 뒤 SSM 명령을 보내기 전에 지표를 새로 조회한다. 지표에 이상이 있거나 최신 상태를 확인할 수 없으면 서버 교체와 Flyway 실행 전에 멈춘다. 조회 전용 역할·저장소 변수·필수 검사 등록은 별도 운영 작업이다.
+
 1. **빌드** · 각 원본 저장소의 `release`에 반영된 `push`로 CD를 시작한다. Actions가 해당 앱의 이미지를 빌드해 앱별 ECR 저장소에 커밋 SHA 태그로 올린다. 같은 태그를 덮어쓰지 않는다. EC2에서 앱을 빌드하지 않는다.
 2. **배포 잠금** · SSM으로 EC2의 공통 배포 스크립트를 실행한다. 두 저장소가 같은 서버를 쓰므로 서버에서 하나의 잠금을 공유한다. 교체부터 검증과 실패 시 복구까지 잠금을 유지한다.
 3. **교체** · 서비스별 현재 버전과 직전 정상 버전을 기록한다. 대상 이미지만 내려받고 프런트엔드 변경이면 Next.js, 백엔드 변경이면 Spring Boot만 교체한다. 앱 배포로 데이터용 Compose를 중단하거나 볼륨을 삭제하지 않는다.

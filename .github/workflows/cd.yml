@@ -64,12 +64,22 @@ jobs:
           aws ecr get-login-password | docker login --username AWS --password-stdin "$registry"
           docker push "$image"
 
+      # PR 결과나 이전 실행을 재사용하지 않는다. 같은 작업에서 SSM 호출 직전에 확인한다.
+      - name: 배포 직전 운영 DB 백업 확인
+        id: backup
+        uses: ./.github/actions/check-backup
+        with:
+          role-arn: ${{ vars.BATON_BACKUP_CHECK_ROLE_ARN }}
+          instance-id: ${{ vars.BATON_INSTANCE_ID }}
+
       - name: 서버 교체와 최종 결과 확인
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          BACKUP_VERIFIED: ${{ steps.backup.outputs.verified }}
         run: |
           set -euo pipefail
+          [[ "$BACKUP_VERIFIED" == true ]] || { echo "::error::백업 검사 통과 기록이 없습니다."; exit 1; }
           # 예전 실행을 다시 시도해 최신 release를 덮어쓰지 않게 한다.
           latest=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release" --jq '.object.sha')
           [[ "$latest" == "$GITHUB_SHA" ]] || { echo "::error::이미 더 새 release가 있습니다."; exit 1; }

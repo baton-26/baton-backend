@@ -15,6 +15,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: 운영 데이터 없이 백업과 배포 차단 조건 검사
+        run: |
+          set -euo pipefail
+          python3 -B infra/scripts/backup/test_backup.py
+          python3 -B infra/scripts/monitoring/test_collector.py
+          python3 -B infra/scripts/backup/test_check_release.py
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
