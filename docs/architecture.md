@@ -104,6 +104,8 @@ matching/
 
 학원과 검수는 각각 도메인 객체와 엔티티를 나눈다. 검수 결과가 확정될 때 알림과 이메일 발송 대기까지 같은 트랜잭션에서 추가한다. 검수 상세와 사유 이력에는 감사 기록도 남긴다. 마이그레이션 순서상 구인·매칭·신고를 도입할 때 `notification`의 대응 외래 키를 추가한다.
 
+[알림함](notification-api.md)은 `notification`에서 수신자별로 목록에 필요한 값만 읽는다. `NotificationKind`가 공개 문구와 분류를 정한다. 알림함은 이메일 설정이나 `notification_delivery`의 발송 여부로 필터링하지 않는다.
+
 [구인 공고](job-api.md)는 초안부터 모집 종료까지 `JobRequest`가 상태 전환을 판단하고 `JobRequestJpaEntity`로 저장한다. 과목·수강 대상·시간표는 공고와 함께 변경하는 값으로 저장하고 공고의 `row_version`으로 동시 수정을 검사한다. `academy.api.OwnedAcademies`에서 소유권·인증 승인과 문구 검사 기준을 받는다. 모집 상태·공개 설정이 바뀌면 같은 트랜잭션에서 `JobEvent` 레코드를 `job_event`에 추가한다.
 
 추천 후보는 `CandidateSelection`이 각 모듈의 `api`에서 읽는다. 과목·대상 조합이 겹치는 강사를 페이지로 나누고, 회원 상태·양방향 차단·정지·제외 학원·이전 매칭을 묶음 단위로 확인한다. 학원 모듈은 이름·소재지와 전화번호를 비교할 함수만 제공하고 강사 모듈 안에서 대조한다. [회원 차단](safety-api.md)은 `safety.api.BlockMatches`를 `matching`이 구현한다. 강사 프로필과 매칭을 잠그고 차단과 면접 취소·동의 종료·감사 기록을 함께 커밋한다. 신고 대상은 `ReportEvidence`와 `ReportHistory`로 매칭 당사자와 회차를 확인한다. [운영자 조치](safety-api.md)는 신고 버전과 담당자를 검사하고, 각 정지를 `account_sanction.report_id`로 신고 한 건과 연결한다.
