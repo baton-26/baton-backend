@@ -48,3 +48,42 @@
 ```
 
 현재 탭이나 페이지 크기와 관계없이 본인이 아직 읽지 않은 알림을 모두 센다. 알림이 없으면 0이다.
+
+## 알림 한 건 읽기
+
+`POST /api/v1/notifications/{id}/read` · 본문 없음 · 성공 200
+
+알림함 항목의 `id`를 사용한다. 다른 회원이 받은 알림과 없는 알림은 동일하게 404 `RESOURCE_NOT_FOUND`로 응답한다. 여러 번 호출해도 처음 읽은 시각을 반환한다.
+
+```json
+{
+  "id": "ec0552a2-d5bd-4b25-b220-475f3bddeb38",
+  "readAt": "2026-12-20T05:01:00Z",
+  "destination": {
+    "screen": "RECOMMENDATION",
+    "resourceId": "b33bb27a-afa9-48f8-9459-bcc027db7111"
+  }
+}
+```
+
+웹과 앱은 `destination.screen`을 허용된 화면에 연결한다. `resourceId`는 이동할 자원의 ID다. 상세 대상이 필요한 알림에 ID가 없거나 종류를 해석할 수 없으면 `destination`이 `null`이다. 이때는 읽음 상태만 반영한다.
+
+| 화면 코드 | 연결할 화면 | resourceId |
+| --- | --- | --- |
+| `RECOMMENDATION` | 현재 추천 상세·응답 | 매칭 ID |
+| `INTERVIEW` | 면접 일정과 변경된 조건 확인 | 매칭 ID |
+| `DISCLOSURE` | 일정 확정 후 공개 동의·장소 확인 | 매칭 ID |
+| `HIRING_RESULT` | 채용 결과와 현재 확인 기한 | 매칭 ID |
+| `JOB_MANAGEMENT` | 원장 공고 관리 | 구인 공고 ID |
+| `ACADEMY_VERIFICATIONS` | 내 학원 검수 이력에서 해당 신청 찾기 | 검수 ID |
+| `RECOMMENDATIONS`, `INTERVIEWS` | 추천 종료 또는 면접 취소·미진행 후 해당 목록 | `null` |
+| `ACCOUNT_PROTECTION` | 신고자가 접수 번호를 입력하는 회원 보호 화면 | `null` |
+| `ACCOUNT`, `PROFILE` | 내 계정, 프로필 | `null` |
+
+과거 알림을 열어도 당시의 권한이 복원되지 않는다. 상세 정보는 해당 API에서 현재 권한과 상태를 다시 확인한 후 표시한다. 열람이 거절되면 이전에 저장한 개인정보를 보여 주지 않는다. 신고 결과는 기존 접수 번호로 확인하며 내부 신고 ID를 전달하지 않는다.
+
+## 모두 읽기
+
+`POST /api/v1/notifications/read-all` · 본문 없음 · 성공 204
+
+선택한 필터나 페이지에 관계없이 갱신 시점에 본인에게 보이는 미읽음 알림 모두를 읽음 처리한다. 읽을 알림이 없어도 204다. 개별 읽기와 동시에 실행해도 이미 저장된 최초 읽음 시각을 유지한다. 두 POST 모두 웹에서 CSRF 검증에 실패하면 403으로 응답한다.

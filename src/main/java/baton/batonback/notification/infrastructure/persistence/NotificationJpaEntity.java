@@ -21,6 +21,15 @@ class NotificationJpaEntity {
     @Column(nullable = false)
     private String kind;
 
+    @Column(name = "case_id")
+    private UUID caseId;
+
+    @Column(name = "job_request_id")
+    private UUID jobRequestId;
+
+    @Column(name = "verification_id")
+    private UUID verificationId;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
