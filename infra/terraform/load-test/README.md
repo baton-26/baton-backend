@@ -39,6 +39,8 @@ Terraform 실행자에게는 시험 서버 생성과 정리에 더해 이번 `Lo
 
 ## 회원 화면 관찰
 
+Ubuntu 24.04 최소 이미지에서는 Playwright 자체가 `libatomic.so.1`을 사용한다. `libatomic1`을 먼저 설치하고 실행기 버전을 확인한 뒤 Chromium 설치를 시작한다. 브라우저 설치에 실패해도 별도 k6 결과는 남을 수 있다. 출력에서 두 역할과 두 웹 조합이 모두 있고 `incomplete`가 없는지 확인한다.
+
 8-3과 8-4를 연속 실행할 때만 아래 `exercise.py` 명령에 `--browser`를 추가한다. 실행기 한 대에서만 임시 Python 환경과 Chromium을 설치하고 부하 시험 전에 [브라우저 검사](../../scripts/tests/load/browser.py)를 수행한다. 설치와 실행 시간도 55분 안에 포함한다. 이 옵션을 생략하면 외부 웹을 요청하지 않는다.
 
 - 시작 전 Vercel의 운영 배포와 두 ECR 이미지가 고정한 release와 같은지 확인한다. 웹을 전환한 뒤에는 실행하지 않는다. 공개 사이트에 k6를 연결하지 않는다. [Vercel 기준](https://vercel.com/docs/production-checklist#load-testing)에 따라 동시 접속, 반복 부하나 자동 재시도를 하지 않는다.

@@ -137,6 +137,8 @@ def journey(browser, site, role):
             page.goto(origin + "/auth?mode=login&returnTo=%2Fproposals", wait_until="domcontentloaded")
             page.locator('input[type="email"]').wait_for()
             results[step] = round((time.monotonic() - start) * 1000)
+            # 첫 화면 표시 시간에는 포함하지 않는다. 로그인 제출 전에 스크립트도 준비되어야 한다.
+            page.wait_for_load_state("load")
             page.locator('input[type="email"]').fill("load1@example.test" if owner else "load2@example.test")
             page.locator('input[type="password"]').fill("baton-local-only")
             sequence = [
@@ -167,6 +169,11 @@ def journey(browser, site, role):
                 time.sleep(1)
         except Exception as error:
             results["incomplete"] = step + ":" + type(error).__name__
+            # 어느 단계에서 멈췄는지 구별하되 URL, 쿠키, 화면 본문은 수집하지 않는다.
+            results["member_checked"] = "/api/v1/auth/me" in seen
+            results["data_received"] = any(path not in {
+                "/api/v1/auth/me", "/api/v1/auth/csrf", "/api/v1/auth/login"
+            } for path in seen)
         finally:
             context.close()
             server.shutdown()

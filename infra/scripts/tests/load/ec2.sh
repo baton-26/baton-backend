@@ -67,9 +67,11 @@ case "${1:-}" in
         install -d -m 0755 "$dir"
         install -m 0644 "$load/browser.py" "$dir/browser.py"
         install -d -m 0700 -o nobody "$dir/home"
-        apt-get -o Acquire::Retries=2 install -y --no-install-recommends python3-venv > "$dir/install.log" 2>&1
+        # Ubuntu 최소 이미지에서는 Playwright의 Node 실행기 자체가 libatomic.so.1을 먼저 필요로 한다.
+        apt-get -o Acquire::Retries=2 install -y --no-install-recommends python3-venv libatomic1 > "$dir/install.log" 2>&1
         python3 -m venv /opt/baton-journey
         /opt/baton-journey/bin/pip install --only-binary=:all: playwright==1.66.1 >> "$dir/install.log" 2>&1
+        /opt/baton-journey/bin/playwright --version
         /opt/baton-journey/bin/playwright install --with-deps --only-shell chromium >> "$dir/install.log" 2>&1
         cd "$dir"
         runuser -u nobody -- env -i PATH=/usr/bin:/bin HOME="$dir/home" \
