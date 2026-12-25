@@ -1,0 +1,5 @@
+# 초기 빈 DB 검사 이후의 자동 보충은 시험이 끝난 뒤로 미룬다. 조회 결과를 고정하기 위한 시험 설정이다.
+services:
+  backend:
+    environment:
+      BATON_MATCHING_DELAY: PT2H

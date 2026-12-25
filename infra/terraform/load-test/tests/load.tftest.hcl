@@ -72,3 +72,19 @@ run "reject_production_name" {
   variables { run_id = "prod" }
   expect_failures = [var.run_id]
 }
+
+# 실행자에게 위임한 역할 생성 권한이 시험 EC2의 권한 범위까지 넓히지 않도록 한다.
+run "runtime_boundary" {
+  command = plan
+  variables { runtime_boundary_arn = "arn:aws:iam::123456789012:policy/test-only" }
+  assert {
+    condition     = alltrue([for role in aws_iam_role.host : role.permissions_boundary == var.runtime_boundary_arn])
+    error_message = "두 시험 역할에 모두 지정한 권한 경계를 적용해야 합니다."
+  }
+}
+
+run "reject_foreign_boundary" {
+  command = plan
+  variables { runtime_boundary_arn = "arn:aws:iam::111111111111:policy/test-only" }
+  expect_failures = [var.runtime_boundary_arn]
+}

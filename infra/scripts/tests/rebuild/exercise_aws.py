@@ -65,7 +65,8 @@ def upload():
         "infra/scripts": ["runtime.sh", "deploy.sh"],
         "infra/docker": ["compose.app.yml", "compose.data.yml", "init-local.sql"],
         "infra/nginx": ["nginx.conf"],
-        "infra/scripts/https": ["site.sh", "probe.sh", "nginx.conf", "compose.yml", "certificate.sh"],
+        "infra/scripts/https": ["site.sh", "probe.sh", "nginx.conf", "compose.yml", "certificate.sh",
+                                "search.yml", "public.yml"],
         "infra/terraform/prod": ["prepare-new-disk.sh"],
     }
     output = io.BytesIO()

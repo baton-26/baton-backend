@@ -1,6 +1,12 @@
 # 실계정과 통신하지 않는다. 아래 DKIM 식별자는 테스트 전용이다.
 mock_provider "aws" {
   override_during = plan
+  mock_data "aws_eip" {
+    defaults = {
+      public_ip            = "192.0.2.42"
+      network_interface_id = "eni-0123456789abcdef0"
+    }
+  }
   mock_resource "aws_route53_zone" {
     defaults = {
       zone_id      = "Z0123456789"
@@ -59,6 +65,30 @@ run "reject_early_cutover" {
     records = merge(var.records, { "@/A" = { ttl = 60, values = ["192.0.2.1"] } })
   }
   expect_failures = [aws_route53_zone.site]
+}
+
+run "ec2_web_only" {
+  command = plan
+  variables { web_on_ec2 = true }
+  assert {
+    condition = (
+      one(aws_route53_record.service["@/A"].records) == "192.0.2.42" &&
+      one(aws_route53_record.service["www/CNAME"].records) == "baton26.kr." &&
+      alltrue([for key, record in aws_route53_record.service :
+        record.type == split("/", key)[1] && record.ttl == var.records[key].ttl &&
+        (contains(["@/A", "www/CNAME"], key) || record.records == var.records[key].values)
+      ])
+    )
+    error_message = "웹 대상만 바꾸고 TXT와 DKIM을 보존해야 합니다."
+  }
+}
+
+run "vercel_return" {
+  command = plan
+  assert {
+    condition     = length(data.aws_eip.web) == 0 && alltrue([for key, record in aws_route53_record.service : record.records == var.records[key].values])
+    error_message = "기본값은 EIP 조회 없이 모든 기존 주소를 유지해야 합니다."
+  }
 }
 
 run "reject_missing_dkim" {

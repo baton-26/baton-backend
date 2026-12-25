@@ -1,0 +1,5 @@
+# 네이버 인증값이 준비된 서버에만 적용한다. 과거 HTTPS 설정은 그대로 유지한다.
+services:
+  frontend:
+    environment:
+      NAVER_SITE_VERIFICATION: ${NAVER_SITE_VERIFICATION:?Missing Naver ownership tag}

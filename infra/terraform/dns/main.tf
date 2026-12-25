@@ -1,10 +1,38 @@
 locals {
   domain = "baton26.kr"
-  # 1차 위임의 두 웹 레코드. EC2로 바꾸는 작업은 별도 검토한다.
+  # 원본 입력은 복귀용으로 보존한다. 이름·유형·TTL을 유지해 두 레코드만 제자리에서 바꾼다.
   vercel = {
     "@/A"       = "216.198.79.1"
     "www/CNAME" = "d53052733dbaed79.vercel-dns-017.com."
   }
+}
+
+variable "web_on_ec2" {
+  type        = bool
+  nullable    = false
+  default     = false
+  description = "공개 경로 검증 후에만 웹을 전환한다. false면 기존 Vercel 값으로 복귀한다."
+}
+
+# 수기로 입력한 IP나 임시 시험 서버로 전환하지 않는다. 운영 EIP가 유일해야 한다.
+data "aws_eip" "web" {
+  count = var.web_on_ec2 ? 1 : 0
+  tags  = { Name = "baton-prod-server" }
+
+  lifecycle {
+    postcondition {
+      condition     = can(regex("^eni-[a-f0-9]+$", self.network_interface_id)) && can(cidrnetmask("${self.public_ip}/32"))
+      error_message = "연결된 운영 Elastic IP가 필요합니다."
+    }
+  }
+}
+
+locals {
+  # www는 기존 CNAME을 유지한다. A로 유형을 교체하면 삭제 보호와 충돌한다.
+  web_values = var.web_on_ec2 ? {
+    "@/A"       = toset([data.aws_eip.web[0].public_ip])
+    "www/CNAME" = toset(["${local.domain}."])
+  } : {}
 }
 
 variable "records" {
@@ -63,7 +91,7 @@ resource "aws_route53_record" "service" {
   name     = split("/", each.key)[0] == "@" ? local.domain : "${split("/", each.key)[0]}.${local.domain}"
   type     = split("/", each.key)[1]
   ttl      = each.value.ttl
-  records  = each.value.values
+  records  = lookup(local.web_values, each.key, each.value.values)
 
   allow_overwrite = false
   lifecycle {

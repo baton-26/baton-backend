@@ -44,13 +44,30 @@ variable "enable_ses_smtp" {
   default     = false
 }
 
+variable "enable_public_web" {
+  type        = bool
+  default     = false
+  nullable    = false
+  description = "Nginx 준비 후 80/443만 공개한다. DNS 전환은 별도다."
+}
+
 resource "aws_security_group" "server" {
   name        = "baton-prod-server"
   description = "SSM management only until the HTTPS cutover"
   vpc_id      = aws_vpc.main.id
 
-  # SSH를 포함한 모든 수신을 닫는다. 웹 공개는 도메인과 TLS를 검증하는 후속 단계다.
-  ingress = []
+  # 해제할 때도 빈 목록으로 명시해 기존 수신 규칙을 제거한다.
+  ingress = [for port in(var.enable_public_web ? [80, 443] : []) : {
+    description      = "Baton web ${port}"
+    from_port        = port
+    to_port          = port
+    protocol         = "tcp"
+    cidr_blocks      = ["0.0.0.0/0"]
+    ipv6_cidr_blocks = []
+    prefix_list_ids  = []
+    security_groups  = []
+    self             = false
+  }]
 
   # SES의 주소는 고정되지 않는다. 메일을 사용할 때만 발신 포트를 열고 앱은 TLS 서버 이름을 검증한다.
   dynamic "egress" {

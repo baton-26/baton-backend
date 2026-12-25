@@ -52,6 +52,8 @@ export BATON_JWT_PRIVATE_KEY
 paused_redis=
 # 응답 지연 시험 중 중단돼도 같은 임시 Redis만 해제한 뒤 정리한다.
 cleanup() {
+    # 설정 렌더링 검사 도중 중단돼도 공개 포트 표시가 정리를 막지 않게 한다.
+    if [[ $root =~ ^/(tmp|data)/baton-https[.][a-zA-Z0-9]{8}$ ]]; then rm -f "$root/enable-public-web"; fi
     if [[ -n $paused_redis ]]; then docker unpause "$paused_redis" >/dev/null 2>&1 || true; fi
     app down --timeout 10 >/dev/null || return 1
     data down --timeout 15 >/dev/null || return 1
@@ -64,6 +66,7 @@ mkdir "$root/postgres" "$root/state" "$root/nginx"
 # PostgreSQL 18은 권한을 낮춘 뒤 마운트 지점을 통과한다. 바깥 임시 폴더와 실제 PGDATA는 0700이다.
 chmod 0755 "$root/postgres"
 echo local-https-verify-google-123456 > "$root/state/google-site-verification"
+echo local-https-verify-naver-123456 > "$root/state/naver-site-verification"
 openssl req -new -newkey rsa:2048 -nodes -x509 -days 2 -subj '/CN=Baton Test CA' \
     -addext basicConstraints=critical,CA:TRUE -keyout "$root/ca.key" -out "$root/ca.crt" 2>/dev/null
 
@@ -89,11 +92,31 @@ if [[ ${3:-} == --rebuild ]]; then
     source infra/scripts/tests/rebuild/import.sh
     import_catalog
 fi
-app up -d --wait --wait-timeout 150 --no-deps backend frontend
+if [[ ${3:-} == --load-* ]]; then
+    app -f "$bundle/scripts/tests/load/fixture.yml" up -d --wait --wait-timeout 150 --no-deps backend frontend
+else
+    app up -d --wait --wait-timeout 150 --no-deps backend frontend
+fi
 backend_id=$(app ps -q backend)
 data_ids=$(data ps -q | sort)
 switch_site on
 proxy_id=$(app ps -q nginx)
+# 격리 시험에서는 공개 설정을 렌더링만 한다. 운영 포트는 실제로 열지 않는다.
+(
+    # 이 검사는 실제 포트 공개 동작을 호출하지 않는다.
+    switch_site() { return 0; }
+    if switch_web_ports public; then echo '가입 허용 상태에서 공개가 허용됐습니다.' >&2; exit 1; fi
+    [[ ! -e $home/enable-public-web ]]
+)
+touch "$home/enable-public-web"
+app config --format json | jq -e '
+    [.services.nginx.ports[] | select(.host_ip == "0.0.0.0") | [.published, .target]] | sort ==
+    [["443",8443],["80",8082]]' >/dev/null
+mv "$home/state/naver-site-verification" "$root/absent"
+if app config --quiet; then echo "네이버 인증 누락을 허용했습니다." >&2; exit 1; fi
+mv "$root/absent" "$home/state/naver-site-verification"
+rm "$home/enable-public-web"
+echo '검색 인증 두 건과 공개 포트 설정 검사 완료'
 # 포트 범위, 프록시 대상과 기존 배포 검사까지 확인한다.
 docker inspect --format '{{json .NetworkSettings.Ports}}' "$proxy_id" |
     jq -e '[.[][]? | .HostIp] == ["127.0.0.1","127.0.0.1","127.0.0.1"]' >/dev/null
