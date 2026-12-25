@@ -7,7 +7,7 @@ cd "$(dirname "$0")/../.."
 files=(docker/compose.app.yml docker/compose.data.yml docker/init-local.sql nginx/nginx.conf
        scripts/prepare.sh scripts/runtime.sh scripts/deploy.sh
        scripts/https/compose.yml scripts/https/nginx.conf scripts/https/site.sh
-       scripts/https/certificate.sh scripts/https/probe.sh)
+       scripts/https/certificate.sh scripts/https/probe.sh scripts/https/search.yml scripts/https/public.yml)
 git diff --quiet HEAD -- infra/scripts infra/nginx infra/docker || {
     echo "커밋과 다른 배포 설정이 있습니다." >&2
     exit 1

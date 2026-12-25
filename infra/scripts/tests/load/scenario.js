@@ -15,9 +15,9 @@ const origin = 'https://load.baton.invalid';
 const host = local ? '127.0.0.1' : '10.74.3.10';
 const levels = smoke ? [2] : [10, 50, 100];
 const ramp = smoke ? 1 : 10;
-const steady = smoke ? 10 : 60;
+const steady = smoke ? 16 : 60;
 const interval = steady + ramp;
-const pages = ['home', 'guide', 'me', 'regions'];
+const pages = ['home', 'me', 'regions', 'jobs', 'profile', 'recommendations', 'match', 'interviews', 'schedule'];
 const loginTime = new Trend('login_ms', true);
 const startTime = new Gauge('start_ms');
 const errors = new Rate('read_failed');
@@ -39,9 +39,13 @@ const thresholds = {
     read_failed: [{ threshold: 'rate<0.05', abortOnFail: true, delayAbortEval: '10s' }],
 };
 for (const n of levels) {
-    thresholds['reads_' + n] = ['count>=' + (4 * n)];
+    thresholds['reads_' + n] = ['count>=' + (8 * n)];
+    for (const page of pages) thresholds['ms_' + page + '_' + n] = ['min>0', 'p(95)<1000'];
     thresholds['failed_' + n] = ['rate<0.01'];
-    thresholds['ms_' + n] = ['p(95)<1000'];
+    thresholds['ms_' + n] = [
+        'p(95)<1000',
+        { threshold: 'p(95)<3000', abortOnFail: true, delayAbortEval: '15s' },
+    ];
 }
 
 export const options = {
@@ -50,7 +54,7 @@ export const options = {
     insecureSkipTLSVerify: local,
     maxRedirects: 0,
     setupTimeout: '5m',
-    summaryTrendStats: ['avg', 'p(95)', 'p(99)', 'count'],
+    summaryTrendStats: ['avg', 'med', 'p(95)', 'p(99)', 'count'],
     thresholds,
     scenarios: {
         browse: {
@@ -70,7 +74,8 @@ function json(response) {
 // 로그인 전용 구간이다. 같은 IP의 인증 요청 제한(분당 30회)을 유지한다.
 export function setup() {
     const page = http.get(origin + '/', { timeout: '5s' });
-    if (page.status !== 200 || !page.body.includes('local-https-verify-google-123456')) {
+    if (page.status !== 200 || !page.body.includes('local-https-verify-google-123456') ||
+        !page.body.includes('local-https-verify-naver-123456')) {
         throw new Error('시험 사이트 표식이 없습니다.');
     }
     const users = [];
@@ -92,36 +97,71 @@ export function setup() {
         }
         loginTime.add(response.timings.duration);
         ids.add(id);
-        users.push({ id, role, access });
+        const pair = Math.ceil(i / 2);
+        users.push({ id, role, access, pair, match: caseId(pair * 2), interview: caseId(pair * 2 + 1) });
+        // 두 번째 쌍은 첫 번째 쌍의 실제 ID로 요청해도 존재 여부를 알 수 없어야 한다.
+        if (pair === 2) {
+            for (const path of ['/recommendations/' + caseId(2), '/interviews/' + caseId(3)]) {
+                const denied = http.get(origin + '/api/v1' + path, {
+                    timeout: '5s', responseCallback: http.expectedStatuses(404), tags: { name: 'nonparticipant' },
+                });
+                if (denied.status !== 404 || json(denied).code !== 'RESOURCE_NOT_FOUND')
+                    throw new Error('비당사자 접근 차단 실패');
+            }
+        }
     }
     return users;
 }
 
-// HTTP 200과 함께 계정 분리 및 본문을 확인한다.
+// SQL에서 만든 공개 시험용 ID만 사용한다. 회원 ID는 실제 로그인 응답으로 대조한다.
+function caseId(number) {
+    return '00000000-0000-4000-8000-' + String(number).padStart(12, '0');
+}
+
+// 오류 화면, 다른 회원의 결과와 익명 상태의 식별자 노출을 모두 실패로 집계한다.
 function valid(page, response, user) {
     if (response.status !== 200) return false;
-    if (page === 'me') {
-        const data = json(response);
-        return data.id === user.id && data.role === user.role;
+    if (page === 'home') return response.body.includes('<html') && response.body.includes('바톤');
+    if (!response.headers['Cache-Control']?.includes('no-store')) return false;
+    const data = json(response);
+    if (page === 'me') return data.id === user.id && data.role === user.role;
+    if (page === 'regions') return data.items?.[0]?.level === 'SIDO';
+    if (page === 'jobs') {
+        const titles = data.items?.map(job => job.title) ?? [];
+        return titles.length === 2 && [700000, 701000].every(base =>
+            titles.includes('가상 수학 공고 ' + (base + user.pair)));
     }
-    if (page === 'regions') return json(response).items?.[0]?.level === 'SIDO';
-    return response.body.includes('<html') && response.body.includes('바톤');
+    if (page === 'profile') return data.intro === '가상 강사 ' + user.pair && data.searchStatus === 'SEARCHING';
+    const interview = page === 'interviews' || page === 'schedule';
+    const detail = page === 'match' || page === 'schedule';
+    const item = detail ? data.summary : (data.items?.length === 1 && data.items[0]);
+    if (item?.id !== (interview ? user.interview : user.match) ||
+        item.matchNo !== (interview ? 701000 : 700000) + user.pair) return false;
+    if (/"(ownerId|instructorId|email|contact|phone|ownerIntent|instructorIntent|address)"\s*:/.test(response.body)) return false;
+    if (page === 'schedule' && ('venue' in data) !== (user.role === 'OWNER')) return false;
+    return interview ? item.state === 'SCHEDULING' : item.grade === 'EXACT';
 }
 
 // 각 사용자는 한 요청 뒤 0.8~1.2초 쉬며, 단계별 요청 수를 초당 목표치로 고정하지 않는다.
 export default function browse(users) {
     if (__ITER === 0) startTime.add(exec.scenario.startTime);
     const user = users[exec.vu.idInTest - 1];
-    const page = pages[(__ITER + __VU) % pages.length];
-    const path = {
-        home: '/', guide: '/guide?role=' + user.role.toLowerCase(),
-        me: '/api/v1/auth/me', regions: '/api/v1/regions',
-    }[page];
+    const paths = {
+        home: '/', me: '/api/v1/auth/me', regions: '/api/v1/regions',
+        [user.role === 'OWNER' ? 'jobs' : 'profile']:
+            user.role === 'OWNER' ? '/api/v1/job-requests' : '/api/v1/instructors/me/profile',
+        recommendations: '/api/v1/recommendations', match: '/api/v1/recommendations/' + user.match,
+        interviews: '/api/v1/interviews', schedule: '/api/v1/interviews/' + user.interview,
+    };
+    const routes = Object.keys(paths);
+    const page = routes[(__ITER + __VU) % routes.length];
+    const path = paths[page];
     const elapsed = (Date.now() - exec.scenario.startTime) / 1000;
     const response = http.get(origin + path, {
         timeout: '5s', cookies: { '__Host-baton-access': user.access }, tags: { name: page },
     });
     const failed = !valid(page, response, user);
+    if (failed && smoke) console.error('로컬 조회 실패 ' + page + ' HTTP ' + response.status);
     errors.add(failed);
     const group = groups[Math.floor(elapsed / interval)];
     if (group && elapsed % interval >= ramp) {
@@ -140,6 +180,7 @@ export function handleSummary(data) {
         vus: n, seconds: steady, reads: values('reads_' + n).count,
         errors: values('failed_' + n).passes, failureRate: values('failed_' + n).rate,
         latency: values('ms_' + n),
+        counts: Object.fromEntries(pages.map(page => [page, values('ms_' + page + '_' + n).count])),
         p95: Object.fromEntries(pages.map(page => [page, values('ms_' + page + '_' + n)['p(95)']])),
     }));
     return { stdout: JSON.stringify({

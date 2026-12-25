@@ -4,12 +4,29 @@ import tarfile
 import unittest
 from unittest.mock import patch
 
+import browser
 import exercise
 import sample
 
 
 class LoadTest(unittest.TestCase):
     """잘못된 서버 또는 불완전한 측정을 성공으로 처리하지 않는다."""
+
+    def test_public_site_gets_no_api_or_credentials(self):
+        """웹 출처와 무관하게 로그인은 격리 서버만 처리하고 웹에는 쿠키 원문을 보내지 않는다."""
+        headers = {"Cookie": "__Host-baton-access=fixture", "X-XSRF-TOKEN": "fixture",
+                   "Authorization": "fixture", "Referer": "fixture"}
+        self.assertNotIn("fixture", str(browser.outbound(headers, False)))
+        self.assertEqual(browser.outbound(headers, True)["X-XSRF-TOKEN"], "fixture")
+        for host in (browser.WEB, browser.PRIVATE):
+            self.assertEqual(browser.destination(host, "POST", "/api/v1/auth/login"), browser.PRIVATE)
+            self.assertEqual(browser.destination(host, "GET", "/api/v1/interviews"), browser.PRIVATE)
+            self.assertEqual(browser.destination(host, "GET", "/proposals"), host)
+            self.assertIsNone(browser.destination(host, "GET", "/notifications"))
+            self.assertIsNone(browser.destination(host, "POST", "/api/v1/accounts"))
+            self.assertIsNone(browser.destination(host, "POST", "/auth"))
+            self.assertIsNone(browser.destination(host, "GET", "/_next/static/../../api/v1/auth/me"))
+            self.assertIsNone(browser.destination(host, "GET", "/_next/static/%2E%2E/test"))
 
     def test_bundle(self):
         """실행기에는 앱 구성이나 디스크 도구를 전달하지 않는다."""
@@ -21,6 +38,7 @@ class LoadTest(unittest.TestCase):
             self.assertFalse(any(".env" in n or ".tf" in n or ".pem" in n for n in names))
             self.assertEqual("infra/terraform/prod/prepare-new-disk.sh" in names, role == "target")
             self.assertEqual(f"{exercise.LOAD}/scenario.js" in names, role == "runner")
+            self.assertEqual(f"{exercise.LOAD}/browser.py" in names, role == "runner")
             self.assertLess(len(str(exercise.upload(role))), 48000)
 
     def test_reject_mismatch(self):

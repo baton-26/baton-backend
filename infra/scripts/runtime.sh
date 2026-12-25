@@ -91,6 +91,20 @@ app() (
         [[ "$GOOGLE_SITE_VERIFICATION" =~ ^[A-Za-z0-9_-]{20,128}$ ]] || return 1
         export GOOGLE_SITE_VERIFICATION
         files+=(-f "$BATON_HTTPS_DIR/compose.yml")
+        local naver="$home/state/naver-site-verification"
+        if [[ -e $naver || -L $naver ]]; then
+            [[ -f $naver && ! -L $naver ]] || return 1
+            NAVER_SITE_VERIFICATION=$(cat "$naver") || return 1
+            [[ "$NAVER_SITE_VERIFICATION" =~ ^[A-Za-z0-9_-]{20,128}$ ]] || return 1
+            export NAVER_SITE_VERIFICATION
+            files+=(-f "$BATON_HTTPS_DIR/search.yml")
+        fi
+        if [[ -e $home/enable-public-web ]]; then
+            [[ -f $home/enable-public-web && ! -L $home/enable-public-web && -f $naver ]] || return 1
+            files+=(-f "$BATON_HTTPS_DIR/public.yml")
+        fi
+    elif [[ -n ${home:-} && -e $home/enable-public-web ]]; then
+        return 1
     fi
     docker compose --env-file /dev/null -p "$app_project" "${files[@]}" "$@"
 )

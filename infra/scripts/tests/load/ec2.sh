@@ -55,6 +55,27 @@ start_target() {
 
 case "${1:-}" in
     target) shift; start_target "$@" ;;
+    browser)
+        # 이 호스트에서만 한 차례 실행한다. 브라우저는 관리자 파일과 분리된 임시 사용자로 구동한다.
+        [[ -f /run/baton-load-runner && $(hostname -I) == *"10.74.3.11 "* && ! -e /run/baton-web-check ]]
+        echo "$2" | base64 -d > /run/baton-load-ca.crt
+        openssl x509 -in /run/baton-load-ca.crt -noout -checkend 900 >/dev/null
+        chmod 0644 /run/baton-load-ca.crt
+        umask 022
+        export DEBIAN_FRONTEND=noninteractive PLAYWRIGHT_BROWSERS_PATH=/opt/baton-check-browser
+        dir=/run/baton-web-check
+        install -d -m 0755 "$dir"
+        install -m 0644 "$load/browser.py" "$dir/browser.py"
+        install -d -m 0700 -o nobody "$dir/home"
+        apt-get -o Acquire::Retries=2 install -y --no-install-recommends python3-venv > "$dir/install.log" 2>&1
+        python3 -m venv /opt/baton-journey
+        /opt/baton-journey/bin/pip install --only-binary=:all: playwright==1.66.1 >> "$dir/install.log" 2>&1
+        /opt/baton-journey/bin/playwright install --with-deps --only-shell chromium >> "$dir/install.log" 2>&1
+        cd "$dir"
+        runuser -u nobody -- env -i PATH=/usr/bin:/bin HOME="$dir/home" \
+            PLAYWRIGHT_BROWSERS_PATH="$PLAYWRIGHT_BROWSERS_PATH" \
+            /opt/baton-journey/bin/python -B browser.py
+        ;;
     sample)
         [[ -f /run/baton-load-target || -f /run/baton-load-runner ]]
         timedatectl show -p NTPSynchronized --value | grep -qx yes

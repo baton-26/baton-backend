@@ -64,17 +64,17 @@ check_signup() {
     local expected=$1 base="http://127.0.0.1:$BATON_HTTP_PORT" page button body result
     [[ "$BATON_SIGNUP_ENABLED" == "$expected" ]]
     page=$(curl -fsS --max-time 10 "$base/auth?mode=signup")
-    button=$(grep -Eo '<button[^>]*class="auth-submit"[^>]*>' <<<"$page")
-    [[ "$page" == *'이메일로 가입하기'* ]]
+    # 닫힌 화면의 auth-submit은 로그인 링크다. 실제 가입 버튼을 문구와 submit 타입으로 찾는다.
+    button=$(grep -Eo '<button[^>]*type="submit"[^>]*>이메일로 가입하기' <<<"$page")
     body=$(printf '{"email":"%s@example.invalid","password":"test-only-password","role":"OWNER","agreedTerms":[
         {"type":"SERVICE_TERMS","version":"0.1"},{"type":"PRIVACY_POLICY","version":"0.1"}]}' "$tag")
     result=$(curl -sS --max-time 10 -H 'Content-Type: application/json' -w '\n%{http_code}' \
         --data "$body" "$base/api/v1/accounts")
     if [[ "$expected" == true ]]; then
-        [[ "$button" != *disabled* && "${result##*$'\n'}" == 201 ]]
+        [[ "$button" != *disabled* && "$page" != *'회원가입은 준비 중이에요.'* && "${result##*$'\n'}" == 201 ]]
         jq -e '.id != null' <<<"${result%$'\n'*}" >/dev/null
     else
-        [[ "$button" == *disabled* && "${result##*$'\n'}" == 403 ]]
+        [[ "$button" == *disabled* && "$page" == *'회원가입은 준비 중이에요.'* && "${result##*$'\n'}" == 403 ]]
         jq -e '.code == "ACCOUNT_SIGNUP_DISABLED"' <<<"${result%$'\n'*}" >/dev/null
     fi
     echo "가입 화면과 API 일치 확인 ($expected)"

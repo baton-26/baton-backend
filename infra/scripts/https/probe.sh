@@ -26,6 +26,13 @@ if [[ $mode != backend ]]; then
     [[ $tag =~ ^[A-Za-z0-9_-]{20,128}$ ]]
     page=$(request -f "$www/")
     [[ $page == *"name=\"google-site-verification\" content=\"$tag\""* ]]
+    naver=${expected%/*}/naver-site-verification
+    if [[ -e $naver || -L $naver ]]; then
+        [[ -f $naver && ! -L $naver ]]
+        tag=$(cat "$naver")
+        [[ $tag =~ ^[A-Za-z0-9_-]{20,128}$ ]]
+        [[ $page == *"name=\"naver-site-verification\" content=\"$tag\""* ]]
+    fi
     [[ $(request -f "$www/sitemap.xml") == *"<loc>$www"* ]]
     [[ $(request -o /dev/null -w '%{http_code}' "$www/brand/google.svg") == 200 ]]
     [[ $(request -H 'Host: invalid.example' -o /dev/null -w '%{http_code}' "$www/") == 421 ]]

@@ -37,6 +37,21 @@ variables {
   ubuntu_ami_id  = "ami-0123456789abcdef0"
 }
 
+run "web_only" {
+  command = plan
+  variables { enable_public_web = true }
+  assert {
+    condition = (
+      toset([for rule in aws_security_group.server.ingress : rule.from_port]) == toset([80, 443]) &&
+      length(aws_security_group.server.ingress) == 2 &&
+      alltrue([for rule in aws_security_group.server.ingress :
+        rule.from_port == rule.to_port && rule.protocol == "tcp" && one(rule.cidr_blocks) == "0.0.0.0/0"
+      ])
+    )
+    error_message = "웹 공개 시 HTTP와 HTTPS 외의 수신을 허용할 수 없습니다."
+  }
+}
+
 run "isolated_server" {
   command = plan
 
