@@ -3,6 +3,7 @@ package baton.batonback.account.infrastructure.persistence;
 import baton.batonback.account.domain.account.AccountRole;
 import baton.batonback.account.domain.account.AccountStatus;
 import baton.batonback.account.domain.account.InstructorContact;
+import baton.batonback.account.domain.account.NotificationSettings;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -101,6 +102,19 @@ public class AccountJpaEntity {
 
     /** JPA가 조회 결과를 담을 때 쓰는 생성자다. 코드에서 직접 부르지 않는다. */
     protected AccountJpaEntity() {
+    }
+
+    /** 화면과 변경 요청에서 공통으로 쓰는 이메일 알림 선택과 잠금 버전이다. */
+    NotificationSettings notificationSettings() {
+        return new NotificationSettings(rowVersion, notifyEmail, notifyNewMatch, notifyInterviewChange);
+    }
+
+    /** 이메일 수신 설정 변경은 상대에게 공개하는 개인정보 버전에 영향을 주지 않는다. */
+    void updateNotificationSettings(NotificationSettings requested, Instant at) {
+        notifyEmail = requested.email();
+        notifyNewMatch = requested.recommendations();
+        notifyInterviewChange = requested.interviews();
+        updatedAt = at;
     }
 
     /** 이용 상태 전환은 개인정보 버전과 비밀번호 버전을 변경하지 않는다. */
