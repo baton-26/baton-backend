@@ -63,12 +63,12 @@ def bundle(role):
     """허용한 파일만 업로드한다. 디렉터리 전체, 운영 설정과 Terraform 상태는 제외한다."""
     files = [f"{LOAD}/{name}" for name in ("ec2.sh", "sample.py")]
     if role == "runner":
-        files += [f"{LOAD}/scenario.js", f"{LOAD}/run.sh"]
+        files += [f"{LOAD}/scenario.js", f"{LOAD}/run.sh", f"{LOAD}/browser.py"]
     else:
-        files += [f"{LOAD}/{name}" for name in ("site.yml", "private.yml", "fixture.sql", "target.sh")]
+        files += [f"{LOAD}/{name}" for name in ("site.yml", "private.yml", "fixture.yml", "fixture.sql", "target.sh")]
         files += ["infra/docker/" + name for name in ("compose.app.yml", "compose.data.yml", "init-local.sql")]
         files += ["infra/scripts/https/" + name for name in
-                  ("site.sh", "probe.sh", "nginx.conf", "compose.yml", "certificate.sh")]
+                  ("site.sh", "probe.sh", "nginx.conf", "compose.yml", "certificate.sh", "search.yml", "public.yml")]
         files += ["infra/scripts/tests/check-https.sh", "infra/scripts/runtime.sh",
                   "infra/scripts/deploy.sh", "infra/nginx/nginx.conf", "infra/terraform/prod/prepare-new-disk.sh"]
     out = io.BytesIO()
@@ -138,6 +138,15 @@ def exercise(opts):
     ca = invoke(ids["target"], "target", registry, opts.backend, opts.frontend, disk, seconds=600).splitlines()[-1]
     try:
         require(base64.b64decode(ca, validate=True).startswith(b"-----BEGIN CERTIFICATE-----"), "시험 CA 오류")
+        if opts.browser:
+            print("브라우저 회원별 단일 방문 관찰 (k6 실행 전)", flush=True)
+            try:
+                print(invoke(ids["runner"], "browser", ca, seconds=360), flush=True)
+            except (RuntimeError, TimeoutError) as error:
+                print("브라우저 비교 미완료", error, flush=True)
+                # 실행 시간이 겹칠 수 있는 경우에는 측정하지 않는다.
+                if isinstance(error, TimeoutError) or "TimedOut" in str(error):
+                    raise
         for instance in ids.values():
             invoke(instance, "sample")
         print("100개 계정 순차 로그인과 10·50·100명 조회 시작", flush=True)
@@ -152,6 +161,7 @@ def exercise(opts):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--browser", action="store_true", help="부하 시험 전 공개 웹과 격리 웹의 단일 회원 흐름을 관찰")
     for key in ("run", "backend", "frontend"):
         parser.add_argument("--" + key, required=True)
     exercise(parser.parse_args())

@@ -102,7 +102,13 @@ matching/
 
 확정한 것: `account`와 `auth_identity`(회원 묶음), `auth_challenge`는 도메인 객체 + JPA 엔티티 + 매퍼로 둔다. `terms_acceptance`는 쌓기만 하는 기록으로 둔다. `region`은 읽기 전용 기준 데이터다.
 
+[이메일 알림 설정](notification-settings-api.md)은 `account` 모듈의 `NotificationSettings`로 관리한다. 설정을 저장할 때 회원의 `row_version`으로 동시 수정을 검증하고, 공개 정보의 `info_version`은 유지한다. 다른 모듈에는 `AccountContact`가 주제별 수신 가능 여부만 제공한다.
+
 학원과 검수는 각각 도메인 객체와 엔티티를 나눈다. 검수 결과가 확정될 때 알림과 이메일 발송 대기까지 같은 트랜잭션에서 추가한다. 검수 상세와 사유 이력에는 감사 기록도 남긴다. 마이그레이션 순서상 구인·매칭·신고를 도입할 때 `notification`의 대응 외래 키를 추가한다.
+
+[알림함](notification-api.md)은 `notification`에서 수신자별로 목록에 필요한 값만 읽는다. `NotificationKind`가 공개 문구와 분류를 정한다. 알림함은 이메일 설정이나 `notification_delivery`의 발송 여부로 필터링하지 않는다.
+
+읽음 처리는 수신자와 `read_at IS NULL`을 같은 갱신문에서 검사한다. 개별 읽기와 전체 읽기가 겹쳐도 최초 시각을 보존한다. `NotificationRead`가 허용한 이동 화면과 식별자만 돌려주며, 상세 열람 권한은 해당 모듈이 다시 확인한다.
 
 [구인 공고](job-api.md)는 초안부터 모집 종료까지 `JobRequest`가 상태 전환을 판단하고 `JobRequestJpaEntity`로 저장한다. 과목·수강 대상·시간표는 공고와 함께 변경하는 값으로 저장하고 공고의 `row_version`으로 동시 수정을 검사한다. `academy.api.OwnedAcademies`에서 소유권·인증 승인과 문구 검사 기준을 받는다. 모집 상태·공개 설정이 바뀌면 같은 트랜잭션에서 `JobEvent` 레코드를 `job_event`에 추가한다.
 
