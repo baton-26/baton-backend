@@ -104,13 +104,13 @@ class JpaMatchNotifications implements MatchNotifications {
         insert(recipient, match, "MATCH_ENDED", round, now);
     }
 
-    /** 같은 매칭의 후속 회차에 영향을 주지 않도록 회차별 사건 키로 취소한다. */
+    /** 해당 회차의 미발송 예약만 취소한다. 이미 전송 중인 건은 실제 접수 결과를 남긴다. */
     private void stopRequests(UUID match, UUID round, UUID recipient, Instant now) {
         String filter = recipient == null ? "" : " and n.recipient_id=:recipient";
         var query = em.createNativeQuery("""
                 update notification_delivery d set delivery_state='SKIPPED', next_attempt_at=null,
                     lease_until=null, updated_at=:now
-                where d.delivery_state='PENDING' and d.notification_id in (
+                where d.delivery_state='PENDING' and d.lease_until is null and d.notification_id in (
                     select n.id from notification n where n.case_id=:match and n.event_key in (:keys)
                 """ + filter + ")")
                 .setParameter("match", match)

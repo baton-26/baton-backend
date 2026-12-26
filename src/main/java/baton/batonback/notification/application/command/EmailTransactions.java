@@ -5,22 +5,25 @@ import baton.batonback.account.api.AccountContact.Preference;
 import baton.batonback.notification.api.MatchMailEligibility;
 import baton.batonback.notification.domain.delivery.EmailDeliveries;
 import baton.batonback.notification.domain.delivery.EmailDelivery;
+import baton.batonback.notification.domain.delivery.EmailDelivery.Failure;
+import baton.batonback.notification.domain.delivery.EmailRetryPolicy;
 import baton.batonback.notification.domain.delivery.EmailTopic;
 import baton.batonback.notification.domain.inbox.NotificationKind;
 import baton.batonback.platform.NotificationMail;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** 선점과 완료를 별도 트랜잭션으로 커밋해 네트워크 I/O 동안 행 잠금을 잡지 않는다. */
 @Service
-@RequiredArgsConstructor
 @Transactional(propagation = Propagation.REQUIRES_NEW)
 public class EmailTransactions {
 
@@ -28,6 +31,17 @@ public class EmailTransactions {
     private final AccountContact contacts;
     private final MatchMailEligibility matches;
     private final Clock clock;
+    private final EmailRetryPolicy retries;
+
+    /** 설정한 간격을 검증한 뒤 모든 발송 작업에서 같은 정책을 사용한다. */
+    public EmailTransactions(EmailDeliveries deliveries, AccountContact contacts, MatchMailEligibility matches,
+            Clock clock, @Value("${baton.notification.email.retry-delays}") List<Duration> retryDelays) {
+        this.deliveries = deliveries;
+        this.contacts = contacts;
+        this.matches = matches;
+        this.clock = clock;
+        this.retries = new EmailRetryPolicy(retryDelays);
+    }
 
     /** 전송 가능한 한 건이다. 회원의 주소와 업무 입력값을 필드로 보관하지 않는다. */
     public record Attempt(EmailDelivery.Claim claim, AccountContact.Mailbox mailbox, NotificationKind kind) {
@@ -42,7 +56,13 @@ public class EmailTransactions {
     public Optional<Attempt> prepare(UUID id, Instant since) {
         var delivery = deliveries.lock(id).orElse(null);
         var now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        if (delivery == null || !delivery.due(now)) return Optional.empty();
+        if (delivery == null) return Optional.empty();
+        if (delivery.abandoned(now)) {
+            // 접수된 뒤 DB 저장 전에 중단됐을 수 있다. 중복 발송 대신 확인이 필요한 실패로 분류한다.
+            deliveries.save(id, delivery.fail(Failure.ACCEPTANCE_UNKNOWN), now);
+            return Optional.empty();
+        }
+        if (!delivery.due(now)) return Optional.empty();
         var at = delivery.excluded(since) ? null : eligibleAt(delivery, now).orElse(null);
         if (at == null) {
             deliveries.save(id, delivery.skip(), now);
@@ -87,8 +107,19 @@ public class EmailTransactions {
         var delivery = deliveries.lock(claim.id()).orElse(null);
         var now = clock.instant();
         if (delivery == null || !delivery.owns(claim, now)) return;
-        var change = result == NotificationMail.Result.ACCEPTED
-                ? delivery.accepted(now) : delivery.fail(result.name());
+        var change = switch (result) {
+            case ACCEPTED -> delivery.accepted(now);
+            case TEMPORARY_FAILURE -> retry(delivery, now);
+            case REJECTED -> delivery.fail(Failure.SMTP_REJECTED);
+            case UNKNOWN -> delivery.fail(Failure.ACCEPTANCE_UNKNOWN);
+        };
         deliveries.save(claim.id(), change, now);
+    }
+
+    /** 야간 추천은 다음 아침으로 미루되 그때 이미 만료되거나 무효인 요청은 다시 예약하지 않는다. */
+    private EmailDelivery.Change retry(EmailDelivery delivery, Instant now) {
+        var next = retries.next(delivery.attempts(), now);
+        if (next.isEmpty()) return delivery.fail(Failure.RETRY_EXHAUSTED);
+        return eligibleAt(delivery, next.get()).map(delivery::retry).orElseGet(delivery::skip);
     }
 }
