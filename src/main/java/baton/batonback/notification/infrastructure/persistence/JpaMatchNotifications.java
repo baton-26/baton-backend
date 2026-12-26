@@ -1,6 +1,5 @@
 package baton.batonback.notification.infrastructure.persistence;
 
-import baton.batonback.account.api.AccountContact;
 import baton.batonback.notification.api.MatchNotifications;
 import jakarta.persistence.EntityManager;
 import java.time.Instant;
@@ -22,7 +21,7 @@ class JpaMatchNotifications implements MatchNotifications {
     private static final String REMINDER = "RESPONSE_DUE_SOON";
 
     private final EntityManager em;
-    private final AccountContact contacts;
+    private final JpaEmailQueue emails;
 
     /** 서비스 안 알림은 항상 만들고 채널별 전달 여부만 분리한다. */
     @Override
@@ -52,17 +51,7 @@ class JpaMatchNotifications implements MatchNotifications {
 
     /** 도착과 기한 안내 모두 수신 설정과 기한 전 발송 가능 여부를 반영한다. */
     private boolean request(UUID member, UUID match, String kind, UUID round, Instant now, Instant emailAt) {
-        var notice = insert(member, match, kind, round, now);
-        if (notice == null) return false;
-        boolean send = emailAt != null && contacts.canReceiveRecommendation(member);
-        em.createNativeQuery("""
-                insert into notification_delivery
-                    (id, notification_id, channel, delivery_state, next_attempt_at, created_at, updated_at)
-                values (:id, :notice, 'EMAIL', :state, :due, :now, :now)
-                """).setParameter("id", UUID.randomUUID()).setParameter("notice", notice)
-                .setParameter("state", send ? "PENDING" : "SKIPPED")
-                .setParameter("due", send ? emailAt : null).setParameter("now", now).executeUpdate();
-        return true;
+        return insert(member, match, kind, round.toString(), now, emailAt);
     }
 
     /** 응답을 마친 사람에게 보낼 예정이던 안내만 중지한다. */
@@ -88,13 +77,13 @@ class JpaMatchNotifications implements MatchNotifications {
     /** 면접의 일정 회차는 추천 회차와 별개다. */
     @Override
     public void selectSlot(UUID match, int version, UUID instructor, Instant now) {
-        insert(instructor, match, "SLOT_SELECT_REQUEST", match + ":" + version, now);
+        insert(instructor, match, "SLOT_SELECT_REQUEST", match + ":" + version, now, now);
     }
 
     /** 새 후보가 필요하다는 사실만 원장에게 알린다. */
     @Override
     public void requestNewSlots(UUID match, int version, UUID owner, Instant now) {
-        insert(owner, match, "SLOT_REPROPOSE_REQUEST", match + ":" + version, now);
+        insert(owner, match, "SLOT_REPROPOSE_REQUEST", match + ":" + version, now, now);
     }
 
     /** 수신자가 동일해도 실제 진행 이력이 다르면 별개의 결정이다. */
@@ -133,12 +122,12 @@ class JpaMatchNotifications implements MatchNotifications {
     }
 
     /** 같은 회차의 같은 수신자에게 중복 알림을 만들지 않는다. */
-    private UUID insert(UUID member, UUID match, String kind, UUID event, Instant now) {
-        return insert(member, match, kind, event.toString(), now);
+    private void insert(UUID member, UUID match, String kind, UUID event, Instant now) {
+        insert(member, match, kind, event.toString(), now, now);
     }
 
     /** 알림 종류와 해당 회차의 식별자로 사건 키를 만든다. */
-    private UUID insert(UUID member, UUID match, String kind, String event, Instant now) {
+    private boolean insert(UUID member, UUID match, String kind, String event, Instant now, Instant emailAt) {
         var id = UUID.randomUUID();
         int inserted = em.createNativeQuery("""
                 insert into notification (id, recipient_id, event_key, kind, case_id, created_at)
@@ -146,7 +135,9 @@ class JpaMatchNotifications implements MatchNotifications {
                 on conflict (event_key, recipient_id) do nothing
                 """).setParameter("id", id).setParameter("recipient", member).setParameter("key", kind + ":" + event)
                 .setParameter("kind", kind).setParameter("match", match).setParameter("now", now).executeUpdate();
-        return inserted == 1 ? id : null;
+        if (inserted == 0) return false;
+        emails.enqueue(id, member, kind, now, emailAt);
+        return true;
     }
 
     /** 이전 회차의 발송 대기와 구분되는 새 회차 키를 사용한다. */
