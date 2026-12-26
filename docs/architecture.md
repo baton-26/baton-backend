@@ -43,7 +43,7 @@ Gradle 모듈 하나로 된 Spring Boot 프로그램 하나다. 그 안을 기�
 | `region` | 지역 코드 | `region` | 없음 |
 | `audit` | 접근·운영 감사 기록 | `audit_event` | 없음 |
 | `account` | 회원, 로그인, 약관, 보안 설정 | `account`, `auth_identity`, `auth_challenge`, `terms_acceptance` | `audit` |
-| `notification` | 알림함, 외부 발송 | `notification`, `notification_delivery` | `account` |
+| `notification` | 알림함, 외부 발송 | `notification`, `notification_delivery` | `account`, `audit` |
 | `academy` | 학원, 인증 검수 | `academy`, `verification_case` | `account`, `region`, `audit`, `notification` |
 | `instructor` | 강사 프로필과 희망 조건, 제외할 학원 | `instructor_profile`, `instructor_region`, `instructor_slot`, `instructor_subject_grade`, `instructor_excluded_academy` | `account`, `region` |
 | `safety` | 차단, 신고, 제재 | `account_block`, `account_sanction`, `abuse_report` | `account`, `audit`, `notification` |
@@ -109,6 +109,8 @@ matching/
 [알림함](notification-api.md)은 `notification`에서 수신자별로 목록에 필요한 값만 읽는다. `NotificationKind`가 공개 문구와 분류를 정한다. 알림함은 이메일 설정이나 `notification_delivery`의 발송 여부로 필터링하지 않는다.
 
 읽음 처리는 수신자와 `read_at IS NULL`을 같은 갱신문에서 검사한다. 개별 읽기와 전체 읽기가 겹쳐도 최초 시각을 보존한다. `NotificationRead`가 허용한 이동 화면과 식별자만 돌려주며, 상세 열람 권한은 해당 모듈이 다시 확인한다.
+
+[운영자 재발송](notification-email-admin-api.md)은 기존 이메일 행을 잠그고 상태와 누적 시도 횟수를 확인한다. 한도 소진 건을 다시 예약할 때 `audit.api.AuditTrail`로 담당자와 발송 ID를 같은 트랜잭션에 남긴다. 예약 요청은 SMTP를 호출하지 않는다. 커밋 후 발송 작업이 자격과 유효 기한을 다시 확인한다.
 
 [구인 공고](job-api.md)는 초안부터 모집 종료까지 `JobRequest`가 상태 전환을 판단하고 `JobRequestJpaEntity`로 저장한다. 과목·수강 대상·시간표는 공고와 함께 변경하는 값으로 저장하고 공고의 `row_version`으로 동시 수정을 검사한다. `academy.api.OwnedAcademies`에서 소유권·인증 승인과 문구 검사 기준을 받는다. 모집 상태·공개 설정이 바뀌면 같은 트랜잭션에서 `JobEvent` 레코드를 `job_event`에 추가한다.
 

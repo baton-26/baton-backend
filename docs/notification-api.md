@@ -6,6 +6,8 @@
 
 서비스 안 알림은 이메일 수신 여부와 관계없이 표시한다. 알림을 읽어도 이메일 발송 상태는 바뀌지 않는다.
 
+운영자 전용 [이메일 발송 실패 조회와 재발송](notification-email-admin-api.md)은 별도 API다.
+
 ## 내 알림함
 
 `GET /api/v1/notifications?filter=UNREAD&size=10`

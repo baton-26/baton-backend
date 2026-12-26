@@ -161,7 +161,7 @@
 | NOTI-03 | 추천 도착, 추천 종료, 다시 응답 요청, [응답 기한 하루 전 안내](sequence/04-matching/03-response-expiry.md)(처음 응답 기간이 24시간을 넘는 회차의 미응답자에게 한 번), 면접 후보 시간 선택 요청, 전체 만료 후 새 후보 요청, 면접 일정 확정, 조건 변경 안내, 면접 장소 변경, 면접 취소, 채용 결과 기록 요청, 채용 기록 확인 요청, 채용 이의 접수 및 최종 결과, 모집 자동 중지, 계정·인증 안내를 알립니다 | 서버 | [알림함](sequence/08-notifications/01-in-app-notifications.md) |
 | NOTI-04 | 중요한 알림은 이메일로도 보냅니다. 서비스 안 알림은 항상 만들고 이메일은 [발송 대상과 수신 설정](notification-settings-api.md)을 따릅니다 | 서버 | [이메일 발송](sequence/08-notifications/02-external-delivery.md) |
 | NOTI-05 | 회원이 추천·면접 이메일 수신 여부를 정합니다. 학원 검수 결과는 활성 회원의 인증된 주소로 설정과 무관하게 보냅니다. 가입·재설정 메일은 별도 절차입니다 | 모두 | [이메일 발송](sequence/08-notifications/02-external-delivery.md) |
-| NOTI-06 | 확인된 일시 실패만 기본 1분·5분·30분 간격으로 재시도합니다. 미열람·영구 거부·접수 불명은 자동 재발송하지 않습니다. 운영자 실패 목록과 수동 재발송은 후속 단계에서 다룹니다 | 서버, 운영자 | [이메일 발송](sequence/08-notifications/02-external-delivery.md) |
+| NOTI-06 | 확인된 일시 실패만 기본 1분·5분·30분 간격으로 재시도합니다. 운영자는 [최종 실패 목록](notification-email-admin-api.md)에서 한도 소진 건에 한해 한 번씩 재발송을 예약할 수 있습니다. 미열람·영구 거부·접수 불명은 재전송하지 않습니다 | 서버, 운영자 | [이메일 발송](sequence/08-notifications/02-external-delivery.md) |
 
 ## 11. 첫 버전에서 제외한 기능
 

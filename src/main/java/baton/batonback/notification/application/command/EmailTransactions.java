@@ -2,6 +2,7 @@ package baton.batonback.notification.application.command;
 
 import baton.batonback.account.api.AccountContact;
 import baton.batonback.account.api.AccountContact.Preference;
+import baton.batonback.audit.api.AuditTrail;
 import baton.batonback.notification.api.MatchMailEligibility;
 import baton.batonback.notification.domain.delivery.EmailDeliveries;
 import baton.batonback.notification.domain.delivery.EmailDelivery;
@@ -9,7 +10,10 @@ import baton.batonback.notification.domain.delivery.EmailDelivery.Failure;
 import baton.batonback.notification.domain.delivery.EmailRetryPolicy;
 import baton.batonback.notification.domain.delivery.EmailTopic;
 import baton.batonback.notification.domain.inbox.NotificationKind;
+import baton.batonback.platform.CurrentUser;
 import baton.batonback.platform.NotificationMail;
+import baton.batonback.shared.BusinessException;
+import baton.batonback.shared.CommonErrorCode;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -32,15 +36,44 @@ public class EmailTransactions {
     private final MatchMailEligibility matches;
     private final Clock clock;
     private final EmailRetryPolicy retries;
+    private final Optional<Activation> activation;
+    private final AuditTrail audit;
+
+    /** 실제 발송 스케줄러가 켜진 경우에만 최초 가동 기준을 제공한다. */
+    public record Activation(Instant since) {}
 
     /** 설정한 간격을 검증한 뒤 모든 발송 작업에서 같은 정책을 사용한다. */
     public EmailTransactions(EmailDeliveries deliveries, AccountContact contacts, MatchMailEligibility matches,
-            Clock clock, @Value("${baton.notification.email.retry-delays}") List<Duration> retryDelays) {
+            Clock clock, @Value("${baton.notification.email.retry-delays}") List<Duration> retryDelays,
+            Optional<Activation> activation, AuditTrail audit) {
         this.deliveries = deliveries;
         this.contacts = contacts;
         this.matches = matches;
         this.clock = clock;
         this.retries = new EmailRetryPolicy(retryDelays);
+        this.activation = activation;
+        this.audit = audit;
+    }
+
+    /** 운영자는 전송을 예약만 한다. 실제 발송 직전에도 수신 자격과 업무 상태를 다시 확인한다. */
+    @Transactional
+    public void requestRetry(CurrentUser user, UUID id, int attemptCount) {
+        var actor = user.require("OPERATOR");
+        var active = activation.orElseThrow(() -> new BusinessException(CommonErrorCode.STATE_CONFLICT));
+        var delivery = deliveries.lock(id)
+                .orElseThrow(() -> new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND));
+        if (delivery.alreadyRequested(attemptCount)) return;
+        delivery.requireRetryable(attemptCount, active.since());
+        var now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        var next = eligibleAt(delivery, now)
+                .orElseThrow(() -> new BusinessException(CommonErrorCode.STATE_CONFLICT));
+        if (contacts.mailbox(delivery.recipient(), preference(delivery)).isEmpty()) {
+            throw new BusinessException(CommonErrorCode.STATE_CONFLICT);
+        }
+        deliveries.save(id, delivery.defer(next), now);
+        audit.record(new AuditTrail.Event(actor, AuditTrail.Target.NOTIFICATION_DELIVERY, id,
+                AuditTrail.Action.REQUEST_EMAIL_RETRY, AuditTrail.Purpose.NOTIFICATION_MANAGEMENT,
+                AuditTrail.Result.SUCCESS));
     }
 
     /** 전송 가능한 한 건이다. 회원의 주소와 업무 입력값을 필드로 보관하지 않는다. */
@@ -118,6 +151,8 @@ public class EmailTransactions {
 
     /** 야간 추천은 다음 아침으로 미루되 그때 이미 만료되거나 무효인 요청은 다시 예약하지 않는다. */
     private EmailDelivery.Change retry(EmailDelivery delivery, Instant now) {
+        // 중간에 자동 재시도 설정이 늘어났더라도 수동 요청 한 건은 한 번만 전송한다.
+        if (delivery.manualRetry()) return delivery.fail(Failure.RETRY_EXHAUSTED);
         var next = retries.next(delivery.attempts(), now);
         if (next.isEmpty()) return delivery.fail(Failure.RETRY_EXHAUSTED);
         return eligibleAt(delivery, next.get()).map(delivery::retry).orElseGet(delivery::skip);
