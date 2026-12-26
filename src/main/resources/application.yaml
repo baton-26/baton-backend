@@ -5,6 +5,8 @@ baton:
       enabled: ${BATON_NOTIFICATION_EMAIL_ENABLED:false}
       since: ${BATON_NOTIFICATION_EMAIL_SINCE:}
       delay: PT15S
+      # 각 실패부터 다음 시도까지의 간격이다. 목록 길이만큼 추가 시도한다.
+      retry-delays: ${BATON_NOTIFICATION_EMAIL_RETRY_DELAYS:PT1M,PT5M,PT30M}
   matching:
     capacity: 5
     response-period: PT48H

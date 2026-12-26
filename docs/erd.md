@@ -1,6 +1,6 @@
 # 바톤 ERD v3
 
-설계 도면 기준일 2026-12-19 · 구현 설명 갱신 2026-12-24 · PostgreSQL · 원본 도면 기준 테이블 29개, 칸 304개, 외래 키 59개
+설계 도면 기준일 2026-12-19 · 구현 설명 갱신 2026-12-27 · PostgreSQL · 원본 도면 기준 테이블 29개, 칸 304개, 외래 키 59개
 
 이 문서는 [ERDCloud의 바톤 MVP v3](https://www.erdcloud.com/d/Mpda2qQJioX3scryQ)의 설계 도면을 바탕으로 작성했습니다. 표의 집계는 원본 설계 기준이며, 단계별 구현 내용과 알림·이력 값은 백엔드 기준으로 덧붙였습니다. 실제 테이블은 [Flyway 마이그레이션](../src/main/resources/db/migration)에서 확인할 수 있습니다.
 
@@ -747,21 +747,21 @@ erDiagram
 
 #### notification_delivery (알림 발송)
 
-알림 한 건을 한 채널로 내보낸 발송 기록입니다. 알림(notification)은 서비스 안 알림과 읽음 상태를 맡고, 이 테이블은 이메일 같은 외부 채널의 발송 상태를 채널별로 맡습니다. 앱 푸시가 생기면 같은 알림에 채널마다 한 줄씩 둡니다. 다시 보내기는 실제 발송에 실패했을 때만 합니다. 상대가 읽지 않았다는 이유로 다시 보내지 않습니다. 발송 작업은 보낼 줄을 잠그고 가져가 lease_until까지 맡아 두므로 같은 발송을 두 작업이 동시에 처리하지 않습니다.
+알림 한 건을 한 채널로 내보낸 발송 기록입니다. 알림(notification)은 서비스 안 알림과 읽음 상태를 맡고, 이 테이블은 이메일 같은 외부 채널의 발송 상태를 채널별로 맡습니다. 앱 푸시가 생기면 같은 알림에 채널마다 한 줄씩 둡니다. 확인된 일시 실패만 [자동 재시도](sequence/08-notifications/02-external-delivery.md)합니다. 기본값은 최초 시도를 포함해 최대 4회입니다. 미열람이나 발송사 접수 불명으로 재전송하지 않습니다. 잠금은 선점 및 결과 저장 시에만 유지합니다.
 
 | 칸 | 뜻 | 타입 | 키 | 필수 | 설명 |
 | --- | --- | --- | --- | --- | --- |
 | `id` | 발송 건 ID | UUID | PK | 필수 |  |
 | `notification_id` | 알림 ID | UUID | FK → `notification.id` | 필수 | 어느 알림의 발송인지 가리킵니다.<br>제약: `UNIQUE (notification_id, channel)` |
 | `channel` | 발송 채널 | TEXT |  | 필수 | EMAIL(이메일) / PUSH(앱 푸시. 모바일 앱을 만들 때부터 사용)<br>같은 알림을 같은 채널로 두 번 만들지 않습니다.<br>제약: `UNIQUE (notification_id, channel)` |
-| `delivery_state` | 발송 상태 | TEXT |  | 필수 | PENDING(발송 대기) / SENT(발송됨) / FAILED(실패. 운영 홈에서 재시도) / SKIPPED(알림 설정 또는 요청 종료로 보내지 않음) |
-| `attempt_count` | 시도 횟수 | INTEGER |  | 필수 |  |
-| `next_attempt_at` | 다음 시도 시각 | TIMESTAMPTZ |  | 선택 |  |
-| `lease_until` | 발송 작업 만료 | TIMESTAMPTZ |  | 선택 | 발송 작업이 이 줄을 맡아 둔 기한입니다. 이 시각이 지나도록 끝나지 않으면 다른 작업이 다시 가져갑니다. |
+| `delivery_state` | 발송 상태 | TEXT |  | 필수 | PENDING(예약·전송 중) / SENT(발송사 접수) / FAILED(자동 처리 종료) / SKIPPED(설정·기한·대상 제외) |
+| `attempt_count` | 시도 횟수 | INTEGER |  | 필수 | 0부터 시작하며 메일 전송을 선점할 때마다 1 증가합니다. |
+| `next_attempt_at` | 다음 시도 시각 | TIMESTAMPTZ |  | 선택 | 최초 예약 또는 재시도 시각입니다. 선점 중이거나 처리가 끝나면 비웁니다. |
+| `lease_until` | 발송 작업 만료 | TIMESTAMPTZ |  | 선택 | 선점 후 60초입니다. 기한이 지나도록 결과가 없으면 접수 불명으로 종료합니다. |
 | `provider_message_id` | 공급자 발송 ID | TEXT |  | 선택 |  |
-| `last_error_code` | 최근 오류 코드 | TEXT |  | 선택 |  |
+| `last_error_code` | 최근 오류 코드 | TEXT |  | 선택 | SMTP_TEMPORARY / RETRY_EXHAUSTED / SMTP_REJECTED / ACCEPTANCE_UNKNOWN. 주소와 예외 원문은 저장하지 않습니다. |
 | `created_at` | 생성 시각 | TIMESTAMPTZ |  | 필수 |  |
-| `sent_at` | 발송 완료 시각 | TIMESTAMPTZ |  | 선택 |  |
+| `sent_at` | 접수 확인 시각 | TIMESTAMPTZ |  | 선택 | 발송사 접수에 성공한 경우에만 기록합니다. |
 | `updated_at` | 변경 시각 | TIMESTAMPTZ |  | 필수 |  |
 
 ## 5. 여러 칸에 걸친 제약
@@ -827,7 +827,7 @@ auth_identity CHECK ((provider = 'EMAIL') = (password_hash IS NOT NULL)) — 이
 auth_challenge CHECK (purpose IN ('EMAIL_VERIFY', 'PASSWORD_RESET', 'PHONE_VERIFY'))
 
 조회용 인덱스 (고유 아님)
-notification_delivery (next_attempt_at) WHERE delivery_state = 'PENDING' — 발송 대기 건만 담는 부분 인덱스
+notification_delivery (next_attempt_at, id) WHERE delivery_state = 'PENDING' — 발송 대기 건만 담는 부분 인덱스
 notification (recipient_id, created_at) — 알림함 목록
 academy (name_key, region_id) — 제외할 학원 대조
 academy (contact_key) — 제외할 학원 대조
@@ -856,6 +856,7 @@ region (parent_id) — 상위 지역의 아래 단계 목록
 
 | 날짜 | 내용 |
 | --- | --- |
+| 2026-12-27 | `notification_delivery`의 선점 기한, 이메일 발송 상태와 자동 재시도 기준을 명시했습니다. 스키마 변경은 없습니다. |
 | 2026-12-18 | 회원 테이블 4개(`account`, `auth_identity`, `auth_challenge`, `terms_acceptance`) 구현에 맞춰 설명과 제약을 추가(테이블·칸·관계 추가 없음). CHECK 5개 추가(역할, 이용 상태, 로그인 공급자, 인증 목적의 값 목록과 "이메일 로그인만 비밀번호 해시를 가짐"). 약관 종류와 첫 버전, 이메일 저장 형식, 비밀번호·토큰의 해시 방식, 링크 유효 시간(이메일 인증 24시간, 비밀번호 재설정 30분), 가입 직후의 회원 상태와 개인정보 버전을 적음. 서명 키 교체 주기 확정(6개월, 유출 의심 시 즉시) |
 | 2026-12-18 | `region` 구현에 맞춰 설명과 제약을 추가(테이블·칸·관계 추가 없음). 지역 코드는 법정동코드 10자리, 첫 버전은 구미 지역만 넣음. CHECK 3개(코드 자릿수, 단계 값, 시·도만 상위 지역 없음)와 조회용 인덱스 `region (parent_id)` 추가 |
 | 2026-12-18 | 설명만 변경(테이블·칸·관계 추가 없음). 잠금 표에 `instructor_profile` 줄 잠금 추가: 추천 저장과 학원 제외 등록이 겹치지 않게 그 강사의 프로필 줄을 먼저 잠금. access 토큰에 담는 항목에 표준 항목(`iss`, `aud`, `iat`, `exp`) 명시 |
@@ -873,5 +874,5 @@ region (parent_id) — 상위 지역의 아래 단계 목록
 
 - 강사 확인 대기 중 표시 문구와 최종 확정 후 결과 정정 가능 여부·기한은 면접 기능 구현 전에 확인합니다.
 - 강사 검수에서 `verification_case.submitted_snapshot`에 담을 항목.
-- 알림 재시도 횟수와 간격, 데이터 보관·삭제 기간. 해당 기능을 구현하기 직전에 정합니다.
+- 데이터 보관·삭제 기간. 해당 기능을 구현하기 직전에 정합니다.
 - 알림 종류(`notification.kind`)의 전체 목록은 구현하면서 채웁니다.

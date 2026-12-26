@@ -11,6 +11,9 @@ public record EmailDelivery(UUID id, UUID recipient, NotificationKind kind, UUID
     /** 시도 중인 건은 PENDING 상태에 처리 기한만 있고 다음 예약은 없다. */
     public enum State { PENDING, SKIPPED, SENT, FAILED }
 
+    /** 오류 원문 대신 운영자가 조치 기준으로 사용할 수 있는 분류만 저장한다. */
+    public enum Failure { SMTP_TEMPORARY, SMTP_REJECTED, RETRY_EXHAUSTED, ACCEPTANCE_UNKNOWN }
+
     /** 한 번의 상태 변경으로 함께 저장하는 값들이다. */
     public record Change(State state, int attempts, Instant nextAttemptAt, Instant leaseUntil,
                          Instant sentAt, String error) {}
@@ -21,6 +24,11 @@ public record EmailDelivery(UUID id, UUID recipient, NotificationKind kind, UUID
     /** 목록을 읽은 사이 이미 다른 작업자가 선점했거나 뒤로 미룬 건을 제외한다. */
     public boolean due(Instant now) {
         return leaseUntil == null && nextAttemptAt != null && !now.isBefore(nextAttemptAt);
+    }
+
+    /** 전송을 시작한 작업이 결과를 남기지 못했다. 접수가 안 됐다고 가정하고 다시 보내면 안 된다. */
+    public boolean abandoned(Instant now) {
+        return leaseUntil != null && !now.isBefore(leaseUntil);
     }
 
     /** 최초 가동 전 대기 건과 현재 발송 대상이 아닌 건은 다시 살리지 않는다. */
@@ -54,8 +62,13 @@ public record EmailDelivery(UUID id, UUID recipient, NotificationKind kind, UUID
         return new Change(State.SENT, attempts, null, null, now, null);
     }
 
-    /** 외부 예외 원문이 아닌 제한된 분류 코드만 기록한다. */
-    public Change fail(String code) {
-        return new Change(State.FAILED, attempts, null, null, null, code);
+    /** 일시적 미접수에만 다음 예약을 남기고 이번 작업의 선점을 해제한다. */
+    public Change retry(Instant next) {
+        return new Change(State.PENDING, attempts, next, null, null, Failure.SMTP_TEMPORARY.name());
+    }
+
+    /** 영구 거부·한도 소진·결과 불명은 자동 발송 대기에서 제외한다. */
+    public Change fail(Failure failure) {
+        return new Change(State.FAILED, attempts, null, null, null, failure.name());
     }
 }

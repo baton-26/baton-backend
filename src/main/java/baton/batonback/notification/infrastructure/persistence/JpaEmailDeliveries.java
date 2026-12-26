@@ -20,14 +20,15 @@ class JpaEmailDeliveries implements EmailDeliveries {
 
     private final EntityManager em;
 
-    /** 대기 행만 대상으로 만든 notification_ready 인덱스의 순서를 따른다. */
+    /** 처리 기한이 지난 작업도 함께 회수한다. 활성 작업과 미래 예약은 건드리지 않는다. */
     @Override
     @Transactional(readOnly = true)
     public List<UUID> due(Instant now, int limit) {
         List<?> ids = em.createNativeQuery("""
                 select id from notification_delivery
-                where channel='EMAIL' and delivery_state='PENDING' and next_attempt_at<=:now
-                order by next_attempt_at, id
+                where channel='EMAIL' and delivery_state='PENDING'
+                  and ((lease_until is null and next_attempt_at<=:now) or lease_until<=:now)
+                order by coalesce(lease_until, next_attempt_at), id
                 """, UUID.class).setParameter("now", now).setMaxResults(limit).getResultList();
         return ids.stream().map(UUID.class::cast).toList();
     }
