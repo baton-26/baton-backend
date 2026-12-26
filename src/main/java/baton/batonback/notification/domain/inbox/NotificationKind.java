@@ -29,7 +29,7 @@ public enum NotificationKind {
     CONDITION_CHANGE_NOTICE(INTERVIEW, "조건이 변경됐어요", "면접은 유지돼요. 변경된 조건을 확인해 주세요."),
     INTERVIEW_PLACE_CHANGED(INTERVIEW, "면접 장소가 변경됐어요", "정보 공개 화면에서 장소를 확인해 주세요."),
     INTERVIEW_CANCELLED(INTERVIEW, "면접이 취소됐어요", "예정된 면접이 취소됐어요."),
-    INTERVIEW_CONDITION_CANCELLED(INTERVIEW, "면접이 취소됐어요", "상대의 조건이 변경되어 면접이 취소됐어요."),
+    INTERVIEW_CONDITION_CANCELLED(INTERVIEW, "면접이 취소됐어요", "조건 변경으로 필수 조건이 맞지 않아 면접이 취소됐어요."),
     DISCLOSURE_READY(INTERVIEW, "양쪽 모두 정보 공개에 동의했어요", "정보 공개 화면에서 현재 열람 가능한 정보를 확인해 주세요."),
     INTERVIEW_NOT_HELD(INTERVIEW, "면접이 진행되지 않았어요", "면접 미진행으로 매칭이 종료됐어요."),
     RESULT_RECORD_REQUEST(INTERVIEW, "채용 결과를 알려 주세요", "면접 후 결정한 결과를 기록해 주세요."),
@@ -43,7 +43,7 @@ public enum NotificationKind {
 
     VERIFICATION_RESULT(ACCOUNT, "학원 인증 결과가 도착했어요", "내 학원에서 검수 결과를 확인해 주세요."),
     PROFILE_CHECK(ACCOUNT, "프로필 확인이 필요해요", "내 프로필을 확인해 주세요."),
-    REPORT_RESOLVED(ACCOUNT, "신고 처리가 완료됐어요", "내 신고에서 처리 결과를 확인해 주세요."),
+    REPORT_RESOLVED(ACCOUNT, "신고 처리가 완료됐어요", "회원 보호 화면에서 접수 번호로 결과를 확인해 주세요."),
     ACCOUNT_NOTICE(ACCOUNT, "계정 안내가 있어요", "서비스 이용 안내를 확인해 주세요."),
     ACCOUNT_WARNING(ACCOUNT, "계정에 경고가 등록됐어요", "서비스 이용 규칙을 확인해 주세요."),
     ACCOUNT_SUSPENDED(ACCOUNT, "계정 이용이 정지됐어요", "계정의 이용 상태를 확인해 주세요."),
