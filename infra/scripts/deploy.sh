@@ -8,7 +8,15 @@ fetch_image() {
     timeout 120 docker pull "$1" >/dev/null
 }
 
-# 이미지, 상태 검사와 가입 설정을 확인한다. 다른 환경변수는 출력하지 않는다.
+# 지정한 공개 설정만 조회한다. SMTP 비밀번호를 비롯한 나머지 환경변수는 가져오지 않는다.
+verify_setting() {
+    local id=$1 key=$2 expected=$3 actual format
+    format='{{range .Config.Env}}{{if eq (index (split . "=") 0) "'"$key"'"}}{{.}}{{end}}{{end}}'
+    actual=$(docker inspect --format "$format" "$id") || return 1
+    [[ "$actual" == "$key=$expected" ]]
+}
+
+# 이미지와 상태, 실제 컨테이너에 적용된 가입·알림 설정을 확인한다.
 verify_image() {
     local service=$1 image=$2 id expected actual
     id=$(app ps -q "$service") || return 1
@@ -16,9 +24,12 @@ verify_image() {
     expected=$(docker image inspect --format '{{.Id}}' "$image") || return 1
     actual=$(docker inspect --format '{{.Image}} {{.State.Health.Status}} {{.Config.Image}}' "$id") || return 1
     [[ "$actual" == "$expected healthy $image" ]] || return 1
-    local flag='{{range .Config.Env}}{{if eq (index (split . "=") 0) "BATON_SIGNUP_ENABLED"}}{{.}}{{end}}{{end}}'
-    actual=$(docker inspect --format "$flag" "$id") || return 1
-    [[ "$actual" == "BATON_SIGNUP_ENABLED=${BATON_SIGNUP_ENABLED:?}" ]]
+    verify_setting "$id" BATON_SIGNUP_ENABLED "${BATON_SIGNUP_ENABLED:?}" || return 1
+    if [[ "$service" == backend ]]; then
+        verify_setting "$id" BATON_SES_ENABLED "${BATON_SES_ENABLED:?}" || return 1
+        verify_setting "$id" BATON_NOTIFICATION_EMAIL_ENABLED "${BATON_NOTIFICATION_EMAIL_ENABLED:?}" || return 1
+        verify_setting "$id" BATON_NOTIFICATION_EMAIL_SINCE "${BATON_NOTIFICATION_EMAIL_SINCE?}" || return 1
+    fi
 }
 
 # 메일 주소 형식, 암호와 약관이 모두 유효하지 않아 가입이 열려 있어도 저장될 수 없는 요청이다.
@@ -111,6 +122,12 @@ rollout() {
     local current=- previous=- extra
     # 배포 잠금 안에서 한 번만 읽는다. 같은 SHA의 재배포와 자동 복귀에도 이 값을 쓴다.
     read_signup_setting
+    if [[ "$service" == backend ]]; then
+        read_notification_setting || {
+            echo "알림 발송 설정과 최초 가동 시각을 확인하세요. 앱을 교체하지 않았습니다." >&2
+            return 1
+        }
+    fi
     if [[ -f "$file" ]]; then
         read -r current previous extra < "$file" || return 1
         [[ "$current" =~ ^[0-9a-f]{40}$ && -z "$extra" ]] || return 1
