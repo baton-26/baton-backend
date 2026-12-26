@@ -41,6 +41,8 @@ dependencies {
     implementation 'org.springframework.security:spring-security-oauth2-jose'
     implementation 'org.springframework.boot:spring-boot-starter-validation'
     implementation 'org.springframework.boot:spring-boot-starter-mail'
+    // 메일 스타터가 실행 시 사용하는 구현체의 SMTP 응답 코드를 발송 결과 분류에 쓴다.
+    implementation 'org.eclipse.angus:angus-mail'
     // 모듈 선언용 애너테이션(@ApplicationModule)만 들어 있다. 실행 동작은 바꾸지 않는다.
     implementation 'org.springframework.modulith:spring-modulith-api'
     runtimeOnly 'org.flywaydb:flyway-database-postgresql'

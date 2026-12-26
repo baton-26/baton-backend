@@ -2,6 +2,7 @@ package baton.batonback.account.infrastructure.query;
 
 import baton.batonback.account.api.AccountContact;
 import baton.batonback.account.domain.account.NotificationSettings;
+import baton.batonback.platform.NotificationMail;
 import jakarta.persistence.EntityManager;
 import java.util.Optional;
 import java.util.UUID;
@@ -14,6 +15,22 @@ import org.springframework.stereotype.Repository;
 class JpaAccountContact implements AccountContact {
 
     private final EntityManager em;
+    private final NotificationMail mail;
+
+    /** 회원 모듈 안에서만 주소를 읽는다. 설정 확인 이후 계정이 바뀐 경우에는 전송하지 않는다. */
+    @Override
+    public Optional<Mailbox> mailbox(UUID id, Preference preference) {
+        return eligible(id).filter(settings -> switch (preference) {
+            case REQUIRED -> true;
+            case RECOMMENDATION -> settings.receivesRecommendations();
+            case INTERVIEW -> settings.receivesInterviewChanges();
+        }).flatMap(settings -> Optional.ofNullable(em.createQuery("""
+                select a.email from AccountJpaEntity a where a.id=:id and a.rowVersion=:version
+                    and a.status=ACTIVE and a.emailVerifiedAt is not null
+                """, String.class).setParameter("id", id).setParameter("version", settings.rowVersion())
+                .getSingleResultOrNull()))
+                .map(address -> (title, body) -> mail.send(address, title, body));
+    }
 
     /** {@inheritDoc} */
     @Override

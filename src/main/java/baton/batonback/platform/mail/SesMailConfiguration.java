@@ -1,5 +1,6 @@
 package baton.batonback.platform.mail;
 
+import baton.batonback.platform.NotificationMail;
 import baton.batonback.platform.TransactionalMail;
 import jakarta.mail.internet.AddressException;
 import jakarta.mail.internet.InternetAddress;
@@ -53,6 +54,15 @@ class SesMailConfiguration {
                 LOG.warn("인증 메일 발송 실패. 예외 종류={}", failure.getClass().getSimpleName());
             }
         });
+    }
+
+    /** 인증 메일만 활성화한 서버에서 서비스 알림이 발송되지 않도록 두 설정을 함께 확인한다. */
+    @Bean
+    NotificationMail notificationMail(@Value("${baton.ses.enabled:false}") boolean ses,
+            @Value("${baton.notification.email.enabled:false}") boolean enabled,
+            @Value("${baton.ses.username:}") String username, @Value("${baton.ses.password:}") String password) {
+        if (!ses || !enabled) return (recipient, title, body) -> NotificationMail.Result.REJECTED;
+        return new SmtpNotificationMail(sender(username, password), this);
     }
 
     /** 인증 전에 TLS 및 서버 이름을 반드시 검증하고 접속·읽기·쓰기 시간을 제한한다. */
