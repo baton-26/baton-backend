@@ -1,4 +1,10 @@
 baton:
+  notification:
+    email:
+      # 가입 인증 메일과 별개다. 발송을 켤 때 최초 가동 기준 시각을 고정한다.
+      enabled: ${BATON_NOTIFICATION_EMAIL_ENABLED:false}
+      since: ${BATON_NOTIFICATION_EMAIL_SINCE:}
+      delay: PT15S
   matching:
     capacity: 5
     response-period: PT48H
