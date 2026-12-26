@@ -1,6 +1,5 @@
 package baton.batonback.notification.infrastructure.persistence;
 
-import baton.batonback.account.api.AccountContact;
 import baton.batonback.notification.api.VerificationNotifications;
 import jakarta.persistence.EntityManager;
 import java.time.Clock;
@@ -16,7 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 class JpaVerificationNotifications implements VerificationNotifications {
 
     private final EntityManager em;
-    private final AccountContact contacts;
+    private final JpaEmailQueue emails;
     private final Clock clock;
 
     /** {@inheritDoc} */
@@ -32,15 +31,6 @@ class JpaVerificationNotifications implements VerificationNotifications {
                 """).setParameter("id", id).setParameter("recipient", recipient)
                 .setParameter("key", "VERIFICATION_RESULT:" + verificationId)
                 .setParameter("event", verificationId).setParameter("now", now).executeUpdate();
-        if (inserted == 0) {
-            return;
-        }
-        String state = contacts.canReceiveNotice(recipient) ? "PENDING" : "SKIPPED";
-        em.createNativeQuery("""
-                insert into notification_delivery
-                    (id, notification_id, channel, delivery_state, attempt_count, next_attempt_at, created_at, updated_at)
-                values (:id, :notice, 'EMAIL', :state, 0, :now, :now, :now)
-                """).setParameter("id", UUID.randomUUID()).setParameter("notice", id)
-                .setParameter("state", state).setParameter("now", now).executeUpdate();
+        if (inserted == 1) emails.enqueue(id, recipient, "VERIFICATION_RESULT", now, now);
     }
 }
