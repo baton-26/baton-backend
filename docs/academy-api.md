@@ -62,7 +62,7 @@
 - `GET /admin/academy-verifications?status=PENDING`에서 회차 번호와 상태를 조회한다. 목록에는 신청자 정보가 없다.
 - `GET /admin/academy-verifications/{id}`에서 신청 사본과 `academyVersion`을 읽는다. `/{id}/history`에서 같은 학원의 회차를 찾아 비교한다. 두 조회 모두 감사 이력을 남긴다.
 - `POST /admin/academy-verifications/{id}/decide`에 `rowVersion`, `academyVersion`, `decision`을 보낸다. 결정에는 `status`(APPROVED, SUPPLEMENT_REQUESTED, REJECTED), `checkBasicInfo`, `checkBusiness`, `checkAuthority`, `reason`과 선택 사항인 `internalNote`가 있다. 세 항목을 모두 확인해야 승인된다. 국세청 대조는 운영자가 직접 한다.
-- 심사 결과와 `VERIFICATION_RESULT` 알림, 채널별 발송 대기, 감사 이력을 함께 저장한다. 알림함과 실제 알림 메일 발송 작업은 8단계 범위다.
+- 심사 결과와 `VERIFICATION_RESULT` 알림, 채널별 발송 대기, 감사 이력을 함께 저장한다. 알림함에는 항상 남긴다. [검수 결과 이메일](notification-settings-api.md)은 선택 수신 설정과 무관하게 활성 회원의 인증된 주소로만 발송한다.
 
 ## 첫 운영자 준비
 

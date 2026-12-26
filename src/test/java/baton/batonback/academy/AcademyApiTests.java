@@ -251,6 +251,8 @@ class AcademyApiTests extends AuthenticatedApiSupport {
     @Test
     void concurrentDecisionsLeaveOneResultAndOneDelivery() throws Exception {
         var owner = user("OWNER");
+        // 검수 결과는 필수 안내이므로 선택 메일 수신을 꺼도 생성한다.
+        db.update("update account set notify_email=false where id=?", owner.id());
         var operator = user("OPERATOR");
         var academy = academies.create(owner, details("테스트", CONTACT));
         var ticket = academies.submit(owner, academy.id(), 0, 1);

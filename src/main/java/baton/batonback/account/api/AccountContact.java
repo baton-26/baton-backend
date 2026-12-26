@@ -1,5 +1,7 @@
 package baton.batonback.account.api;
 
+import baton.batonback.platform.NotificationMail;
+import java.util.Optional;
 import java.util.UUID;
 
 /** 다른 모듈이 이메일 주소를 직접 가져가지 않고 발송 대상인지 확인한다. */
@@ -13,4 +15,17 @@ public interface AccountContact {
 
     /** 면접 변경 안내를 이메일로 보낼 수 있는지 확인한다. */
     boolean canReceiveInterviewChange(UUID id);
+
+    /** 주소 원문을 외부 모듈에 노출하지 않고 커밋 직후 한 건을 보낼 수 있는 창구다. */
+    @FunctionalInterface
+    interface Mailbox {
+        /** 수신자 한 명에게 고정 안내를 보내 접수 결과만 반환한다. */
+        NotificationMail.Result send(String title, String body);
+    }
+
+    /** 실제 전송 직전에 확인해야 할 회원 설정이다. */
+    enum Preference { REQUIRED, RECOMMENDATION, INTERVIEW }
+
+    /** 활성 상태, 이메일 인증과 현재 수신 설정을 함께 확인한다. */
+    Optional<Mailbox> mailbox(UUID id, Preference preference);
 }
