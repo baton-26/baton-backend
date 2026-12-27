@@ -39,12 +39,10 @@ public interface AccountRepository {
     /**
      * 새 회원과 로그인 수단을 함께 저장한다.
      *
-     * <p>두 요청이 같은 이메일로 동시에 가입하면 {@link #existsByLoginEmail}이 둘 다 "없음"으로 답할 수 있다.
-     * 이때는 DB의 고유 제약이 나중 저장을 막고, 이 메서드가 그것을 "이미 가입된 이메일" 오류로 바꾼다.
+     * <p>같은 제공자와 회원 번호로 동시에 가입하면 고유 제약이 나중 저장을 막는다.
      *
      * @param account 새 회원
-     * @throws BusinessException 같은 로그인 이메일의 회원이 이미 저장돼 있을 때
-     *         ({@code ACCOUNT_EMAIL_ALREADY_REGISTERED})
+     * @throws BusinessException 이메일 또는 소셜 로그인 수단이 이미 등록된 경우
      */
     void add(Account account);
 }

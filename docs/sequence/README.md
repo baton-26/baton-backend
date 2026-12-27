@@ -61,7 +61,7 @@
 - [02-2. 인증 메일 재발송](./01-auth/02b-email-verification-resend.md)
 - [03. 이메일 로그인](./01-auth/03-email-login.md)
 - [04. 소셜 로그인](./01-auth/04-social-login.md)
-- [04-2. 소셜 신규 가입 완료](./01-auth/04b-social-signup.md)
+- [04-2. 소셜 신규 가입 완료](./01-auth/04b-social-signup.md) · 임시 정보 10분, 역할·약관 확인, 중복 가입 방지와 자동 로그인 ([웹 API](../social-login-api.md))
 - [05. 로그인 후 보호된 기능 요청](./01-auth/05-session-request.md)
 - [05-2. 토큰 재발급과 재사용 감지](./01-auth/05b-token-refresh.md)
 - [06. 현재 기기 로그아웃](./01-auth/06-logout.md)

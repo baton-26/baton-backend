@@ -77,6 +77,14 @@ public class SocialLoginService {
         }
     }
 
+    /** 가입 대기는 한 번만 사용하고, 그 사이 제공자가 비활성화된 경우에는 중단한다. */
+    SocialFlowStore.Pending claimSignUp(String ticket) {
+        var pending = flows.consumePending(ticketKey(ticket));
+        if (pending.identity() == null) throw invalid();
+        client(pending.identity().provider().name().toLowerCase(Locale.ROOT));
+        return pending;
+    }
+
     /** 요청 경로의 소문자 코드로 명시적으로 활성화한 제공자만 찾는다. */
     private SocialClient client(String provider) {
         SocialClient client = clients.get(provider);
@@ -91,7 +99,7 @@ public class SocialLoginService {
     }
 
     /** 임시 가입 쿠키 원문은 Redis에 저장하지 않는다. */
-    static String ticketKey(String ticket) {
+    private static String ticketKey(String ticket) {
         if (!validSecret(ticket)) throw invalid();
         return TokenSecrets.digest(ticket);
     }

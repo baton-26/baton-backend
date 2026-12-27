@@ -133,7 +133,9 @@ class JpaAccountRepository implements AccountRepository {
             entityManager.flush();
         } catch (PersistenceException exception) {
             if (violates(exception, LOGIN_SUBJECT_UNIQUE)) {
-                throw new BusinessException(AccountErrorCode.ACCOUNT_EMAIL_ALREADY_REGISTERED);
+                throw new BusinessException(account.identity().provider() == AuthProvider.EMAIL
+                        ? AccountErrorCode.ACCOUNT_EMAIL_ALREADY_REGISTERED
+                        : AccountErrorCode.ACCOUNT_SOCIAL_ALREADY_REGISTERED);
             }
             throw exception;
         }
