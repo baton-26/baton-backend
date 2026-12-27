@@ -35,6 +35,13 @@ public class SecurityConfiguration {
     private static final String CONFIRM_EMAIL_PATH = "/api/v1/email-verifications/confirm";
     private static final String RESEND_EMAIL_PATH = "/api/v1/email-verifications/resend";
 
+    // 제공자별 시작과 복귀 경로만 허용한다. 나중에 추가될 다른 API를 일괄 공개하지 않는다.
+    private static final Set<String> SOCIAL_POSTS = Set.of(
+            "/api/v1/auth/social/google/start", "/api/v1/auth/social/kakao/start", "/api/v1/auth/social/naver/start");
+    private static final Set<String> SOCIAL_CALLBACKS = Set.of(
+            "/api/v1/auth/social/google/callback", "/api/v1/auth/social/kakao/callback",
+            "/api/v1/auth/social/naver/callback");
+
     private static final Set<String> PUBLIC_POSTS = Set.of(SIGN_UP_PATH, CONFIRM_EMAIL_PATH, RESEND_EMAIL_PATH,
             "/api/v1/auth/login", "/api/v1/app/auth/login",
             "/api/v1/auth/refresh", "/api/v1/app/auth/refresh",
@@ -45,8 +52,9 @@ public class SecurityConfiguration {
     static boolean isPublic(HttpServletRequest request) {
         String path = request.getRequestURI();
         return switch (request.getMethod()) {
-            case "GET" -> HEALTH_PATH.equals(path) || "/api/v1/auth/csrf".equals(path);
-            case "POST" -> PUBLIC_POSTS.contains(path);
+            case "GET" -> HEALTH_PATH.equals(path) || "/api/v1/auth/csrf".equals(path)
+                    || SOCIAL_CALLBACKS.contains(path);
+            case "POST" -> PUBLIC_POSTS.contains(path) || SOCIAL_POSTS.contains(path);
             default -> false;
         };
     }
@@ -55,6 +63,7 @@ public class SecurityConfiguration {
     static boolean needsCsrf(HttpServletRequest request) {
         return !Set.of("GET", "HEAD", "OPTIONS", "TRACE").contains(request.getMethod())
                 && ("/api/v1/auth/login".equals(request.getRequestURI())
+                || SOCIAL_POSTS.contains(request.getRequestURI())
                 || WebUtils.getCookie(request, "__Host-baton-access") != null
                 || WebUtils.getCookie(request, "__Host-baton-refresh") != null);
     }
