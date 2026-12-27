@@ -2,6 +2,7 @@ package baton.batonback.account;
 
 import baton.batonback.AuthenticatedApiSupport;
 import baton.batonback.account.application.port.AccessTokens;
+import baton.batonback.account.application.port.LoginStore;
 import baton.batonback.account.application.port.LoginStore.Mode;
 import baton.batonback.shared.BusinessException;
 import com.jayway.jsonpath.JsonPath;
@@ -15,8 +16,12 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.http.MediaType;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -29,6 +34,50 @@ class LoginApiTests extends AuthenticatedApiSupport {
 
     @Autowired private StringRedisTemplate redis;
     @Autowired private AccessTokens tokens;
+    @MockitoSpyBean private LoginStore logins;
+
+    /** 로그인 상태 유지를 선택하면 두 쿠키에 같은 미사용 기한이 설정된다. */
+    @Test
+    void rememberedWebLoginKeepsBothCookies() throws Exception {
+        UUID id = member("INSTRUCTOR");
+        var csrf = mvc.perform(get("/api/v1/auth/csrf")).andReturn().getResponse();
+        String body = """
+                {"email":"%s","password":"%s","rememberMe":true}
+                """.formatted(address(id), PASSWORD);
+        var response = mvc.perform(post("/api/v1/auth/login")
+                        .cookie(csrf.getCookie("__Host-baton-csrf"))
+                        .header((String) JsonPath.read(csrf.getContentAsString(), "$.header"),
+                                (String) JsonPath.read(csrf.getContentAsString(), "$.token"))
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.refreshToken").doesNotExist())
+                .andReturn().getResponse();
+        int age = response.getCookie("__Host-baton-access").getMaxAge();
+        assertThat(age).isBetween(14 * 86400 - 2, 14 * 86400);
+        assertThat(response.getCookie("__Host-baton-refresh").getMaxAge()).isEqualTo(age);
+    }
+
+    /** 정상 비밀번호를 제출해도 정지 및 탈퇴 후에는 새 기기를 열 수 없다. */
+    @Test
+    void refusesRestrictedUsersBeforeIssuingTokens() throws Exception {
+        UUID id = member("OWNER");
+        db.update("update account set status='SUSPENDED' where id=?", id);
+        mvc.perform(post("/api/v1/app/auth/login").contentType(MediaType.APPLICATION_JSON).content(credentials(id)))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ACCOUNT_SUSPENDED"))
+                .andExpect(jsonPath("$.accessToken").doesNotExist());
+        db.update("update account set status='WITHDRAWN', withdrawn_at=now() where id=?", id);
+        mvc.perform(post("/api/v1/app/auth/login").contentType(MediaType.APPLICATION_JSON).content(credentials(id)))
+                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.refreshToken").doesNotExist());
+    }
+
+    /** 서명을 끝내도 기기 기록을 저장하지 못하면 발급 결과를 전달하지 않는다. */
+    @Test
+    void refusesGrantWhenDeviceStorageFails() throws Exception {
+        UUID id = member("OWNER");
+        doThrow(new DataAccessResourceFailureException("기기 저장 실패")).when(logins).start(any(), any(), any());
+        mvc.perform(post("/api/v1/app/auth/login").contentType(MediaType.APPLICATION_JSON).content(credentials(id)))
+                .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("SERVICE_UNAVAILABLE"))
+                .andExpect(jsonPath("$.accessToken").doesNotExist()).andExpect(jsonPath("$.refreshToken").doesNotExist());
+    }
 
     /** 실제 CSRF 쿠키와 헤더를 함께 보내야 로그인할 수 있다. */
     @Test
