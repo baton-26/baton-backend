@@ -104,6 +104,8 @@ matching/
 
 [소셜 로그인](social-login-api.md)은 `account`의 `SocialClient`를 통해 제공자와 코드를 교환한다. 외부 요청을 마친 뒤 짧은 DB 트랜잭션에서 로그인 수단과 회원을 잠근다. `LoginService`가 이메일·소셜 로그인 모두에서 자격과 제재를 재확인하고 바톤 토큰을 발급한다. 임시 인증·가입 정보와 기기별 로그인 기록은 각각 별도의 Redis 키를 사용한다.
 
+`SocialSignUpService`는 가입 허용 여부와 입력값을 검사한 뒤 Redis에서 가입 정보를 한 번만 꺼낸다. `SocialRegistration`은 회원·소셜 로그인 수단·약관 동의를 한 트랜잭션에서 저장한다. 같은 소셜 계정으로 동시에 가입하면 `(provider, provider_subject)` 고유 제약으로 중복을 막는다. 가입 커밋 뒤 별도 트랜잭션에서 `SocialMemberLogin`을 호출한다. 이때 기기 기록을 만들지 못하면 토큰을 전달하지 않는다. 가입한 회원은 다음 인증에서 기존 회원으로 로그인할 수 있다.
+
 [이메일 알림 설정](notification-settings-api.md)은 `account` 모듈의 `NotificationSettings`로 관리한다. 설정을 저장할 때 회원의 `row_version`으로 동시 수정을 검증하고, 공개 정보의 `info_version`은 유지한다. 다른 모듈은 `AccountContact`를 통해 주제별 수신 가능 여부를 확인한다. 발송할 때는 회원 모듈이 활성 상태·인증·설정을 다시 확인하고, 이메일 주소를 밖으로 반환하지 않는 `Mailbox`를 제공한다.
 
 학원과 검수는 각각 도메인 객체와 엔티티를 나눈다. 검수 결과가 확정될 때 알림과 이메일 발송 대기까지 같은 트랜잭션에서 추가한다. 검수 상세와 사유 이력에는 감사 기록도 남긴다. 마이그레이션 순서상 구인·매칭·신고를 도입할 때 `notification`의 대응 외래 키를 추가한다.

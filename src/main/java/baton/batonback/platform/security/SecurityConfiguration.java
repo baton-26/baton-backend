@@ -35,8 +35,9 @@ public class SecurityConfiguration {
     private static final String CONFIRM_EMAIL_PATH = "/api/v1/email-verifications/confirm";
     private static final String RESEND_EMAIL_PATH = "/api/v1/email-verifications/resend";
 
-    // 제공자별 시작과 복귀 경로만 허용한다. 나중에 추가될 다른 API를 일괄 공개하지 않는다.
+    // 소셜 가입과 제공자별 시작·복귀 경로만 허용한다. 나중에 추가될 다른 API를 일괄 공개하지 않는다.
     private static final Set<String> SOCIAL_POSTS = Set.of(
+            "/api/v1/accounts/social",
             "/api/v1/auth/social/google/start", "/api/v1/auth/social/kakao/start", "/api/v1/auth/social/naver/start");
     private static final Set<String> SOCIAL_CALLBACKS = Set.of(
             "/api/v1/auth/social/google/callback", "/api/v1/auth/social/kakao/callback",

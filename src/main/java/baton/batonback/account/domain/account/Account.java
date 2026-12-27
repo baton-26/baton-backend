@@ -87,14 +87,25 @@ public final class Account {
      */
     public static Account signUpWithEmail(UUID accountId, UUID identityId, AccountRole role, EmailAddress email,
             PasswordHash passwordHash, Instant now) {
-        Objects.requireNonNull(role, "role");
-        if (!role.isSelfSignUpAllowed()) {
-            // 요청의 역할 코드는 AccountRole.forSignUp이 먼저 거른다. 여기까지 오면 호출한 코드의 잘못이다.
+        AuthIdentity identity = AuthIdentity.newEmailIdentity(identityId, email, passwordHash, now);
+        return register(accountId, role, identity, email, null, now);
+    }
+
+    /** 소셜 신원을 확인해도 제공자가 이메일 소유를 확인하지 않았다면 알림 주소는 미인증이다. */
+    public static Account signUpWithSocial(UUID accountId, UUID identityId, AccountRole role,
+            SocialIdentity social, Instant now) {
+        AuthIdentity identity = AuthIdentity.newSocialIdentity(identityId, social, now);
+        Instant addressVerifiedAt = social.emailVerified() ? now : null;
+        return register(accountId, role, identity, social.email(), addressVerifiedAt, now);
+    }
+
+    /** 모든 공개 가입에 같은 역할 제한과 알림 초기 설정을 적용한다. */
+    private static Account register(UUID accountId, AccountRole role, AuthIdentity identity, EmailAddress email,
+            Instant emailVerifiedAt, Instant now) {
+        if (!Objects.requireNonNull(role, "role").isSelfSignUpAllowed()) {
             throw new IllegalArgumentException("직접 가입할 수 없는 역할이다: " + role);
         }
-        AuthIdentity identity = AuthIdentity.newEmailIdentity(identityId, email, passwordHash, now);
-        // 알림은 모두 받는 것으로 시작한다. 회원이 알림 설정에서 끌 수 있다.
-        return new Account(accountId, role, AccountStatus.ACTIVE, email, null, true, true, true,
+        return new Account(accountId, role, AccountStatus.ACTIVE, email, emailVerifiedAt, true, true, true,
                 INITIAL_INFO_VERSION, now, now, identity);
     }
 

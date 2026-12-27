@@ -34,7 +34,8 @@
 | 앱 | `Authorization: Bearer <access 토큰>` 헤더 |
 
 - 로그인 없이 쓸 수 있는 API는 가입, 로그인, 이메일 인증, 비밀번호 재설정, 토큰 재발급, 게시판 요약 조회다. 그 밖에는 모두 로그인이 필요하다.
-- [신규 가입 설정](../../infra/scripts/README.md#신규-가입-열기와-닫기)은 이메일 가입과 [소셜 신규 가입](../social-login-api.md)에 적용한다. 이메일 가입을 닫으면 요청 본문의 기본 형식 검사 후 이메일 조회 전에 `403 ACCOUNT_SIGNUP_DISABLED`로 답한다. 기존 회원의 인증·재발송·로그인·재발급·로그아웃·비밀번호 재설정은 계속 허용한다. 가입을 열면 생성 시 `201`, 중복 이메일에는 `409 ACCOUNT_EMAIL_ALREADY_REGISTERED`로 답한다.
+- [신규 가입 설정](../../infra/scripts/README.md#신규-가입-열기와-닫기)은 이메일 가입과 [소셜 신규 가입](../social-login-api.md)에 적용한다. 이메일 가입을 닫으면 요청 본문의 기본 형식 검사 후 이메일 조회 전에 `403 ACCOUNT_SIGNUP_DISABLED`로 답한다. 기존 회원의 인증·재발송·로그인·재발급·로그아웃·비밀번호 재설정은 계속 허용한다. 이메일 가입 성공은 `201`, 로그인 이메일 중복은 `409 ACCOUNT_EMAIL_ALREADY_REGISTERED`다.
+- 소셜 신규 가입은 콜백과 `POST /api/v1/accounts/social` 양쪽에서 가입 허용 여부를 확인한다. 가입 완료는 `201`과 현재 회원 정보, 인증 쿠키로 응답한다. 서로 다른 임시 정보로 같은 제공자 계정에 중복 가입하면 `409 ACCOUNT_SOCIAL_ALREADY_REGISTERED`다. 로그인 방식이 다른 기존 회원과 이메일 주소가 같아도 별도 계정으로 가입할 수 있다.
 - 웹은 `POST /api/v1/auth/refresh`·`logout`에 쿠키와 CSRF 헤더를 보낸다. 앱은 `POST /api/v1/app/auth/refresh`에 `refreshToken`을 JSON으로, `POST /api/v1/app/auth/logout`에 Bearer를 보낸다. 로그아웃 성공은 204다. 재발급을 기기마다 한 번에 하나만 진행한다. 이미 쓴 직전 토큰은 10초 안에도 다시 발급해 주지 않는다.
 - 토큰 재발급은 브라우저나 앱이 요청한다. 서버가 화면을 미리 그리는 중(SSR)에는 요청하지 않는다.
 - 요청마다 검사하는 순서는 [보호된 기능 요청](../sequence/01-auth/05-session-request.md)을 따른다.

@@ -15,6 +15,9 @@ public enum AccountErrorCode implements ErrorCode {
     /** 가입하려는 이메일로 이미 가입한 회원이 있다. 인증을 마치지 않은 가입도 포함한다. */
     ACCOUNT_EMAIL_ALREADY_REGISTERED(409, "이미 가입된 이메일입니다."),
 
+    /** 다른 브라우저의 가입이 먼저 완료된 경우 다시 소셜 인증을 시작한다. */
+    ACCOUNT_SOCIAL_ALREADY_REGISTERED(409, "이미 가입한 소셜 계정입니다. 다시 로그인해 주세요."),
+
     /** 등록하지 않은 제공자는 로그인 시작과 콜백 양쪽에서 거절한다. */
     AUTH_SOCIAL_UNAVAILABLE(404, "현재 사용할 수 없는 로그인 방식입니다."),
 

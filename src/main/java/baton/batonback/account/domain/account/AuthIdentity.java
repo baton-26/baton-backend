@@ -64,6 +64,12 @@ public final class AuthIdentity {
                 INITIAL_CREDENTIAL_VERSION, null, now);
     }
 
+    /** 서버에서 신원을 확인한 시각을 기록한다. 제공자 비밀번호와 외부 토큰은 저장하지 않는다. */
+    static AuthIdentity newSocialIdentity(UUID id, SocialIdentity identity, Instant now) {
+        return new AuthIdentity(id, identity.provider(), identity.subject(), null,
+                INITIAL_CREDENTIAL_VERSION, now, now);
+    }
+
     /** 저장된 로그인 수단을 인증 시각과 자격 증명 버전을 포함해 복원한다. */
     public static AuthIdentity restore(UUID id, AuthProvider provider, String providerSubject,
             PasswordHash passwordHash, int credentialVersion, Instant verifiedAt, Instant createdAt) {

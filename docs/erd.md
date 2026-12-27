@@ -159,8 +159,8 @@ erDiagram
 | `name` | 성명 | TEXT |  | 선택 |  |
 | `phone` | 연락처 | TEXT |  | 선택 |  |
 | `phone_verified_at` | 연락처 인증 시각 | TIMESTAMPTZ |  | 선택 | 출시 버전에서는 문자 인증을 하지 않아 비워 둡니다. 정보 공개 자격 검사에 쓰지 않습니다. |
-| `email` | 이메일 | TEXT |  | 선택 | 외부 알림을 보내는 주소입니다. 소셜 가입은 공급자가 알려 준 주소, 이메일 가입은 로그인에 쓰는 주소를 저장합니다. |
-| `email_verified_at` | 이메일 확인 시각 | TIMESTAMPTZ |  | 선택 | 알림 이메일을 확인한 시각입니다. 로그인 이메일을 인증할 때 두 주소가 같고 이 칸이 비어 있으면 함께 기록합니다. |
+| `email` | 이메일 | TEXT |  | 선택 | 외부 알림을 보내는 주소입니다. 소셜 가입은 공급자가 주소를 제공할 때만 저장합니다. 이메일 가입은 로그인에 쓰는 주소를 저장합니다. |
+| `email_verified_at` | 이메일 확인 시각 | TIMESTAMPTZ |  | 선택 | 알림 이메일을 확인한 시각입니다. 소셜 가입은 공급자가 해당 주소의 인증을 확인해 준 경우에만 기록합니다. 로그인 이메일을 인증할 때 두 주소가 같고 이 칸이 비어 있으면 함께 기록합니다. |
 | `notify_new_match` | 새 추천 알림 수신 | BOOLEAN |  | 필수 (기본값 true) | 알림 설정의 "새 추천 도착"입니다. |
 | `notify_interview_change` | 면접 일정 변경 알림 수신 | BOOLEAN |  | 필수 (기본값 true) | 알림 설정의 "면접 일정 변경"입니다. |
 | `notify_email` | 이메일 알림 수신 | BOOLEAN |  | 필수 (기본값 true) | 알림 설정의 받는 방법 "이메일 알림"입니다. 계정·인증 안내는 이 값과 관계없이 항상 보냅니다. |
@@ -180,10 +180,10 @@ erDiagram
 | `id` | 로그인 수단 ID | UUID | PK | 필수 | 제약: `UNIQUE (account_id, id)` |
 | `account_id` | 회원 ID | UUID | FK → `account.id` | 필수 | MVP에서는 회원당 가입 시 선택한 로그인 수단 한 개만 허용합니다.<br>제약: `UNIQUE (account_id)`<br>제약: `UNIQUE (account_id, id)` |
 | `provider` | 로그인 공급자 | TEXT |  | 필수 | GOOGLE / KAKAO / NAVER / EMAIL<br>제약: `UNIQUE (provider, provider_subject)` |
-| `provider_subject` | 공급자 회원 식별자 | TEXT |  | 필수 | 이메일 로그인은 로그인 이메일을 앞뒤 공백을 지우고 소문자로 바꿔 저장합니다.<br>제약: `UNIQUE (provider, provider_subject)` |
+| `provider_subject` | 공급자 회원 식별자 | TEXT |  | 필수 | 소셜 로그인은 공급자가 검증한 고유 회원 ID를 저장합니다. 이메일 로그인은 주소 앞뒤의 공백을 지우고 소문자로 바꿔 저장합니다.<br>제약: `UNIQUE (provider, provider_subject)` |
 | `password_hash` | 비밀번호 해시 | TEXT |  | 선택 | EMAIL 로그인 수단에서는 필수입니다. 소셜 로그인에서는 NULL입니다.<br>원문 비밀번호를 저장하지 않습니다. bcrypt 해시이며 앞에 방식 표시(`{bcrypt}`)를 붙입니다. 비밀번호는 8자 이상, 72바이트 이하입니다.<br>제약: `CHECK ((provider = 'EMAIL') = (password_hash IS NOT NULL))` |
 | `credential_version` | 자격 증명 버전 | INTEGER |  | 필수 (기본값 1) | 비밀번호를 바꿀 때만 1씩 올립니다. 로그인할 때의 값을 access 토큰과 Redis 로그인 기록에 넣고, 요청마다 현재 값과 비교해 다르면 거절합니다. 그래서 비밀번호를 바꾸면 다른 기기의 로그인이 모두 끊깁니다.<br>정지·탈퇴는 이 값을 올리지 않고 회원 상태 검사로 막습니다. 정지는 account.status가 SUSPENDED일 때 account_sanction의 유효한 정지를 함께 확인합니다.<br>제약: `CHECK (credential_version >= 1)` |
-| `verified_at` | 인증 완료 시각 | TIMESTAMPTZ |  | 선택 | 이메일 로그인 인증의 기준입니다. 회원의 알림 주소와 별도로 관리합니다. |
+| `verified_at` | 인증 완료 시각 | TIMESTAMPTZ |  | 선택 | 이메일 로그인은 인증을 마친 시각, 소셜 로그인은 신원 확인을 거쳐 가입한 시각입니다. 알림 주소의 인증은 `account.email_verified_at`으로 판단합니다. |
 | `created_at` | 등록 시각 | TIMESTAMPTZ |  | 필수 | 가입 시 선택한 로그인 수단을 등록한 시각입니다. |
 
 #### auth_challenge (일회성 인증)
