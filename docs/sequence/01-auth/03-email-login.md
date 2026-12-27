@@ -13,7 +13,7 @@
 
 1. 사용자가 이메일과 비밀번호를 입력하면 백엔드는 EMAIL 로그인 수단과 현재 회원 상태를 조회합니다. "로그인 상태 유지"를 선택했는지도 함께 받습니다.
 2. Spring Security로 비밀번호 해시를 검증하고, 이메일 인증 완료 여부와 탈퇴·정지 상태를 검사합니다. 정지는 [보호된 기능 요청](05-session-request.md)의 정지 확인과 같은 기준으로 판단합니다. 이메일 인증 전이면 로그인시키지 않고 인증 메일 재발송을 안내합니다.
-3. 검사를 통과하면 새 `sid`와 refresh 토큰을 만들고 해시·회원 ID·로그인 당시 `credential_version`·만료 시각을 Redis에 저장합니다. 저장에 성공한 뒤 access 토큰에 서명하고 두 토큰을 웹에 `HttpOnly` 쿠키로 전달합니다.
+3. 공통 발급 단계에서 회원과 자격 증명 버전을 다시 확인하고 새 `sid`와 refresh 토큰을 만든 뒤 access JWT에 서명합니다. Redis에 refresh 해시·회원 ID·`credential_version`·만료 시각을 저장한 뒤에만 웹에 두 토큰을 `HttpOnly` 쿠키로 전달합니다.
 
 ## 설계 메모
 
@@ -40,10 +40,10 @@ sequenceDiagram
     mainDb-->>authFlow: 비밀번호 해시·인증 여부·이용 상태·자격 증명 버전
     authFlow->>authFlow: 비밀번호와 이메일 인증 및 제재 검사
     alt 로그인 허용
-        authFlow->>authFlow: 새 sid와 refresh 토큰 생성 및 해시 계산
+        authFlow->>authFlow: 새 기기 토큰 생성 및 접근 JWT 서명
         authFlow->>loginStore: 해시와 기기별 로그인 기록 저장
         alt 저장 성공
-            authFlow->>authFlow: access 토큰 서명
+            authFlow->>authFlow: 웹 응답 쿠키 구성
             authFlow-->>webClient: 토큰 쿠키와 로그인 결과
         else Redis 접근 실패
             authFlow-->>webClient: 503 새 토큰 없이 재시도 안내

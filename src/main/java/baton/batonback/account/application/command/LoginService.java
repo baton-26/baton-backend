@@ -8,84 +8,61 @@ import baton.batonback.account.application.port.LoginStore;
 import baton.batonback.account.application.port.LoginStore.Device;
 import baton.batonback.account.application.port.LoginStore.Mode;
 import baton.batonback.account.domain.AccountErrorCode;
-import baton.batonback.account.domain.account.AccountRepository;
-import baton.batonback.account.domain.account.EmailAddress;
-import baton.batonback.account.domain.account.PasswordPolicy;
+import baton.batonback.account.domain.account.Account;
+import baton.batonback.account.domain.account.AuthProvider;
 import baton.batonback.platform.AccessVerifier;
 import baton.batonback.platform.CurrentUser;
 import baton.batonback.shared.BusinessException;
 import baton.batonback.shared.CommonErrorCode;
-import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataAccessException;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 비밀번호와 현재 계정 상태를 확인하고 기기별 로그인 수명을 관리한다. */
+/** 인증된 회원의 상태를 확인하고 기기별 토큰 발급과 수명을 관리한다. */
 @Service
+@RequiredArgsConstructor
 public class LoginService implements AccessVerifier {
 
-    private final AccountRepository accounts;
+    private final EmailCredentials credentials;
     private final LoginQuery query;
-    private final PasswordEncoder encoder;
     private final AccessTokens tokens;
     private final LoginStore logins;
     private final Clock clock;
-    private final String dummyHash;
     private final AccountStates states;
     private final AccountMeasures measures;
 
-    /** 없는 주소에도 같은 비용의 해시 검사를 한 번 수행한다. */
-    LoginService(AccountRepository accounts, LoginQuery query, PasswordEncoder encoder, AccessTokens tokens,
-            LoginStore logins, Clock clock, AccountStates states, AccountMeasures measures) {
-        this.states = states;
-        this.measures = measures;
-        this.accounts = accounts;
-        this.query = query;
-        this.encoder = encoder;
-        this.tokens = tokens;
-        this.logins = logins;
-        this.clock = clock;
-        this.dummyHash = encoder.encode(UUID.randomUUID().toString());
-    }
-
-    /** 재설정과 동일한 순서로 로그인 수단을 잠그고 검증한 버전으로만 토큰을 발급한다. */
+    /** 비밀번호를 검증한 로그인 수단의 잠금을 발급 완료까지 유지한다. */
     @Transactional
     public Grant login(String address, String password, Mode mode) {
-        FieldViolations violations = new FieldViolations();
-        var email = violations.collect("email", () -> new EmailAddress(address));
-        violations.throwIfAny();
-        if (password == null || password.getBytes(StandardCharsets.UTF_8).length > PasswordPolicy.MAX_BYTES) {
-            throw new BusinessException(AccountErrorCode.AUTH_INVALID_CREDENTIALS);
-        }
         try {
-            logins.checkUnlocked(email.value());
-            var account = accounts.lockByLoginEmail(email).orElse(null);
-            logins.checkUnlocked(email.value());
-            String hash = account == null ? dummyHash : account.identity().passwordHash().value();
-            if (!encoder.matches(password, hash) || account == null) {
-                logins.fail(email.value());
-                throw new BusinessException(AccountErrorCode.AUTH_INVALID_CREDENTIALS);
-            }
-            if (!account.identity().isVerified()) {
-                throw new BusinessException(AccountErrorCode.AUTH_EMAIL_UNVERIFIED);
-            }
-            int version = account.identity().credentialVersion();
-            states.lockForIssue(account.id());
-            var user = active(account.id(), version);
-            var sid = UUID.randomUUID();
-            var device = new Device(user.id(), version, mode,
-                    clock.instant().plus(Duration.ofDays(mode.totalDays)).getEpochSecond());
-            Grant grant = issue(user, sid, device);
-            logins.clearFailures(email.value());
-            logins.start(sid, device, TokenSecrets.digest(grant.refresh()));
-            return grant;
+            return start(credentials.authenticate(address, password), mode);
         } catch (DataAccessException unavailable) {
             throw new BusinessException(AccountErrorCode.SERVICE_UNAVAILABLE);
         }
+    }
+
+    /**
+     * 인증 경로에서 신원을 확인한 회원에게만 새 기기를 발급한다.
+     * 호출한 트랜잭션에서 로그인 수단과 회원을 순서대로 잠그고 현재 버전과 제재를 재확인한다.
+     */
+    Grant start(Account account, Mode mode) {
+        int version = account.identity().credentialVersion();
+        states.lockForIssue(account.id());
+        var user = active(account.id(), version);
+        var sid = UUID.randomUUID();
+        var device = new Device(user.id(), version, mode,
+                clock.instant().plus(Duration.ofDays(mode.totalDays)).getEpochSecond());
+        Grant grant = issue(user, sid, device);
+        // 같은 알림 주소를 쓰는 소셜 회원이 이메일 비밀번호 실패 제한을 없앨 수 없다.
+        if (account.identity().provider() == AuthProvider.EMAIL) {
+            logins.clearFailures(account.identity().providerSubject());
+        }
+        logins.start(sid, device, TokenSecrets.digest(grant.refresh()));
+        return grant;
     }
 
     /** 토큰 원문은 요청 처리 중에만 사용하고 검증에 성공한 한 요청에만 새 값을 돌려준다. */

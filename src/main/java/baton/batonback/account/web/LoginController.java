@@ -11,8 +11,6 @@ import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.ResponseCookie;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -52,8 +50,7 @@ class LoginController {
         var token = header == null ? access : header.substring(7);
         withdrawal.withdraw(user, token, Boolean.TRUE.equals(input.confirmed()), input.password());
         if (header == null) {
-            cookie(response, "access", "", 0);
-            cookie(response, "refresh", "", 0);
+            WebLoginCookies.clear(response);
         }
     }
 
@@ -61,7 +58,7 @@ class LoginController {
     @PostMapping("/api/v1/auth/login")
     CurrentUser login(@RequestBody Credentials input, HttpServletResponse response) {
         var mode = Boolean.TRUE.equals(input.rememberMe()) ? Mode.REMEMBERED : Mode.SESSION;
-        return cookies(response, service.login(input.email(), input.password(), mode));
+        return WebLoginCookies.write(response, service.login(input.email(), input.password(), mode));
     }
 
     /** 앱의 토큰이 브라우저 세션을 자동으로 바꾸지 않게 분리한다. */
@@ -74,7 +71,7 @@ class LoginController {
     @PostMapping("/api/v1/auth/refresh")
     CurrentUser renew(@CookieValue(value = "__Host-baton-refresh", required = false) String token,
             HttpServletResponse response) {
-        return cookies(response, service.refresh(token, false));
+        return WebLoginCookies.write(response, service.refresh(token, false));
     }
 
     /** 앱 갱신 값은 브라우저 쿠키에서 읽지 않는다. */
@@ -88,8 +85,7 @@ class LoginController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void logout(@CookieValue(value = "__Host-baton-access") String access, HttpServletResponse response) {
         service.logout(access, false);
-        cookie(response, "access", "", 0);
-        cookie(response, "refresh", "", 0);
+        WebLoginCookies.clear(response);
     }
 
     /** 앱도 서명된 토큰으로 지정된 자신의 기기만 종료한다. */
@@ -113,21 +109,6 @@ class LoginController {
     @GetMapping("/api/v1/auth/me")
     CurrentUser me(@AuthenticationPrincipal CurrentUser user) {
         return user;
-    }
-
-    /** access 만료 후에도 재발급을 요청할 수 있게 두 쿠키를 같은 기기 수명으로 보관한다. */
-    private CurrentUser cookies(HttpServletResponse response, LoginService.Grant grant) {
-        long age = grant.mode() == Mode.SESSION ? -1 : grant.seconds();
-        cookie(response, "access", grant.access(), age);
-        cookie(response, "refresh", grant.refresh(), age);
-        return grant.user();
-    }
-
-    /** 하위 호스트의 쿠키 덮어쓰기를 막고 HTTPS에서만 전달한다. */
-    private void cookie(HttpServletResponse response, String name, String value, long seconds) {
-        var cookie = ResponseCookie.from("__Host-baton-" + name, value).httpOnly(true)
-                .secure(true).path("/").sameSite("Lax").maxAge(seconds).build();
-        response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
     }
 
     /** 자격 증명이 요청 로그에 출력되지 않게 한다. */
