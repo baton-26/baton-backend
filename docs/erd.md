@@ -747,7 +747,7 @@ erDiagram
 
 #### notification_delivery (알림 발송)
 
-알림 한 건을 한 채널로 내보낸 발송 기록입니다. 알림(notification)은 서비스 안 알림과 읽음 상태를 맡고, 이 테이블은 이메일 같은 외부 채널의 발송 상태를 채널별로 맡습니다. 앱 푸시가 생기면 같은 알림에 채널마다 한 줄씩 둡니다. 확인된 일시 실패만 [자동 재시도](sequence/08-notifications/02-external-delivery.md)합니다. 기본값은 최초 시도를 포함해 최대 4회입니다. 미열람이나 발송사 접수 불명으로 재전송하지 않습니다. 잠금은 선점 및 결과 저장 시에만 유지합니다.
+알림 한 건을 한 채널로 내보낸 발송 기록입니다. 서비스 내 알림과 읽음 상태는 `notification`에 둡니다. 일시 실패 시 [자동 발송](sequence/08-notifications/02-external-delivery.md)은 최초 시도를 포함해 기본 4회까지입니다. 한도를 소진하면 [운영자](notification-email-admin-api.md)가 기존 행을 잠그고 한 번씩 추가 예약할 수 있습니다. 시도 횟수를 초기화하지 않으며 예약과 감사 기록을 함께 저장합니다. SMTP 전송 중에는 잠금을 유지하지 않습니다.
 
 | 칸 | 뜻 | 타입 | 키 | 필수 | 설명 |
 | --- | --- | --- | --- | --- | --- |
@@ -759,7 +759,7 @@ erDiagram
 | `next_attempt_at` | 다음 시도 시각 | TIMESTAMPTZ |  | 선택 | 최초 예약 또는 재시도 시각입니다. 선점 중이거나 처리가 끝나면 비웁니다. |
 | `lease_until` | 발송 작업 만료 | TIMESTAMPTZ |  | 선택 | 선점 후 60초입니다. 기한이 지나도록 결과가 없으면 접수 불명으로 종료합니다. |
 | `provider_message_id` | 공급자 발송 ID | TEXT |  | 선택 |  |
-| `last_error_code` | 최근 오류 코드 | TEXT |  | 선택 | SMTP_TEMPORARY / RETRY_EXHAUSTED / SMTP_REJECTED / ACCEPTANCE_UNKNOWN. 주소와 예외 원문은 저장하지 않습니다. |
+| `last_error_code` | 최근 오류 코드 | TEXT |  | 선택 | SMTP_TEMPORARY / RETRY_EXHAUSTED / SMTP_REJECTED / ACCEPTANCE_UNKNOWN. 수동 예약은 결과가 나올 때까지 RETRY_EXHAUSTED를 유지합니다. 주소와 예외 원문은 저장하지 않습니다. |
 | `created_at` | 생성 시각 | TIMESTAMPTZ |  | 필수 |  |
 | `sent_at` | 접수 확인 시각 | TIMESTAMPTZ |  | 선택 | 발송사 접수에 성공한 경우에만 기록합니다. |
 | `updated_at` | 변경 시각 | TIMESTAMPTZ |  | 필수 |  |

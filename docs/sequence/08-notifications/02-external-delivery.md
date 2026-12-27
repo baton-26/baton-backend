@@ -39,7 +39,32 @@
 
 발송사가 이미 접수한 뒤 서버가 멈추면 DB에 성공 기록이 없을 수 있습니다. 선점 직후 전송 전에 멈춘 경우와 구별할 수 없어 둘 다 접수 불명으로 처리합니다. 실제로 전송되지 않은 건도 자동 재발송이 보류될 수 있습니다. 이미 전송 중인 건은 사용자가 응답해도 접수 결과를 기록하며, 응답 뒤 무효가 된 요청은 다시 보내지 않습니다.
 
-상단 그림은 일시적 실패 뒤 접수에 성공하는 예시입니다. 현재 SMTP 경로는 발송 식별자를 따로 저장하지 않습니다. 운영자 실패 목록과 수동 재발송은 후속 단계에서 다룹니다. 재시도와 동시 처리 검증에는 `./gradlew test --tests '*EmailRetryTests' --tests '*EmailRetryPolicyTests'`를 씁니다.
+상단 그림은 일시적 실패 뒤 접수에 성공하는 예시입니다. 현재 SMTP 경로는 발송 식별자를 따로 저장하지 않습니다. 재시도와 동시 처리 검증에는 `./gradlew test --tests '*EmailRetryTests' --tests '*EmailRetryPolicyTests' --tests '*FailedEmailApiTests'`를 씁니다.
+
+## 운영자의 수동 재발송
+
+```mermaid
+sequenceDiagram
+    actor admin as 운영자
+    participant api as 알림 API
+    participant db as PostgreSQL
+    participant worker as 발송 작업
+    admin->>api: 최종 실패 목록 조회
+    api-->>admin: 발송 ID, 종류, 실패 코드, 누적 횟수, 실패 시각
+    admin->>api: 한도 소진 건 재예약 (발송 ID와 조회한 횟수)
+    api->>db: 같은 발송 행 잠금
+    alt 동일한 수동 예약이 이미 대기 중
+        api-->>admin: 202 기존 예약 유지
+    else 자격 상실, 기한 경과, 접수 불명 또는 재시도 불가
+        api-->>admin: 409 상태 충돌
+    else 현재도 발송 가능
+        api->>db: 다음 시각과 감사 기록을 함께 저장
+        api-->>admin: 202 예약 접수
+        worker->>db: 예약 시각에 자격을 다시 검사하고 선점
+    end
+```
+
+[운영자 API](../../notification-email-admin-api.md)는 자동 재시도 한도를 소진한 이메일에만 추가 시도 한 번을 예약합니다. 이후 전송은 상단 그림과 같은 작업이 맡습니다. 수동 시도에서 일시 실패하면 자동 재시도를 새로 시작하지 않습니다.
 
 ## 설계 메모
 
