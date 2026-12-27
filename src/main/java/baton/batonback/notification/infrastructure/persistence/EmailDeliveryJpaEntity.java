@@ -16,11 +16,13 @@ class EmailDeliveryJpaEntity {
 
     @Id UUID id;
     UUID notificationId;
+    String channel;
     @Enumerated(EnumType.STRING) EmailDelivery.State deliveryState;
     int attemptCount;
     Instant nextAttemptAt;
     Instant leaseUntil;
     String lastErrorCode;
+    String providerMessageId;
     Instant sentAt;
     Instant createdAt;
     Instant updatedAt;

@@ -1,6 +1,7 @@
 package baton.batonback.notification.application.schedule;
 
 import baton.batonback.notification.application.command.EmailDispatch;
+import baton.batonback.notification.application.command.EmailTransactions;
 import java.time.Instant;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
@@ -23,12 +24,19 @@ class EmailScheduler {
     private final TaskExecutor executor;
     private final Instant since;
 
-    /** 가동 기준을 재시작 시각으로 정하면 재시도할 건이 사라지므로 고정한 UTC 시각만 받는다. */
+    /** 운영자 재예약과 동일한 가동 기준을 사용한다. */
     EmailScheduler(EmailDispatch dispatch, @Qualifier("notificationMailExecutor") TaskExecutor executor,
-                   @Value("${baton.notification.email.since}") String since) {
+                   EmailTransactions.Activation activation) {
         this.dispatch = dispatch;
         this.executor = executor;
-        this.since = Instant.parse(since);
+        this.since = activation.since();
+    }
+
+    /** 가동 기준을 재시작 시각으로 정하면 재시도할 건이 사라지므로 고정한 UTC 시각만 받는다. */
+    @Bean
+    static EmailTransactions.Activation notificationEmailActivation(
+            @Value("${baton.notification.email.since}") String since) {
+        return new EmailTransactions.Activation(Instant.parse(since));
     }
 
     /** SMTP 지연이 다른 정기 작업과 인증 링크 발송을 막지 않도록 별도 작업자 하나를 둔다. */

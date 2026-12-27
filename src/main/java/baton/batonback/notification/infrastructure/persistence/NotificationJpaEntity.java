@@ -48,6 +48,8 @@ class NotificationJpaEntity {
     /** 알림의 원래 수신자와 사건을 잠근 발송 기록에 결합한다. */
     EmailDelivery delivery(EmailDeliveryJpaEntity row) {
         return new EmailDelivery(row.id, recipientId, NotificationKind.from(kind), caseId,
-                eventKey, row.createdAt, row.attemptCount, row.nextAttemptAt, row.leaseUntil);
+                eventKey, row.createdAt, row.attemptCount, row.nextAttemptAt, row.leaseUntil,
+                row.deliveryState, EmailDelivery.Failure.from(row.lastErrorCode),
+                row.sentAt != null || row.providerMessageId != null);
     }
 }

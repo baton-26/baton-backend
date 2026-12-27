@@ -30,7 +30,7 @@ class ModuleBoundaryTests {
             entry("region", Set.of()),
             entry("audit", Set.of()),
             entry("account", Set.of("audit")),
-            entry("notification", Set.of("account")),
+            entry("notification", Set.of("account", "audit")),
             entry("academy", Set.of("account", "region", "audit", "notification")),
             entry("instructor", Set.of("account", "region")),
             entry("safety", Set.of("account", "audit", "notification")),

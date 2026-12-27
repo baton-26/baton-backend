@@ -12,6 +12,8 @@ source "$bundle/scripts/deploy.sh"
     exit 2
 }
 docker image inspect "$@" >/dev/null
+[[ ${DOCKER_HOST:-unix://} == unix://* && $(docker context inspect --format '{{.Endpoints.docker.Host}}') == unix://* ]] ||
+    { echo '로컬 Docker 소켓이 필요합니다.' >&2; exit 2; }
 root=$(mktemp -d /tmp/baton-cd.XXXXXXXX)
 home="$root"
 tag="baton-cd-$(openssl rand -hex 6)"
@@ -23,6 +25,13 @@ export BATON_POSTGRES_DATA_DIR="$root/postgres" BATON_DATA_NETWORK="$tag-interna
 BATON_HTTP_PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
 export BATON_HTTP_PORT
 mkdir "$state" "$BATON_POSTGRES_DATA_DIR"
+# 임시 구성에서만 SMTP 호스트를 컨테이너 자신으로 고정한다. 운영 주소로 나가는 메일은 없다.
+cp -R "$bundle/docker" "$bundle/nginx" "$root/"
+awk '{print} /^  backend:$/ {print "    extra_hosts: [\"email-smtp.ap-northeast-2.amazonaws.com:127.0.0.1\"]"}' \
+    "$bundle/docker/compose.app.yml" > "$root/docker/compose.app.yml"
+grep -q 'email-smtp.ap-northeast-2.amazonaws.com:127.0.0.1' "$root/docker/compose.app.yml"
+source_bundle=$bundle
+bundle=$root
 for key in BATON_POSTGRES_ADMIN_PASSWORD BATON_DB_PASSWORD BATON_REDIS_PASSWORD; do
     export "$key=$(openssl rand -hex 32)"
 done
@@ -86,7 +95,7 @@ docker tag "$2" "$registry/baton-frontend:$b"
 # 스스로는 healthy인 웹 이미지를 API 자리에 놓아 Nginx 검사가 실패해야 하는 상황을 만든다.
 docker tag "$2" "$registry/baton-backend:$bad"
 docker run --rm --network none --pull never --read-only --tmpfs /tmp \
-    --mount "type=bind,src=$bundle/scripts/runtime.sh,dst=/runtime.sh,readonly" \
+    --mount "type=bind,src=$source_bundle/scripts/runtime.sh,dst=/runtime.sh,readonly" \
     --entrypoint /bin/bash "$1" -ec '
         source /runtime.sh
         home=/tmp
@@ -139,6 +148,34 @@ check_signup false
 [[ "$pg" == "$(identity data postgres)" && "$redis" == "$(identity data redis)" ]]
 [[ "$(data exec -T redis redis-cli GET rehearsal:marker)" == retained ]]
 echo "독립 교체, 같은 버전 재실행, 실패 복귀, PostgreSQL·Redis·Nginx 유지 확인"
+
+# 인증 메일을 켠 상태에서도 알림은 별도 표시와 올바른 UTC 시각이 있어야 실행된다.
+export BATON_SES_ENABLED=true BATON_SES_USERNAME=local-only BATON_SES_PASSWORD=local-only
+touch "$home/enable-ses" "$home/enable-notification-email"
+back=$(identity app backend)
+if rollout backend "$a"; then exit 1; fi
+[[ "$back" == "$(identity app backend)" ]]
+printf '2026-01-01T00:00:00.000000Z\n' > "$state/notification-email-since"
+cp "$state/notification-email-since" "$home/enable-notification-email"
+rollout backend "$a"
+[[ "$BATON_NOTIFICATION_EMAIL_ENABLED" == true ]]
+[[ "$BATON_NOTIFICATION_EMAIL_SINCE" == '2026-01-01T00:00:00.000000Z' ]]
+check_signup false
+back=$(identity app backend)
+rollout backend "$a"
+[[ "$back" == "$(identity app backend)" ]]
+
+# 중지 요청과 이미지 교체 실패가 겹쳐도 마지막 정상 버전에 꺼진 설정을 적용한다.
+rm "$home/enable-notification-email"
+if rollout backend "$bad"; then exit 1; fi
+verify_image backend "$registry/baton-backend:$a"
+[[ "$BATON_NOTIFICATION_EMAIL_ENABLED" == false && -z "$BATON_NOTIFICATION_EMAIL_SINCE" ]]
+[[ "$BATON_SES_ENABLED" == true && "$front" == "$(identity app frontend)" ]]
+[[ "$pg" == "$(identity data postgres)" && "$redis" == "$(identity data redis)" && "$proxy" == "$(identity app nginx)" ]]
+probe backend
+echo "알림 설정 누락 시 교체 차단, 동일 버전 활성화·유지, 중지 시 복귀와 인증 메일 설정 유지 확인"
+export BATON_SES_ENABLED=false BATON_SES_USERNAME="" BATON_SES_PASSWORD=""
+rm "$home/enable-ses"
 
 # 가입 설정을 지원하지 않는 버전이 마지막 정상 이미지였던 최초 전환 상황을 재현한다.
 if [[ $# == 3 ]]; then

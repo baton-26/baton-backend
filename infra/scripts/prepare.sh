@@ -24,7 +24,7 @@ fi
 server_context
 
 if [[ -L "$home/current" ]]; then
-    # 실행 중인 컨테이너는 그대로 둔다. 새 가입 설정은 각 앱을 배포할 때 적용한다.
+    # 실행 중인 컨테이너는 그대로 둔다. 새 설정은 해당 앱을 배포할 때 적용한다.
     check_bundle_update "$home/current" "$bundle"
     [[ -s "$BATON_POSTGRES_DATA_DIR/18/docker/PG_VERSION" ]]
     # 실행 중인 프록시의 마운트와 새 묶음이 어긋나지 않도록 공통 잠금 안에서 검사한다.

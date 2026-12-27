@@ -7,19 +7,26 @@ lock_deployment() {
     flock -w "$1" 9 || { echo "다른 배포가 진행 중입니다." >&2; return 1; }
 }
 
-# 기존 서버에서는 같은 구성 또는 #45에서 가입 설정 두 곳만 추가한 정확한 변경만 허용한다.
+# 앱 외의 구성은 그대로 두고, 검토한 가입 설정과 알림 설정을 순서대로만 추가한다.
 check_bundle_update() {
     local current=$1 next=$2
     diff -qr "$current/nginx" "$next/nginx" || return 1
     diff -qr -x compose.app.yml "$current/docker" "$next/docker" || return 1
     local before="$current/docker/compose.app.yml" after="$next/docker/compose.app.yml"
+    [[ -f "$before" && ! -L "$before" && -f "$after" && ! -L "$after" ]] || return 1
     if cmp -s "$before" "$after"; then return 0; fi
 
-    # 앱 Compose에도 Nginx와 외부 네트워크 설정이 있다. 이전 파일과 새 파일을 모두 고정한다.
-    printf '%s  %s\n' \
-        a7f482e49cebabaa76c82ded78d56dae64ce377f15a97811eb479adf776b71d4 "$before" \
-        bd3d3388771b63cffceb155e47779fcf04798636eed2670843d3a7c20d8d3023 "$after" |
-        sha256sum -c - >/dev/null || { echo "승인된 가입 설정 외의 Compose 변경입니다." >&2; return 1; }
+    # 두 끝의 해시를 쌍으로 비교해 역방향 교체와 다른 서비스 변경을 거부한다.
+    local original=a7f482e49cebabaa76c82ded78d56dae64ce377f15a97811eb479adf776b71d4
+    local signup=bd3d3388771b63cffceb155e47779fcf04798636eed2670843d3a7c20d8d3023
+    local notification=bf523f9794b4fb089e549fd3a073f07d2ff72e76827de5eeb2bd788ec269ee9d
+    local from to
+    from=$(sha256sum < "$before") || return 1
+    to=$(sha256sum < "$after") || return 1
+    case "${from%% *}:${to%% *}" in
+        "$original:$signup"|"$signup:$notification") return 0 ;;
+        *) echo "승인된 가입·알림 설정 외의 Compose 변경입니다." >&2; return 1 ;;
+    esac
 }
 
 # 서버의 역할과 데이터 EBS를 다시 확인한다. 잘못된 마운트에서 Compose를 실행하지 않는다.
@@ -39,6 +46,7 @@ server_context() {
     export BATON_FRONTEND_IMAGE="$registry/baton-frontend:not-deployed"
     export BATON_BACKEND_IMAGE="$registry/baton-backend:not-deployed"
     export BATON_DB_PASSWORD=unused BATON_REDIS_PASSWORD=unused BATON_JWT_PRIVATE_KEY=unused
+    export BATON_NOTIFICATION_EMAIL_ENABLED=false BATON_NOTIFICATION_EMAIL_SINCE=""
 }
 
 # Parameter Store의 지정한 SecureString만 읽는다. 새로 생성한 무작위 32바이트의 16진 표기만 허용한다.
@@ -79,6 +87,75 @@ read_mail_settings() {
         export "$name=$value"
     done
     export BATON_SES_ENABLED=true
+}
+
+# 저장한 UTC 시각 한 줄만 읽는다. 잘못된 날짜와 미래 시각은 앱 교체 전에 거부한다.
+notification_since() {
+    local file="${home:?}/state/notification-email-since"
+    [[ -d "$home/state" && ! -L "$home/state" ]] || return 1
+    [[ -f "$file" && ! -L "$file" ]] || return 1
+    python3 - "$file" <<'PY'
+from datetime import datetime, timezone
+from pathlib import Path
+import sys
+
+try:
+    raw = Path(sys.argv[1]).read_bytes()
+    fmt = "%Y-%m-%dT%H:%M:%S.%fZ"
+    since = datetime.strptime(raw.decode("ascii").strip(), fmt).replace(tzinfo=timezone.utc)
+    if raw != (since.strftime(fmt) + "\n").encode() or since > datetime.now(timezone.utc):
+        sys.exit(1)
+    print(since.strftime(fmt))
+except (OSError, ValueError):
+    sys.exit(1)
+PY
+}
+
+# 운영자가 배포와 같은 잠금 아래 최초 시작·일시 중지·재개를 명시한다. 컨테이너는 바꾸지 않는다.
+configure_notification_email() (
+    umask 077
+    local flag="${home:?}/enable-notification-email" saved="$home/state/notification-email-since"
+    lock_deployment 360 || return 1
+    [[ -d "$home/state" && ! -L "$home/state" && ! -L "$flag" ]] || return 1
+    case "${1:-}" in
+        stop)
+            # 일시 중지하더라도 기준 파일은 보존해 재시도할 알림이 사라지지 않게 한다.
+            if [[ -e "$flag" ]]; then
+                [[ -f "$flag" ]] && rm -- "$flag" || return 1
+            fi
+            return 0 ;;
+        start|resume)
+            [[ -f "$home/enable-ses" && ! -L "$home/enable-ses" ]] || return 1 ;;
+        *) return 2 ;;
+    esac
+    if [[ "$1" == start ]]; then
+        [[ ! -e "$flag" && ! -e "$saved" && ! -L "$saved" ]] || return 1
+        # 초 단위로 버리면 켜기 직전 같은 초의 알림도 나갈 수 있다.
+        (
+            set -C
+            python3 -c 'from datetime import datetime, timezone
+print(datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ"))' > "$saved"
+        ) || return 1
+    fi
+    notification_since >/dev/null || return 1
+    # 표시 파일에는 검증된 기준 시각의 사본만 둔다. 한쪽이 바뀌면 배포를 차단한다.
+    if [[ -e "$flag" ]]; then
+        [[ -f "$flag" ]] && cmp -s "$saved" "$flag" || return 1
+    else
+        ( set -C; cat "$saved" > "$flag" ) || return 1
+    fi
+)
+
+# 셸에 남은 값이나 SES 단독 사용은 알림 발송을 켤 수 없다.
+read_notification_setting() {
+    export BATON_NOTIFICATION_EMAIL_ENABLED=false BATON_NOTIFICATION_EMAIL_SINCE=""
+    local flag="${home:?}/enable-notification-email" since
+    [[ -e "$flag" || -L "$flag" ]] || return 0
+    [[ -f "$flag" && ! -L "$flag" && ${BATON_SES_ENABLED:-false} == true ]] || return 1
+    [[ -f "$home/enable-ses" && ! -L "$home/enable-ses" ]] || return 1
+    since=$(notification_since) || return 1
+    cmp -s "$home/state/notification-email-since" "$flag" || return 1
+    export BATON_NOTIFICATION_EMAIL_ENABLED=true BATON_NOTIFICATION_EMAIL_SINCE="$since"
 }
 
 # 명시한 프로젝트만 사용한다. HTTPS를 켠 뒤에는 배포와 복귀 모두 같은 부가 설정을 적용한다.
