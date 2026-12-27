@@ -30,6 +30,9 @@ public interface AccountRepository {
     /** 인증 완료와 같은 순서로 로그인 수단을 잠근 뒤 재발송할 회원을 불러온다. */
     Optional<Account> lockByLoginEmail(EmailAddress email);
 
+    /** 서버가 확인한 제공자와 회원 번호로만 조회한다. 제한된 회원도 조회해야 재가입을 막을 수 있다. */
+    Optional<Account> lockBySocialIdentity(SocialIdentity identity);
+
     /** 인증한 로그인 수단과 회원의 이메일 확인 시각만 반영한다. */
     void saveEmailVerification(Account account);
 

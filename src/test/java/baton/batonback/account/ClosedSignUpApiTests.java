@@ -32,6 +32,16 @@ class ClosedSignUpApiTests extends AuthenticatedApiSupport {
     @MockitoSpyBean
     private AccountRepository accounts;
 
+    /** 개발용 제공자나 운영 키가 없는 기본 구성에서 소셜 인증을 활성화하지 않는다. */
+    @Test
+    void noSocialProviderEnabledByDefault() throws Exception {
+        for (String provider : java.util.List.of("google", "kakao", "naver")) {
+            mvc.perform(get("/api/v1/auth/social/" + provider + "/callback"))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.code").value("AUTH_SOCIAL_UNAVAILABLE"));
+        }
+    }
+
     /** 가입 화면을 거치지 않아도 이메일 중복 확인, 회원 저장, 인증 메일 발송이 모두 차단된다. */
     @Test
     void rejectsBothNewAndRegisteredEmailsBeforeLookup() throws Exception {

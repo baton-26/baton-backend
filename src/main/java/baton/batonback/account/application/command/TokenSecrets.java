@@ -17,9 +17,14 @@ public final class TokenSecrets {
 
     /** 기기 번호는 조회에만 쓰고 인증에는 256비트 난수까지 대조한다. */
     static String refresh(UUID sid) {
+        return sid + "." + random();
+    }
+
+    /** 브라우저 연결과 일회용 인증마다 독립된 256비트 값을 발급한다. */
+    static String random() {
         byte[] bytes = new byte[32];
         RANDOM.nextBytes(bytes);
-        return sid + "." + Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
     /** 메일 주소와 토큰 원문이 Redis에 남지 않게 한다. */

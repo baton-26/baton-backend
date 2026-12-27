@@ -5,6 +5,7 @@ import baton.batonback.account.domain.account.Account;
 import baton.batonback.account.domain.account.AccountRepository;
 import baton.batonback.account.domain.account.AuthProvider;
 import baton.batonback.account.domain.account.EmailAddress;
+import baton.batonback.account.domain.account.SocialIdentity;
 import baton.batonback.shared.BusinessException;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
@@ -75,6 +76,17 @@ class JpaAccountRepository implements AccountRepository {
                 """, AuthIdentityJpaEntity.class)
                 .setParameter("provider", AuthProvider.EMAIL)
                 .setParameter("email", email.value()));
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public Optional<Account> lockBySocialIdentity(SocialIdentity identity) {
+        return lockAndLoad(entityManager.createQuery("""
+                select i from AuthIdentityJpaEntity i
+                where i.provider = :provider and i.providerSubject = :subject
+                """, AuthIdentityJpaEntity.class)
+                .setParameter("provider", identity.provider())
+                .setParameter("subject", identity.subject()));
     }
 
     /** 탈퇴 요청 본문에서 받은 이메일로 계정을 조회하지 않는다. */
