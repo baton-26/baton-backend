@@ -1,6 +1,44 @@
 locals {
   # 비밀값은 운영자가 별도로 등록한다. Terraform은 권한에 필요한 ARN만 구성한다.
   runtime_parameter_arn_prefix = "arn:aws:ssm:ap-northeast-2:${var.aws_account_id}:parameter/baton/prod"
+  social_login_providers = {
+    Google = var.allow_google_login_parameters
+    Kakao  = var.allow_kakao_login_parameters
+    Naver  = var.allow_naver_login_parameters
+  }
+  # 권한을 켠 제공자의 두 경로만 명시한다. 경로 전체 조회와 일괄 조회는 허용하지 않는다.
+  social_login_permissions = [
+    for provider, enabled in local.social_login_providers : {
+      Sid    = "Read${provider}LoginCredentials"
+      Effect = "Allow"
+      Action = "ssm:GetParameter"
+      Resource = [
+        "${local.runtime_parameter_arn_prefix}/BATON_${upper(provider)}_CLIENT_ID",
+        "${local.runtime_parameter_arn_prefix}/BATON_${upper(provider)}_CLIENT_SECRET"
+      ]
+    } if enabled
+  ]
+}
+
+variable "allow_google_login_parameters" {
+  description = "EC2 역할이 구글 로그인용 두 SecureString을 각각 조회하도록 허용"
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
+variable "allow_kakao_login_parameters" {
+  description = "EC2 역할이 카카오 로그인용 두 SecureString을 각각 조회하도록 허용"
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
+variable "allow_naver_login_parameters" {
+  description = "EC2 역할이 네이버 로그인용 두 SecureString을 각각 조회하도록 허용"
+  type        = bool
+  default     = false
+  nullable    = false
 }
 
 resource "aws_iam_role" "server" {
@@ -23,7 +61,7 @@ resource "aws_iam_role_policy" "server" {
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
+    Statement = concat([
       {
         Sid    = "ManageViaSSM"
         Effect = "Allow"
@@ -79,7 +117,7 @@ resource "aws_iam_role_policy" "server" {
           "${local.runtime_parameter_arn_prefix}/BATON_SES_PASSWORD"
         ]
       }
-    ]
+    ], local.social_login_permissions)
   })
 }
 

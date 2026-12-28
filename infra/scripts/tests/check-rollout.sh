@@ -63,6 +63,50 @@ fetch_image() {
     docker image inspect "$1" >/dev/null 2>&1
 }
 
+# SSM에 접속하지 않고 시험용 값만 전달한다. 인증 주소는 따라가지 않는다.
+social_parameter() {
+    case "$1" in
+        BATON_GOOGLE_CLIENT_ID) printf 'local-client' ;;
+        BATON_GOOGLE_CLIENT_SECRET) printf 'test-only' ;;
+        BATON_KAKAO_CLIENT_ID) printf 'local-kakao' ;;
+        BATON_KAKAO_CLIENT_SECRET) printf 'kakao-test-only' ;;
+        BATON_NAVER_CLIENT_ID) printf 'local-naver' ;;
+        BATON_NAVER_CLIENT_SECRET) printf 'naver-test-only' ;;
+        *) return 1 ;;
+    esac
+}
+
+# 로컬 Nginx와 백엔드를 거쳐 시작 API만 확인한다. 인가 URL과 CSRF 정보는 출력하지 않는다.
+check_social_login() {
+    python3 - "$BATON_HTTP_PORT" "$1" "$2" <<'PY'
+from http.client import HTTPConnection
+from http.cookies import SimpleCookie
+from urllib.parse import urlsplit
+import json
+import sys
+
+provider = sys.argv[2]
+host = {"google": "accounts.google.com", "kakao": "kauth.kakao.com", "naver": "nid.naver.com"}[provider]
+client = HTTPConnection("127.0.0.1", int(sys.argv[1]), timeout=5)
+client.request("GET", "/api/v1/auth/csrf")
+response = client.getresponse()
+assert response.status == 200
+csrf = json.load(response)
+cookie = SimpleCookie(response.getheader("Set-Cookie"))["__Host-baton-csrf"]
+client.request("POST", f"/api/v1/auth/social/{provider}/start", body="{}", headers={
+    "Content-Type": "application/json", "Cookie": f"{cookie.key}={cookie.value}",
+    csrf["header"]: csrf["token"]
+})
+response = client.getresponse()
+if sys.argv[3] == "true":
+    assert response.status == 200 and "__Host-baton-social=" in response.getheader("Set-Cookie", "")
+    assert urlsplit(json.load(response)["authorizationUrl"]).hostname == host
+else:
+    assert response.status == 404 and json.load(response)["code"] == "AUTH_SOCIAL_UNAVAILABLE"
+client.close()
+PY
+}
+
 # ID와 시작 시각을 함께 대조해 재생성과 재시작을 모두 감지한다.
 identity() {
     docker inspect --format '{{.Id}} {{.State.StartedAt}}' "$("$1" ps -q "$2")"
@@ -176,6 +220,47 @@ probe backend
 echo "알림 설정 누락 시 교체 차단, 동일 버전 활성화·유지, 중지 시 복귀와 인증 메일 설정 유지 확인"
 export BATON_SES_ENABLED=false BATON_SES_USERNAME="" BATON_SES_PASSWORD=""
 rm "$home/enable-ses"
+
+# 같은 이미지에서 세 제공자를 독립적으로 켜고 끈다. 신규 가입은 계속 닫혀 있다.
+check_social_login google false
+check_social_login kakao false
+check_social_login naver false
+touch "$home/enable-google-login"
+rollout backend "$a"
+check_social_login google true
+check_social_login kakao false
+touch "$home/enable-kakao-login"
+rollout backend "$a"
+check_social_login google true
+check_social_login kakao true
+check_social_login naver false
+touch "$home/enable-naver-login"
+rollout backend "$a"
+check_social_login google true
+check_social_login kakao true
+check_social_login naver true
+check_signup false
+rm "$home/enable-google-login"
+rollout backend "$a"
+check_social_login google false
+check_social_login kakao true
+
+rm "$home/enable-kakao-login"
+rollout backend "$a"
+check_social_login google false
+check_social_login kakao false
+check_social_login naver true
+
+# 네이버를 끄는 도중 실패하면 직전 정상 이미지에도 꺼진 설정을 적용한다.
+rm "$home/enable-naver-login"
+if rollout backend "$bad"; then exit 1; fi
+verify_image backend "$registry/baton-backend:$a"
+check_social_login google false
+check_social_login kakao false
+check_social_login naver false
+[[ "$front" == "$(identity app frontend)" && "$proxy" == "$(identity app nginx)" ]]
+[[ "$pg" == "$(identity data postgres)" && "$redis" == "$(identity data redis)" ]]
+echo "구글·카카오·네이버 독립 활성화와 배포 실패 복귀 후 비활성 유지 확인"
 
 # 가입 설정을 지원하지 않는 버전이 마지막 정상 이미지였던 최초 전환 상황을 재현한다.
 if [[ $# == 3 ]]; then

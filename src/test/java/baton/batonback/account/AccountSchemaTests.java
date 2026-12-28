@@ -188,9 +188,14 @@ class AccountSchemaTests {
         UUID accountId = insertAccount("OWNER", "ACTIVE");
         UUID identityId = insertEmailIdentity(accountId);
 
-        for (String purpose : new String[] {"EMAIL_VERIFY", "PASSWORD_RESET", "PHONE_VERIFY"}) {
+        for (String purpose : new String[] {"EMAIL_VERIFY", "PASSWORD_RESET", "PHONE_VERIFY",
+                "NOTIFICATION_EMAIL_VERIFY"}) {
             assertThatCode(() -> insertChallenge(accountId, identityId, purpose)).doesNotThrowAnyException();
         }
+        assertViolates("auth_challenge_notification_owner_check",
+                () -> insertChallenge(accountId, null, "NOTIFICATION_EMAIL_VERIFY"));
+        assertViolates("auth_challenge_notification_owner_check",
+                () -> insertChallenge(null, identityId, "NOTIFICATION_EMAIL_VERIFY"));
         assertViolates("auth_challenge_purpose_check", () -> insertChallenge(accountId, identityId, "LOGIN"));
     }
 

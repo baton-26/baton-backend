@@ -133,6 +133,9 @@ run "smtp_enabled" {
 
 run "runtime_permissions" {
   command = plan
+  variables {
+    allow_google_login_parameters = false
+  }
 
   assert {
     condition = (
@@ -200,6 +203,103 @@ run "runtime_permissions" {
       }
     )
     error_message = "EC2의 이미지 조회는 두 ECR 저장소로, 비밀값 조회는 DB·Redis 3개, JWT 1개, SMTP 2개의 지정된 경로로 제한해야 합니다."
+  }
+}
+
+# 기본 정책은 위에서 확인한다. 승인 후에도 구글 두 경로의 개별 조회만 추가할 수 있다.
+run "google_login_credentials" {
+  command = plan
+  variables {
+    allow_google_login_parameters = true
+  }
+  assert {
+    condition = (
+      length(jsondecode(aws_iam_role_policy.server.policy).Statement) == 7 &&
+      one([for statement in jsondecode(aws_iam_role_policy.server.policy).Statement :
+        statement if statement.Sid == "ReadGoogleLoginCredentials"
+        ]) == {
+        Sid    = "ReadGoogleLoginCredentials"
+        Effect = "Allow"
+        Action = "ssm:GetParameter"
+        Resource = [
+          "arn:aws:ssm:ap-northeast-2:123456789012:parameter/baton/prod/BATON_GOOGLE_CLIENT_ID",
+          "arn:aws:ssm:ap-northeast-2:123456789012:parameter/baton/prod/BATON_GOOGLE_CLIENT_SECRET"
+        ]
+      }
+    )
+    error_message = "구글 로그인을 위한 EC2 권한은 지정한 두 경로의 ssm:GetParameter만 허용합니다."
+  }
+}
+
+# 구글이 꺼져 있어도 카카오에 필요한 두 값만 독립적으로 허용한다.
+run "kakao_login_credentials" {
+  command = plan
+  variables {
+    allow_kakao_login_parameters = true
+  }
+  assert {
+    condition = (
+      length(jsondecode(aws_iam_role_policy.server.policy).Statement) == 7 &&
+      one([for statement in jsondecode(aws_iam_role_policy.server.policy).Statement :
+        statement if statement.Sid == "ReadKakaoLoginCredentials"
+        ]) == {
+        Sid    = "ReadKakaoLoginCredentials"
+        Effect = "Allow"
+        Action = "ssm:GetParameter"
+        Resource = [
+          "arn:aws:ssm:ap-northeast-2:123456789012:parameter/baton/prod/BATON_KAKAO_CLIENT_ID",
+          "arn:aws:ssm:ap-northeast-2:123456789012:parameter/baton/prod/BATON_KAKAO_CLIENT_SECRET"
+        ]
+      }
+    )
+    error_message = "카카오 로그인을 위한 EC2 권한은 지정한 두 경로의 ssm:GetParameter만 허용합니다."
+  }
+}
+
+# 다른 제공자가 꺼져 있어도 네이버에 필요한 두 값만 독립적으로 허용한다.
+run "naver_login_credentials" {
+  command = plan
+  variables {
+    allow_naver_login_parameters = true
+  }
+  assert {
+    condition = (
+      length(jsondecode(aws_iam_role_policy.server.policy).Statement) == 7 &&
+      one([for statement in jsondecode(aws_iam_role_policy.server.policy).Statement :
+        statement if statement.Sid == "ReadNaverLoginCredentials"
+        ]) == {
+        Sid    = "ReadNaverLoginCredentials"
+        Effect = "Allow"
+        Action = "ssm:GetParameter"
+        Resource = [
+          "arn:aws:ssm:ap-northeast-2:123456789012:parameter/baton/prod/BATON_NAVER_CLIENT_ID",
+          "arn:aws:ssm:ap-northeast-2:123456789012:parameter/baton/prod/BATON_NAVER_CLIENT_SECRET"
+        ]
+      }
+    )
+    error_message = "네이버 로그인을 위한 EC2 권한은 지정한 두 경로의 ssm:GetParameter만 허용합니다."
+  }
+}
+
+# 동시에 켜도 각 제공자 단독 구성에서 승인한 세 정책만 추가된다.
+run "all_social_login_credentials" {
+  command = plan
+  variables {
+    allow_google_login_parameters = true
+    allow_kakao_login_parameters  = true
+    allow_naver_login_parameters  = true
+  }
+  assert {
+    condition = (
+      length(jsondecode(aws_iam_role_policy.server.policy).Statement) == 9 &&
+      toset(flatten([for statement in jsondecode(aws_iam_role_policy.server.policy).Statement :
+        statement.Resource if endswith(statement.Sid, "LoginCredentials") && statement.Action == "ssm:GetParameter"
+        ])) == toset([
+        for key in ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "KAKAO_CLIENT_ID", "KAKAO_CLIENT_SECRET", "NAVER_CLIENT_ID", "NAVER_CLIENT_SECRET"] :
+        "arn:aws:ssm:ap-northeast-2:123456789012:parameter/baton/prod/BATON_${key}"
+      ])
+    )
+    error_message = "동시 활성화 시 소셜 로그인 권한은 구글·카카오·네이버 여섯 경로의 개별 조회로 한정합니다."
   }
 }
 

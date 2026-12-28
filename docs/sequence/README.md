@@ -1,8 +1,8 @@
 # 바톤 기능별 시퀀스 다이어그램
 
-작성일: 2026-12-02 · 수정일: 2026-12-23(중요 조건 변경과 재응답 반영) · PostgreSQL / Spring Security / JWT + Redis 로그인 기록
+작성일: 2026-12-02 · 수정일: 2026-12-28(알림 주소 확인 및 소셜 탈퇴 반영) · PostgreSQL / Spring Security / JWT + Redis 로그인 기록
 
-한 문서에 한 기능 또는 한 단계만 담았습니다. 각 문서를 열면 **다이어그램 → 짧은 흐름 설명 → 설계 메모 → 접어 둔 Mermaid 원본** 순서로 볼 수 있습니다. 그림은 SVG이므로 확대해도 글자가 선명합니다.
+한 문서에 한 기능 또는 한 단계만 담았습니다. 각 문서에는 다이어그램과 짧은 흐름 설명이 있습니다. 그림은 SVG 또는 GitHub에서 바로 볼 수 있는 Mermaid로 제공합니다.
 
 ## 읽는 방법
 
@@ -54,14 +54,15 @@
 
 ## 기능별 목차
 
-### 01. 회원·로그인 · 12개
+### 01. 회원·로그인 · 14개
 
 - [01. 이메일 회원가입 요청](./01-auth/01-email-signup.md)
 - [02. 이메일 인증 완료](./01-auth/02-email-verification.md)
 - [02-2. 인증 메일 재발송](./01-auth/02b-email-verification-resend.md)
 - [03. 이메일 로그인](./01-auth/03-email-login.md)
 - [04. 소셜 로그인](./01-auth/04-social-login.md)
-- [04-2. 소셜 신규 가입 완료](./01-auth/04b-social-signup.md)
+- [04-2. 소셜 신규 가입 완료](./01-auth/04b-social-signup.md) · 임시 정보 10분, 역할·약관 확인, 중복 가입 방지와 자동 로그인 ([웹 API](../social-login-api.md))
+- [04-3. 소셜 회원의 알림 이메일 인증](./01-auth/04c-notification-email.md)
 - [05. 로그인 후 보호된 기능 요청](./01-auth/05-session-request.md)
 - [05-2. 토큰 재발급과 재사용 감지](./01-auth/05b-token-refresh.md)
 - [06. 현재 기기 로그아웃](./01-auth/06-logout.md)
@@ -120,7 +121,7 @@
 - [06-06. 적립금 지급과 내역 확인](./06-payments/06-credit-issue.md)
 - [06-07. 승인된 결제 취소와 적립금 복원](./06-payments/07-payment-cancel.md)
 
-### 07. 차단·신고·제재·탈퇴 · 4개
+### 07. 차단·신고·제재·탈퇴 · 5개
 
 [회원 보호 API](../safety-api.md)에서 요청 형식, 신고 유형, 조치 수준을 확인합니다.
 
@@ -128,13 +129,14 @@
 - [07-02. 신고 접수](./07-safety/02-abuse-report.md)
 - [07-03. 신고 검토와 조치](./07-safety/03-sanction-review.md)
 - [07-04. 회원 탈퇴와 접근 중단](./07-safety/04-account-withdrawal.md)
+- [07-04-2. 소셜 계정 재인증과 회원 탈퇴](./07-safety/04b-social-withdrawal.md)
 
 ### 08. 알림 · 2개
 
 - [08-01. 알림함 조회와 읽음 처리](./08-notifications/01-in-app-notifications.md)
 - [08-02. 외부 알림 발송과 재시도](./08-notifications/02-external-delivery.md)
 
-총 **54개 시퀀스 다이어그램**입니다.
+총 **56개 시퀀스 다이어그램**입니다.
 
 ## 기준 자료
 

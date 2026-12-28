@@ -7,7 +7,7 @@ lock_deployment() {
     flock -w "$1" 9 || { echo "다른 배포가 진행 중입니다." >&2; return 1; }
 }
 
-# 앱 외의 구성은 그대로 두고, 검토한 가입 설정과 알림 설정을 순서대로만 추가한다.
+# 앱 외의 구성은 그대로 두고 검토한 Compose 변경만 순서대로 추가한다.
 check_bundle_update() {
     local current=$1 next=$2
     diff -qr "$current/nginx" "$next/nginx" || return 1
@@ -20,12 +20,15 @@ check_bundle_update() {
     local original=a7f482e49cebabaa76c82ded78d56dae64ce377f15a97811eb479adf776b71d4
     local signup=bd3d3388771b63cffceb155e47779fcf04798636eed2670843d3a7c20d8d3023
     local notification=bf523f9794b4fb089e549fd3a073f07d2ff72e76827de5eeb2bd788ec269ee9d
+    local google=3898a65484266565a8b3826d8177213b3d006d81ac5a774e0c75d30fe89f4781
+    local kakao=efe4e6211b9004f9c2f6803d25753ea27d77f31f6623eb38b2f6c873f9255aef
+    local naver=ab464b25f1587b1b4e789ca0b61767f0db3db76da2efc98b611e92629135678b
     local from to
     from=$(sha256sum < "$before") || return 1
     to=$(sha256sum < "$after") || return 1
     case "${from%% *}:${to%% *}" in
-        "$original:$signup"|"$signup:$notification") return 0 ;;
-        *) echo "승인된 가입·알림 설정 외의 Compose 변경입니다." >&2; return 1 ;;
+        "$original:$signup"|"$signup:$notification"|"$notification:$google"|"$google:$kakao"|"$kakao:$naver") return 0 ;;
+        *) echo "승인된 가입·알림·소셜 로그인 설정 외의 Compose 변경입니다." >&2; return 1 ;;
     esac
 }
 
@@ -46,6 +49,9 @@ server_context() {
     export BATON_FRONTEND_IMAGE="$registry/baton-frontend:not-deployed"
     export BATON_BACKEND_IMAGE="$registry/baton-backend:not-deployed"
     export BATON_DB_PASSWORD=unused BATON_REDIS_PASSWORD=unused BATON_JWT_PRIVATE_KEY=unused
+    export BATON_GOOGLE_ENABLED=false BATON_GOOGLE_CLIENT_ID="" BATON_GOOGLE_CLIENT_SECRET=""
+    export BATON_KAKAO_ENABLED=false BATON_KAKAO_CLIENT_ID="" BATON_KAKAO_CLIENT_SECRET=""
+    export BATON_NAVER_ENABLED=false BATON_NAVER_CLIENT_ID="" BATON_NAVER_CLIENT_SECRET=""
     export BATON_NOTIFICATION_EMAIL_ENABLED=false BATON_NOTIFICATION_EMAIL_SINCE=""
 }
 
@@ -73,6 +79,34 @@ read_signup_setting() {
     if [[ -f "${home:?}/enable-signup" && ! -L "$home/enable-signup" ]]; then
         export BATON_SIGNUP_ENABLED=true
     fi
+}
+
+# 응답의 이름과 암호화 유형을 확인하고 줄바꿈이나 공백이 든 인증 정보는 거부한다.
+social_parameter() {
+    local name="/baton/prod/$1"
+    aws ssm get-parameter --name "$name" --with-decryption --output json |
+        jq -er --arg name "$name" '
+            .Parameter | select(.Name == $name and .Type == "SecureString") | .Value
+            | select(type == "string" and length > 0 and (test("[[:space:][:cntrl:]]") | not))
+        '
+}
+
+# 등록된 제공자의 표시 파일이 있을 때만 두 항목을 조회한다. 둘 다 확인되기 전에는 값을 전달하지 않는다.
+read_social_settings() {
+    local provider=$1 prefix client_id client_secret
+    case "$provider" in
+        google) prefix=BATON_GOOGLE ;;
+        kakao) prefix=BATON_KAKAO ;;
+        naver) prefix=BATON_NAVER ;;
+        *) return 1 ;;
+    esac
+    export "${prefix}_ENABLED=false" "${prefix}_CLIENT_ID=" "${prefix}_CLIENT_SECRET="
+    local flag="${home:?}/enable-$provider-login"
+    [[ -e "$flag" || -L "$flag" ]] || return 0
+    [[ -f "$flag" && ! -L "$flag" ]] || return 1
+    client_id=$(social_parameter "${prefix}_CLIENT_ID") || return 1
+    client_secret=$(social_parameter "${prefix}_CLIENT_SECRET") || return 1
+    export "${prefix}_CLIENT_ID=$client_id" "${prefix}_CLIENT_SECRET=$client_secret" "${prefix}_ENABLED=true"
 }
 
 # 운영자가 도메인 인증과 웹 연결을 마친 뒤에만 전용 SMTP 설정을 불러온다.

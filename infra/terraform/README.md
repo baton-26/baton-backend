@@ -66,7 +66,8 @@ allowed_account_ids = ["<바톤 계정 번호>"]
 - [네트워크](prod/network.tf)는 전용 VPC와 서브넷을 사용한다. 고정 IP를 먼저 연결하고 SSH와 웹 수신을 닫는다. [SSM](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager.html)으로 접속한다.
 - [첫 부팅](prod/init.sh.tftpl)에 SSM Agent를 활성화하고 [지정한 EBS](prod/mount-data.sh)의 연결을 최대 약 6분 기다린다. 미사용 디스크에만 전체 바이트가 0인지 확인한 후 ext4를 만든다. 새 디스크 30GB를 읽는 데 수 분이 걸릴 수 있다. 기존 ext4에서는 `postgres` 디렉토리가 있어야 한다.
 - systemd가 UUID로 `/data`를 마운트하고 Docker 기동 전에 [EBS 일련번호](https://docs.aws.amazon.com/ebs/latest/userguide/identify-nvme-ebs-device.html)와 마운트 경로를 확인한다. 실패하면 SSM에서 `cloud-init status --long`, `journalctl -u data.mount -u docker`와 `lsblk -o PATH,SERIAL,FSTYPE,MOUNTPOINTS`로 원인을 확인한다. 빈 디렉토리를 만들거나 임의로 포맷하지 않는다.
-- [데이터 Compose](../docker/compose.data.yml)에 `BATON_POSTGRES_DATA_DIR=/data/postgres`를 전달한다. [서버 역할](prod/iam.tf)은 `/baton/prod/` 아래 `BATON_POSTGRES_ADMIN_PASSWORD`, `BATON_DB_PASSWORD`, `BATON_REDIS_PASSWORD` 세 개만 읽는다. 운영자가 AWS 기본 SSM 키를 사용하는 표준 SecureString으로 별도 등록한다. Terraform에서 비밀번호를 생성하거나 조회하지 않는다.
+- [데이터 Compose](../docker/compose.data.yml)에 `BATON_POSTGRES_DATA_DIR=/data/postgres`를 전달한다. [서버 역할](prod/iam.tf)은 `/baton/prod/` 아래 DB·Redis 비밀번호 세 개에만 일괄 조회를 허용한다. JWT 서명 키와 SES 자격 증명은 개별 조회한다.
+- [구글 로그인](../scripts/README.md#구글-로그인-운영)의 `allow_google_login_parameters`, [카카오 로그인](../scripts/README.md#카카오-로그인-운영)의 `allow_kakao_login_parameters`, [네이버 로그인](../scripts/README.md#네이버-로그인-운영)의 `allow_naver_login_parameters`는 각각 기본 `false`다. `true`로 설정한 제공자의 클라이언트 ID와 시크릿 두 경로에만 `ssm:GetParameter`를 추가한다. 운영자가 표준 SecureString으로 별도 등록한다. Terraform에서 비밀값을 생성하거나 조회하지 않는다.
 - 실제 적용 후 SSM 접속, Docker와 Compose 버전, 외부 포트 차단, 재부팅 전후 같은 디스크와 테스트 데이터 유지, 잘못된 볼륨에서 Docker 시작 차단을 확인한다. 오류 시험은 폐기할 수 있는 테스트 데이터로만 한다. EBS 보존과 데이터 백업은 별도 절차다.
 
 ### 첫 부팅에서 전체 0 검사가 실패한 경우

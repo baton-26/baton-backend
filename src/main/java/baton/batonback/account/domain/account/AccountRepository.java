@@ -30,18 +30,28 @@ public interface AccountRepository {
     /** 인증 완료와 같은 순서로 로그인 수단을 잠근 뒤 재발송할 회원을 불러온다. */
     Optional<Account> lockByLoginEmail(EmailAddress email);
 
+    /** 서버가 확인한 제공자와 회원 번호로만 조회한다. 제한된 회원도 조회해야 재가입을 막을 수 있다. */
+    Optional<Account> lockBySocialIdentity(SocialIdentity identity);
+
+    /** 본인의 소셜 수단과 현재 알림 주소를 조회한다. */
+    Optional<Account> findSocialMember(UUID accountId);
+
+    /** 소셜 수단과 회원을 차례로 잠가 주소 교체와 탈퇴를 직렬화한다. */
+    Optional<Account> lockSocialMember(UUID accountId);
+
+    /** 로그인 수단을 수정하지 않고 회원의 알림 주소와 확인 시각만 저장한다. */
+    void saveNotificationEmail(Account account);
+
     /** 인증한 로그인 수단과 회원의 이메일 확인 시각만 반영한다. */
     void saveEmailVerification(Account account);
 
     /**
      * 새 회원과 로그인 수단을 함께 저장한다.
      *
-     * <p>두 요청이 같은 이메일로 동시에 가입하면 {@link #existsByLoginEmail}이 둘 다 "없음"으로 답할 수 있다.
-     * 이때는 DB의 고유 제약이 나중 저장을 막고, 이 메서드가 그것을 "이미 가입된 이메일" 오류로 바꾼다.
+     * <p>같은 제공자와 회원 번호로 동시에 가입하면 고유 제약이 나중 저장을 막는다.
      *
      * @param account 새 회원
-     * @throws BusinessException 같은 로그인 이메일의 회원이 이미 저장돼 있을 때
-     *         ({@code ACCOUNT_EMAIL_ALREADY_REGISTERED})
+     * @throws BusinessException 이메일 또는 소셜 로그인 수단이 이미 등록된 경우
      */
     void add(Account account);
 }

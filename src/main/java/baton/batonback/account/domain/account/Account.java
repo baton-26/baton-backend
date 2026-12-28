@@ -21,7 +21,7 @@ public final class Account {
     private final UUID id;
     private final AccountRole role;
     private final AccountStatus status;
-    private final EmailAddress email;
+    private EmailAddress email;
     private Instant emailVerifiedAt;
     private final boolean notifyNewMatch;
     private final boolean notifyInterviewChange;
@@ -87,15 +87,48 @@ public final class Account {
      */
     public static Account signUpWithEmail(UUID accountId, UUID identityId, AccountRole role, EmailAddress email,
             PasswordHash passwordHash, Instant now) {
-        Objects.requireNonNull(role, "role");
-        if (!role.isSelfSignUpAllowed()) {
-            // 요청의 역할 코드는 AccountRole.forSignUp이 먼저 거른다. 여기까지 오면 호출한 코드의 잘못이다.
+        AuthIdentity identity = AuthIdentity.newEmailIdentity(identityId, email, passwordHash, now);
+        return register(accountId, role, identity, email, null, now);
+    }
+
+    /** 소셜 신원을 확인해도 제공자가 이메일 소유를 확인하지 않았다면 알림 주소는 미인증이다. */
+    public static Account signUpWithSocial(UUID accountId, UUID identityId, AccountRole role,
+            SocialIdentity social, Instant now) {
+        AuthIdentity identity = AuthIdentity.newSocialIdentity(identityId, social, now);
+        Instant addressVerifiedAt = social.emailVerified() ? now : null;
+        return register(accountId, role, identity, social.email(), addressVerifiedAt, now);
+    }
+
+    /** 모든 공개 가입에 같은 역할 제한과 알림 초기 설정을 적용한다. */
+    private static Account register(UUID accountId, AccountRole role, AuthIdentity identity, EmailAddress email,
+            Instant emailVerifiedAt, Instant now) {
+        if (!Objects.requireNonNull(role, "role").isSelfSignUpAllowed()) {
             throw new IllegalArgumentException("직접 가입할 수 없는 역할이다: " + role);
         }
-        AuthIdentity identity = AuthIdentity.newEmailIdentity(identityId, email, passwordHash, now);
-        // 알림은 모두 받는 것으로 시작한다. 회원이 알림 설정에서 끌 수 있다.
-        return new Account(accountId, role, AccountStatus.ACTIVE, email, null, true, true, true,
+        return new Account(accountId, role, AccountStatus.ACTIVE, email, emailVerifiedAt, true, true, true,
                 INITIAL_INFO_VERSION, now, now, identity);
+    }
+
+    /** 알림 주소 확인과 소셜 탈퇴는 이용 중인 원장·강사의 인증된 소셜 수단으로만 진행한다. */
+    public boolean isActiveSocialMember() {
+        return status == AccountStatus.ACTIVE && role.isSelfSignUpAllowed()
+                && identity.provider() != AuthProvider.EMAIL && identity.isVerified();
+    }
+
+    /** 제공자와 앱별 회원 번호가 모두 같아야 한다. 같은 이메일로는 본인임을 판단하지 않는다. */
+    public boolean matchesSocialIdentity(SocialIdentity verified) {
+        return isActiveSocialMember() && identity.provider() == verified.provider()
+                && identity.providerSubject().equals(verified.subject());
+    }
+
+    /** 소유 확인에 성공한 수신 주소만 교체한다. 로그인 수단과 공개 정보 버전은 유지한다. */
+    public void verifyNotificationEmail(EmailAddress verified, Instant now) {
+        if (!isActiveSocialMember()) {
+            throw new BusinessException(AccountErrorCode.ACCOUNT_EMAIL_VERIFICATION_INVALID);
+        }
+        email = Objects.requireNonNull(verified);
+        emailVerifiedAt = Objects.requireNonNull(now);
+        updatedAt = now;
     }
 
     /** 인증과 재발송은 이용 중인 회원의 미인증 이메일 로그인 수단에만 허용한다. */

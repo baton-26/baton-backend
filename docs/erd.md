@@ -159,8 +159,8 @@ erDiagram
 | `name` | 성명 | TEXT |  | 선택 |  |
 | `phone` | 연락처 | TEXT |  | 선택 |  |
 | `phone_verified_at` | 연락처 인증 시각 | TIMESTAMPTZ |  | 선택 | 출시 버전에서는 문자 인증을 하지 않아 비워 둡니다. 정보 공개 자격 검사에 쓰지 않습니다. |
-| `email` | 이메일 | TEXT |  | 선택 | 외부 알림을 보내는 주소입니다. 소셜 가입은 공급자가 알려 준 주소, 이메일 가입은 로그인에 쓰는 주소를 저장합니다. |
-| `email_verified_at` | 이메일 확인 시각 | TIMESTAMPTZ |  | 선택 | 알림 이메일을 확인한 시각입니다. 로그인 이메일을 인증할 때 두 주소가 같고 이 칸이 비어 있으면 함께 기록합니다. |
+| `email` | 이메일 | TEXT |  | 선택 | 외부 알림을 보내는 주소입니다. 소셜 가입 때 공급자가 제공한 주소를 저장할 수 있고 가입 후에는 본인이 새 주소를 인증해 교체할 수 있습니다. 이메일 가입은 로그인에 쓰는 주소를 저장합니다. |
+| `email_verified_at` | 이메일 확인 시각 | TIMESTAMPTZ |  | 선택 | 알림 이메일을 확인한 시각입니다. 소셜 가입 때 공급자가 인증을 확인한 경우 또는 바톤에서 알림 주소 확인을 마쳤을 때 기록합니다. 로그인 이메일을 인증할 때 두 주소가 같고 이 칸이 비어 있으면 함께 기록합니다. |
 | `notify_new_match` | 새 추천 알림 수신 | BOOLEAN |  | 필수 (기본값 true) | 알림 설정의 "새 추천 도착"입니다. |
 | `notify_interview_change` | 면접 일정 변경 알림 수신 | BOOLEAN |  | 필수 (기본값 true) | 알림 설정의 "면접 일정 변경"입니다. |
 | `notify_email` | 이메일 알림 수신 | BOOLEAN |  | 필수 (기본값 true) | 알림 설정의 받는 방법 "이메일 알림"입니다. 계정·인증 안내는 이 값과 관계없이 항상 보냅니다. |
@@ -180,27 +180,27 @@ erDiagram
 | `id` | 로그인 수단 ID | UUID | PK | 필수 | 제약: `UNIQUE (account_id, id)` |
 | `account_id` | 회원 ID | UUID | FK → `account.id` | 필수 | MVP에서는 회원당 가입 시 선택한 로그인 수단 한 개만 허용합니다.<br>제약: `UNIQUE (account_id)`<br>제약: `UNIQUE (account_id, id)` |
 | `provider` | 로그인 공급자 | TEXT |  | 필수 | GOOGLE / KAKAO / NAVER / EMAIL<br>제약: `UNIQUE (provider, provider_subject)` |
-| `provider_subject` | 공급자 회원 식별자 | TEXT |  | 필수 | 이메일 로그인은 로그인 이메일을 앞뒤 공백을 지우고 소문자로 바꿔 저장합니다.<br>제약: `UNIQUE (provider, provider_subject)` |
+| `provider_subject` | 공급자 회원 식별자 | TEXT |  | 필수 | 소셜 로그인은 공급자가 검증한 고유 회원 ID를 저장합니다. 이메일 로그인은 주소 앞뒤의 공백을 지우고 소문자로 바꿔 저장합니다.<br>제약: `UNIQUE (provider, provider_subject)` |
 | `password_hash` | 비밀번호 해시 | TEXT |  | 선택 | EMAIL 로그인 수단에서는 필수입니다. 소셜 로그인에서는 NULL입니다.<br>원문 비밀번호를 저장하지 않습니다. bcrypt 해시이며 앞에 방식 표시(`{bcrypt}`)를 붙입니다. 비밀번호는 8자 이상, 72바이트 이하입니다.<br>제약: `CHECK ((provider = 'EMAIL') = (password_hash IS NOT NULL))` |
 | `credential_version` | 자격 증명 버전 | INTEGER |  | 필수 (기본값 1) | 비밀번호를 바꿀 때만 1씩 올립니다. 로그인할 때의 값을 access 토큰과 Redis 로그인 기록에 넣고, 요청마다 현재 값과 비교해 다르면 거절합니다. 그래서 비밀번호를 바꾸면 다른 기기의 로그인이 모두 끊깁니다.<br>정지·탈퇴는 이 값을 올리지 않고 회원 상태 검사로 막습니다. 정지는 account.status가 SUSPENDED일 때 account_sanction의 유효한 정지를 함께 확인합니다.<br>제약: `CHECK (credential_version >= 1)` |
-| `verified_at` | 인증 완료 시각 | TIMESTAMPTZ |  | 선택 | 이메일 로그인 인증의 기준입니다. 회원의 알림 주소와 별도로 관리합니다. |
+| `verified_at` | 인증 완료 시각 | TIMESTAMPTZ |  | 선택 | 이메일 로그인은 인증을 마친 시각, 소셜 로그인은 신원 확인을 거쳐 가입한 시각입니다. 알림 주소의 인증은 `account.email_verified_at`으로 판단합니다. |
 | `created_at` | 등록 시각 | TIMESTAMPTZ |  | 필수 | 가입 시 선택한 로그인 수단을 등록한 시각입니다. |
 
 #### auth_challenge (일회성 인증)
 
-이메일 소유 확인·비밀번호 재설정·전화번호 확인 요청 한 건입니다. 사용 완료·만료·실패 횟수를 추적합니다.
+가입 이메일·알림 이메일·비밀번호 재설정·전화번호 확인 요청 한 건입니다. 사용 완료·만료·실패 횟수를 추적합니다.
 
 | 칸 | 뜻 | 타입 | 키 | 필수 | 설명 |
 | --- | --- | --- | --- | --- | --- |
 | `id` | 인증 요청 ID | UUID | PK | 필수 |  |
 | `account_id` | 요청 회원 ID | UUID | FK → `account.id` | 선택 |  |
 | `identity_id` | 대상 로그인 수단 | UUID | FK → `auth_identity.id` | 선택 |  |
-| `purpose` | 인증 목적 | TEXT |  | 필수 | EMAIL_VERIFY(이메일 소유 확인) / PASSWORD_RESET(비밀번호 재설정) / PHONE_VERIFY(전화번호 확인) |
-| `target` | 인증 대상 | TEXT |  | 필수 |  |
+| `purpose` | 인증 목적 | TEXT |  | 필수 | EMAIL_VERIFY(가입 이메일 확인) / NOTIFICATION_EMAIL_VERIFY(소셜 회원의 알림 주소 확인) / PASSWORD_RESET(비밀번호 재설정) / PHONE_VERIFY(전화번호 확인) |
+| `target` | 인증 대상 | TEXT |  | 필수 | 알림 주소 확인은 변경할 이메일을 저장합니다. 확인 요청으로 주소를 다시 받지 않습니다. |
 | `secret_digest` | 일회성 비밀 해시 | BYTEA |  | 필수 | 링크에 넣는 토큰 원문의 SHA-256 해시입니다. 원문은 저장하지 않습니다. |
 | `failed_attempts` | 실패 횟수 | INTEGER |  | 필수 |  |
 | `created_at` | 발급 시각 | TIMESTAMPTZ |  | 필수 |  |
-| `expires_at` | 만료 시각 | TIMESTAMPTZ |  | 필수 | 이메일 소유 확인은 발급 뒤 24시간, 비밀번호 재설정은 30분입니다. |
+| `expires_at` | 만료 시각 | TIMESTAMPTZ |  | 필수 | 가입·알림 이메일 확인은 발급 뒤 24시간, 비밀번호 재설정은 30분입니다. |
 | `consumed_at` | 사용 완료 시각 | TIMESTAMPTZ |  | 선택 |  |
 | `invalidated_at` | 무효화 시각 | TIMESTAMPTZ |  | 선택 |  |
 
@@ -824,7 +824,8 @@ account CHECK (role IN ('OWNER', 'INSTRUCTOR', 'OPERATOR'))
 account CHECK (status IN ('ACTIVE', 'SUSPENDED', 'WITHDRAWN'))
 auth_identity CHECK (provider IN ('GOOGLE', 'KAKAO', 'NAVER', 'EMAIL'))
 auth_identity CHECK ((provider = 'EMAIL') = (password_hash IS NOT NULL)) — 이메일 로그인만 비밀번호 해시를 가짐
-auth_challenge CHECK (purpose IN ('EMAIL_VERIFY', 'PASSWORD_RESET', 'PHONE_VERIFY'))
+auth_challenge CHECK (purpose IN ('EMAIL_VERIFY', 'PASSWORD_RESET', 'PHONE_VERIFY', 'NOTIFICATION_EMAIL_VERIFY'))
+auth_challenge CHECK (purpose <> 'NOTIFICATION_EMAIL_VERIFY' OR (account_id IS NOT NULL AND identity_id IS NOT NULL))
 
 조회용 인덱스 (고유 아님)
 notification_delivery (next_attempt_at, id) WHERE delivery_state = 'PENDING' — 발송 대기 건만 담는 부분 인덱스
@@ -849,13 +850,16 @@ region (parent_id) — 상위 지역의 아래 단계 목록
 - Redis에는 외래 키가 없습니다. [운영 기준](infrastructure.md#5-데이터-보존과-복구)에 따라 메모리만 사용하며 AOF·RDB 및 S3 백업을 사용하지 않습니다. 접근 실패 시 503과 함께 쿠키를 유지합니다. 정상 조회에서 로그인 기록이 없으면 401로 다시 로그인하게 합니다.
 - 서명 키는 6개월마다 직접 교체하고, 유출이 의심되면 즉시 교체합니다.
 - 일회성 인증 요청(`auth_challenge`)은 PostgreSQL에 둡니다.
-- [인증 메일 재발송](sequence/01-auth/02b-email-verification-resend.md) 제한은 Redis에 둡니다. 새 링크를 발급해도 기존 링크는 유지하며, 최초 성공 때 다른 미사용 이메일 인증 요청을 무효화합니다.
+- [알림 이메일 확인](sequence/01-auth/04c-notification-email.md)은 회원과 주소별로 발송을 제한합니다. 새 요청을 발급하면서 같은 로그인 수단의 이전 알림 확인 링크만 무효화합니다. 확인 전까지 기존 `account.email`과 `email_verified_at`을 유지합니다.
+- [소셜 탈퇴](sequence/07-safety/04b-social-withdrawal.md)에서는 Redis에 기기별 시작 정보는 10분, 최종 확인에 쓸 인가 코드와 검증 정보는 최대 60초만 둡니다. 로그인, 가입 대기, 최종 확인용 키를 구분합니다. 제공자 접근·갱신 토큰은 저장하지 않습니다.
+- [가입 인증 메일 재발송](sequence/01-auth/02b-email-verification-resend.md) 제한은 Redis에 둡니다. 새 링크를 발급해도 기존 링크는 유지하며, 최초 성공 때 다른 미사용 이메일 인증 요청을 무효화합니다.
 - 처리 흐름은 [로그인 시퀀스 문서](sequence/01-auth/03-email-login.md)에 있습니다.
 
 ## 7. 변경 이력
 
 | 날짜 | 내용 |
 | --- | --- |
+| 2026-12-28 | [알림 이메일 인증 목적 추가](../src/main/resources/db/migration/account/V20261228093000__verify_notification_email.sql). 해당 목적에서 회원과 로그인 수단을 필수로 검사합니다. 테이블·컬럼 추가는 없습니다. |
 | 2026-12-27 | `notification_delivery`의 선점 기한, 이메일 발송 상태와 자동 재시도 기준을 명시했습니다. 스키마 변경은 없습니다. |
 | 2026-12-18 | 회원 테이블 4개(`account`, `auth_identity`, `auth_challenge`, `terms_acceptance`) 구현에 맞춰 설명과 제약을 추가(테이블·칸·관계 추가 없음). CHECK 5개 추가(역할, 이용 상태, 로그인 공급자, 인증 목적의 값 목록과 "이메일 로그인만 비밀번호 해시를 가짐"). 약관 종류와 첫 버전, 이메일 저장 형식, 비밀번호·토큰의 해시 방식, 링크 유효 시간(이메일 인증 24시간, 비밀번호 재설정 30분), 가입 직후의 회원 상태와 개인정보 버전을 적음. 서명 키 교체 주기 확정(6개월, 유출 의심 시 즉시) |
 | 2026-12-18 | `region` 구현에 맞춰 설명과 제약을 추가(테이블·칸·관계 추가 없음). 지역 코드는 법정동코드 10자리, 첫 버전은 구미 지역만 넣음. CHECK 3개(코드 자릿수, 단계 값, 시·도만 상위 지역 없음)와 조회용 인덱스 `region (parent_id)` 추가 |
