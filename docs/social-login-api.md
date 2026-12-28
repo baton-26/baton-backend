@@ -2,7 +2,18 @@
 
 [API 공통 규칙](convention/api-convention.md) · [로그인 순서](sequence/01-auth/04-social-login.md) · [가입 순서](sequence/01-auth/04b-social-signup.md)
 
-이 문서는 백엔드 공통 계약이다. `google`, `kakao`, `naver` 중 서버에 실제로 등록한 제공자만 사용한다. 10-3까지는 실제 제공자를 등록하지 않는다. 모의 제공자는 테스트에서만 동작한다. 모바일 소셜 로그인과 제공자별 실서비스 검증은 후속 작업이다.
+웹에서 사용하는 공통 계약이다. 10-4에서 `google`을 추가했다. 기본값은 꺼짐이며, `kakao`와 `naver`는 아직 등록하지 않았다. 모바일 소셜 로그인은 후속 작업이다.
+
+## 구글 로그인 설정과 검증
+
+1. Google Cloud 웹 클라이언트의 승인된 리디렉션 URI를 `https://www.baton26.kr/api/v1/auth/social/google/callback`으로 등록한다. 시작 요청도 같은 HTTPS 사이트에서 보낸다. 브라우저가 정한 복귀 주소는 받지 않는다.
+2. 서버에 `BATON_GOOGLE_CLIENT_ID`와 `BATON_GOOGLE_CLIENT_SECRET`을 주입한 뒤 `BATON_GOOGLE_ENABLED=true`로 켠다. 켠 상태에서 필수값이 비면 서버 기동을 중단한다. 꺼진 상태에서는 시작과 콜백 모두 `404 AUTH_SOCIAL_UNAVAILABLE`이다. [운영 적용 절차](../infra/scripts/README.md#구글-로그인-운영)는 신규 가입 허용 설정과 분리한다.
+3. 구글에는 `openid email`만 요청한다. 서버에서 인가 코드를 교환하고 PKCE S256, ID 토큰의 서명·발급자·대상·유효시간·nonce를 확인한다. [구글 OpenID Connect 명세](https://developers.google.com/identity/openid-connect/openid-connect)에 따라 `GOOGLE`과 `sub`로 회원을 찾는다. 이름과 사진은 요청하지 않는다.
+4. 가입 시 이메일 주소와 `email_verified=true`를 함께 받은 경우에만 알림용 주소를 인증 처리한다. 주소가 없어도 가입할 수 있다. 같은 이메일의 기존 회원을 연결하거나, 재로그인 중에 기존 알림 주소를 바꾸지 않는다.
+
+**로컬 검증** · `./gradlew test --tests '*GoogleLogin*'`으로 구글 응답만 모의하고 PostgreSQL과 Redis는 테스트 컨테이너에서 실행한다. 실제 키가 필요 없다. 로컬에서 서버가 키를 읽어 시작 요청에 성공해도 등록된 콜백은 운영 사이트로 향하므로 로컬 쿠키로는 인증이 끝나지 않는다.
+
+**실제 계정 검증** · 승인된 시험 계정으로 아래 시작·콜백 절차를 따른다. 신규 가입이 열린 경우 역할과 약관을 제출한 뒤 로그아웃한다. 같은 구글 계정으로 다시 로그인하고 `GET /api/v1/auth/me`에서 같은 회원인지 확인한다. 가입이 닫혔다면 신규 회원은 `403 ACCOUNT_SIGNUP_DISABLED`, 기존 회원은 정상 로그인해야 한다. 인가 주소나 코드, 키, 쿠키와 토큰은 기록하지 않는다.
 
 ## 1. 로그인 시작
 

@@ -1,4 +1,9 @@
 baton:
+  google:
+    # 자격 증명 등록과 실제 로그인 허용은 분리한다.
+    enabled: ${BATON_GOOGLE_ENABLED:false}
+    client-id: ${BATON_GOOGLE_CLIENT_ID:}
+    client-secret: ${BATON_GOOGLE_CLIENT_SECRET:}
   notification:
     email:
       # 가입 인증 메일과 별개다. 발송을 켤 때 최초 가동 기준 시각을 고정한다.
