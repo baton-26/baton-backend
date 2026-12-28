@@ -4,6 +4,7 @@ locals {
   social_login_providers = {
     Google = var.allow_google_login_parameters
     Kakao  = var.allow_kakao_login_parameters
+    Naver  = var.allow_naver_login_parameters
   }
   # 권한을 켠 제공자의 두 경로만 명시한다. 경로 전체 조회와 일괄 조회는 허용하지 않는다.
   social_login_permissions = [
@@ -28,6 +29,13 @@ variable "allow_google_login_parameters" {
 
 variable "allow_kakao_login_parameters" {
   description = "EC2 역할이 카카오 로그인용 두 SecureString을 각각 조회하도록 허용"
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
+variable "allow_naver_login_parameters" {
+  description = "EC2 역할이 네이버 로그인용 두 SecureString을 각각 조회하도록 허용"
   type        = bool
   default     = false
   nullable    = false

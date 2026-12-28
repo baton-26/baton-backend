@@ -1,20 +1,13 @@
 package baton.batonback.account.infrastructure.module;
 
-import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.test.context.bean.override.convention.TestBean;
 
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 /** 가입이 닫힌 경우에도 카카오 인증을 검증하고 기존 회원의 로그인만 허용한다. */
 @SpringBootTest(properties = {"BATON_KAKAO_ENABLED=true", "baton.signup.enabled=false"})
-class ClosedKakaoLoginTests extends OidcLoginApiSupport {
+class ClosedKakaoLoginTests extends ClosedOidcLoginSupport {
 
     private static final LocalOidcProvider KAKAO = new LocalOidcProvider("kakao");
 
@@ -35,25 +28,5 @@ class ClosedKakaoLoginTests extends OidcLoginApiSupport {
     @AfterAll
     static void closeProvider() {
         KAKAO.close();
-    }
-
-    /** 미가입자에게 임시 가입 쿠키를 주지 않으며 기존 회원은 동일한 계정으로 로그인한다. */
-    @Test
-    void onlyExistingMembersCanSignIn() throws Exception {
-        UUID id = member("OWNER");
-        String subject = UUID.randomUUID().toString();
-        db.update("update auth_identity set provider='KAKAO',provider_subject=?,password_hash=null where account_id=?",
-                subject, id);
-        var unknown = begin();
-        mvc.perform(callback(unknown, claims(unknown, "unknown"), provider.key))
-                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ACCOUNT_SIGNUP_DISABLED"))
-                .andExpect(header().doesNotExist("Set-Cookie"));
-
-        var known = begin();
-        var response = mvc.perform(callback(known, claims(known, subject), provider.key))
-                .andExpect(status().isSeeOther()).andExpect(header().string("Location", "/auth#action=social-login"))
-                .andReturn().getResponse();
-        mvc.perform(get("/api/v1/auth/me").cookie(response.getCookie(ACCESS)))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(id.toString()));
     }
 }

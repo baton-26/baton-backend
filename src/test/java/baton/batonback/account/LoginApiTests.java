@@ -40,7 +40,7 @@ class LoginApiTests extends AuthenticatedApiSupport {
 
     /** 기본 환경에서 비활성인 제공자는 시작과 콜백 모두 사용할 수 없다. */
     @ParameterizedTest
-    @ValueSource(strings = {"google", "kakao"})
+    @ValueSource(strings = {"google", "kakao", "naver"})
     void socialLoginIsUnavailableByDefault(String provider) throws Exception {
         var csrf = mvc.perform(get("/api/v1/auth/csrf")).andReturn().getResponse();
         mvc.perform(post("/api/v1/auth/social/{provider}/start", provider).cookie(csrf.getCookie("__Host-baton-csrf"))
