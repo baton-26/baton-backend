@@ -1,5 +1,6 @@
 package baton.batonback.matching.infrastructure.persistence;
 
+import baton.batonback.matching.application.query.JobActivity;
 import baton.batonback.matching.domain.matchcase.MatchCase.Recommendation;
 import baton.batonback.matching.domain.matchcase.MatchCase;
 import baton.batonback.matching.domain.matchcase.MatchRepository;
@@ -21,6 +22,7 @@ class JpaMatchRepository implements MatchRepository {
 
     private final EntityManager em;
     private final MatchMapper mapper;
+    private final JobActivity activity;
 
     /** 공고 또는 프로필을 먼저 중지한 상태에서 전체 매칭을 한 방향으로 잠근다. */
     @Override
@@ -64,13 +66,11 @@ class JpaMatchRepository implements MatchRepository {
                 """).getSingleResult());
     }
 
-    /** 면접 진행 후 결과 대기부터는 hiring_outcome에 UNDECIDED 등 결과 상태가 들어간다. */
+    /** 면접을 진행한 직후에는 채용 결과가 비어 있어도 운영 조회와 똑같이 자리를 비운다. */
     @Override
     public long occupied(UUID job) {
-        return em.createQuery("""
-                select count(m) from MatchCaseJpaEntity m where m.jobRequestId = :job
-                  and (m.state = RESPONDING or (m.state = INTERVIEWING and m.hiringOutcome is null))
-                """, Long.class).setParameter("job", job).getSingleResult();
+        var counts = activity.byJob(List.of(job)).get(job);
+        return counts == null ? 0 : counts.active();
     }
 
     /** 프로필을 먼저 잠근 호출자가 같은 쌍의 변경을 직렬화한다. */
