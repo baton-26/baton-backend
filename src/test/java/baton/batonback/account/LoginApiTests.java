@@ -36,6 +36,19 @@ class LoginApiTests extends AuthenticatedApiSupport {
     @Autowired private AccessTokens tokens;
     @MockitoSpyBean private LoginStore logins;
 
+    /** 구글 로그인을 켜지 않은 기본 환경에서는 시작과 콜백 모두 사용할 수 없다. */
+    @Test
+    void googleLoginIsUnavailableByDefault() throws Exception {
+        var csrf = mvc.perform(get("/api/v1/auth/csrf")).andReturn().getResponse();
+        mvc.perform(post("/api/v1/auth/social/google/start").cookie(csrf.getCookie("__Host-baton-csrf"))
+                        .header((String) JsonPath.read(csrf.getContentAsString(), "$.header"),
+                                (String) JsonPath.read(csrf.getContentAsString(), "$.token"))
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("AUTH_SOCIAL_UNAVAILABLE"));
+        mvc.perform(get("/api/v1/auth/social/google/callback"))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("AUTH_SOCIAL_UNAVAILABLE"));
+    }
+
     /** 로그인 상태 유지를 선택하면 두 쿠키에 같은 미사용 기한이 설정된다. */
     @Test
     void rememberedWebLoginKeepsBothCookies() throws Exception {

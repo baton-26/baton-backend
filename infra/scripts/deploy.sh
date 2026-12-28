@@ -16,7 +16,7 @@ verify_setting() {
     [[ "$actual" == "$key=$expected" ]]
 }
 
-# 이미지와 상태, 실제 컨테이너에 적용된 가입·알림 설정을 확인한다.
+# 이미지와 상태, 실제 컨테이너에 적용된 공개 기능 설정만 확인한다.
 verify_image() {
     local service=$1 image=$2 id expected actual
     id=$(app ps -q "$service") || return 1
@@ -26,6 +26,7 @@ verify_image() {
     [[ "$actual" == "$expected healthy $image" ]] || return 1
     verify_setting "$id" BATON_SIGNUP_ENABLED "${BATON_SIGNUP_ENABLED:?}" || return 1
     if [[ "$service" == backend ]]; then
+        verify_setting "$id" BATON_GOOGLE_ENABLED "${BATON_GOOGLE_ENABLED:?}" || return 1
         verify_setting "$id" BATON_SES_ENABLED "${BATON_SES_ENABLED:?}" || return 1
         verify_setting "$id" BATON_NOTIFICATION_EMAIL_ENABLED "${BATON_NOTIFICATION_EMAIL_ENABLED:?}" || return 1
         verify_setting "$id" BATON_NOTIFICATION_EMAIL_SINCE "${BATON_NOTIFICATION_EMAIL_SINCE?}" || return 1
@@ -123,6 +124,10 @@ rollout() {
     # 배포 잠금 안에서 한 번만 읽는다. 같은 SHA의 재배포와 자동 복귀에도 이 값을 쓴다.
     read_signup_setting
     if [[ "$service" == backend ]]; then
+        read_google_settings || {
+            echo "구글 로그인 설정을 확인하세요. 앱을 교체하지 않았습니다." >&2
+            return 1
+        }
         read_notification_setting || {
             echo "알림 발송 설정과 최초 가동 시각을 확인하세요. 앱을 교체하지 않았습니다." >&2
             return 1

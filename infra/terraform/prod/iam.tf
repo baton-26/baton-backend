@@ -1,6 +1,22 @@
 locals {
   # 비밀값은 운영자가 별도로 등록한다. Terraform은 권한에 필요한 ARN만 구성한다.
   runtime_parameter_arn_prefix = "arn:aws:ssm:ap-northeast-2:${var.aws_account_id}:parameter/baton/prod"
+  google_login_permissions = var.allow_google_login_parameters ? [{
+    Sid    = "ReadGoogleLoginCredentials"
+    Effect = "Allow"
+    Action = "ssm:GetParameter"
+    Resource = [
+      "${local.runtime_parameter_arn_prefix}/BATON_GOOGLE_CLIENT_ID",
+      "${local.runtime_parameter_arn_prefix}/BATON_GOOGLE_CLIENT_SECRET"
+    ]
+  }] : []
+}
+
+variable "allow_google_login_parameters" {
+  description = "EC2 역할이 구글 로그인용 두 SecureString을 각각 조회하도록 허용"
+  type        = bool
+  default     = false
+  nullable    = false
 }
 
 resource "aws_iam_role" "server" {
@@ -23,7 +39,7 @@ resource "aws_iam_role_policy" "server" {
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
+    Statement = concat([
       {
         Sid    = "ManageViaSSM"
         Effect = "Allow"
@@ -79,7 +95,7 @@ resource "aws_iam_role_policy" "server" {
           "${local.runtime_parameter_arn_prefix}/BATON_SES_PASSWORD"
         ]
       }
-    ]
+    ], local.google_login_permissions)
   })
 }
 

@@ -63,6 +63,42 @@ fetch_image() {
     docker image inspect "$1" >/dev/null 2>&1
 }
 
+# SSM에 접속하지 않고 시험용 값만 전달한다. 인증 주소는 따라가지 않는다.
+google_parameter() {
+    case "$1" in
+        BATON_GOOGLE_CLIENT_ID) printf 'local-client' ;;
+        BATON_GOOGLE_CLIENT_SECRET) printf 'test-only' ;;
+        *) return 1 ;;
+    esac
+}
+
+# 로컬 Nginx와 백엔드를 거쳐 시작 API만 확인한다. 인가 URL과 CSRF 정보는 출력하지 않는다.
+check_google_login() {
+    python3 - "$BATON_HTTP_PORT" "$1" <<'PY'
+from http.client import HTTPConnection
+from http.cookies import SimpleCookie
+import json
+import sys
+
+client = HTTPConnection("127.0.0.1", int(sys.argv[1]), timeout=5)
+client.request("GET", "/api/v1/auth/csrf")
+response = client.getresponse()
+assert response.status == 200
+csrf = json.load(response)
+cookie = SimpleCookie(response.getheader("Set-Cookie"))["__Host-baton-csrf"]
+client.request("POST", "/api/v1/auth/social/google/start", body="{}", headers={
+    "Content-Type": "application/json", "Cookie": f"{cookie.key}={cookie.value}",
+    csrf["header"]: csrf["token"]
+})
+response = client.getresponse()
+if sys.argv[2] == "true":
+    assert response.status == 200 and "__Host-baton-social=" in response.getheader("Set-Cookie", "")
+else:
+    assert response.status == 404 and json.load(response)["code"] == "AUTH_SOCIAL_UNAVAILABLE"
+client.close()
+PY
+}
+
 # ID와 시작 시각을 함께 대조해 재생성과 재시작을 모두 감지한다.
 identity() {
     docker inspect --format '{{.Id}} {{.State.StartedAt}}' "$("$1" ps -q "$2")"
@@ -176,6 +212,19 @@ probe backend
 echo "알림 설정 누락 시 교체 차단, 동일 버전 활성화·유지, 중지 시 복귀와 인증 메일 설정 유지 확인"
 export BATON_SES_ENABLED=false BATON_SES_USERNAME="" BATON_SES_PASSWORD=""
 rm "$home/enable-ses"
+
+# 같은 이미지에서 구글을 켠 뒤, 끄는 도중 실패하면 직전 정상 이미지에도 꺼진 설정을 적용한다.
+check_google_login false
+touch "$home/enable-google-login"
+rollout backend "$a"
+check_google_login true
+rm "$home/enable-google-login"
+if rollout backend "$bad"; then exit 1; fi
+verify_image backend "$registry/baton-backend:$a"
+check_google_login false
+[[ "$front" == "$(identity app frontend)" && "$proxy" == "$(identity app nginx)" ]]
+[[ "$pg" == "$(identity data postgres)" && "$redis" == "$(identity data redis)" ]]
+echo "구글 로그인 비활성·활성 응답과 배포 실패 복귀 후 비활성 유지 확인"
 
 # 가입 설정을 지원하지 않는 버전이 마지막 정상 이미지였던 최초 전환 상황을 재현한다.
 if [[ $# == 3 ]]; then
