@@ -2,7 +2,7 @@
 
 [API 공통 규칙](convention/api-convention.md) · [로그인 순서](sequence/01-auth/04-social-login.md) · [가입 순서](sequence/01-auth/04b-social-signup.md)
 
-웹에서 사용하는 공통 계약이다. 10-4에서 `google`을 추가했다. 기본값은 꺼짐이며, `kakao`와 `naver`는 아직 등록하지 않았다. 모바일 소셜 로그인은 후속 작업이다.
+웹에서는 `google`과 `kakao`를 각각 켤 수 있다. 기본값은 둘 다 꺼짐이다. 신규 가입 허용 여부는 로그인 제공자와 별도로 관리한다. 네이버와 모바일 소셜 로그인은 후속 작업이다.
 
 ## 구글 로그인 설정과 검증
 
@@ -14,6 +14,17 @@
 **로컬 검증** · `./gradlew test --tests '*GoogleLogin*'`으로 구글 응답만 모의하고 PostgreSQL과 Redis는 테스트 컨테이너에서 실행한다. 실제 키가 필요 없다. 로컬에서 서버가 키를 읽어 시작 요청에 성공해도 등록된 콜백은 운영 사이트로 향하므로 로컬 쿠키로는 인증이 끝나지 않는다.
 
 **실제 계정 검증** · 승인된 시험 계정으로 아래 시작·콜백 절차를 따른다. 신규 가입이 열린 경우 역할과 약관을 제출한 뒤 로그아웃한다. 같은 구글 계정으로 다시 로그인하고 `GET /api/v1/auth/me`에서 같은 회원인지 확인한다. 가입이 닫혔다면 신규 회원은 `403 ACCOUNT_SIGNUP_DISABLED`, 기존 회원은 정상 로그인해야 한다. 인가 주소나 코드, 키, 쿠키와 토큰은 기록하지 않는다.
+
+## 카카오 로그인 설정과 검증
+
+1. [카카오 로그인 설정](https://developers.kakao.com/docs/ko/kakaologin/prerequisite)에서 카카오 로그인과 OpenID Connect를 켠다. REST API 키에 `https://www.baton26.kr/api/v1/auth/social/kakao/callback`을 리다이렉트 URI로 등록한다. 이메일을 받을 때는 카카오계정 이메일(`account_email`)을 선택 동의로 설정한다.
+2. 백엔드에 `BATON_KAKAO_CLIENT_ID`(REST API 키)와 `BATON_KAKAO_CLIENT_SECRET`(카카오 로그인용 클라이언트 시크릿)을 주입하고 `BATON_KAKAO_ENABLED=true`로 켠다. 켠 상태에서 한 값이라도 비면 기동을 중단한다. 꺼져 있으면 시작·콜백 모두 `404 AUTH_SOCIAL_UNAVAILABLE`이다. [운영 적용 절차](../infra/scripts/README.md#카카오-로그인-운영)를 따른다.
+3. 웹은 `POST /api/v1/auth/social/kakao/start`가 반환한 인가 주소로 이동한다. 서버는 `openid`만 요청하고 PKCE S256과 일회용 `state`를 사용한다. 코드 교환 시 클라이언트 시크릿을 POST 본문에 전달한다. ID 토큰의 서명·발급자·대상·유효 시간·nonce를 검증한 뒤 `KAKAO`와 `sub`로 회원을 찾는다.
+4. 토큰 응답에 `account_email` 권한이 있거나 ID 토큰에 이메일이 있으면 [카카오 사용자 정보 API](https://developers.kakao.com/docs/ko/kakaologin/rest-api)에서 인증 여부를 확인한다. ID 토큰과 사용자 정보의 `sub`가 다르면 인증을 거절한다. 가입 시 같은 사용자 정보 응답에 이메일과 `email_verified=true`가 함께 있을 때만 알림 주소를 저장한다. 이메일 미제공·미인증 상태로도 가입할 수 있다. 다른 제공자의 계정과 통합하거나 재로그인 때 주소를 덮어쓰지 않는다.
+
+**로컬 검증** · `./gradlew test --tests '*KakaoLogin*'`으로 모의 카카오 서버와 실제 PostgreSQL·Redis 테스트 컨테이너를 사용한다. 외부 키가 필요 없다. 로컬 시작 요청만으로 운영 도메인의 콜백을 검증할 수는 없다.
+
+**실제 계정 검증** · 웹 연동 후 같은 HTTPS 사이트에서 승인된 시험 계정으로 취소, 이메일 선택 동의 생략, 역할·약관 제출, 로그아웃과 재로그인을 확인한다. `GET /api/v1/auth/me`의 회원 번호가 이전과 같아야 한다. 가입이 닫혀 있을 때는 미가입자에게만 `403 ACCOUNT_SIGNUP_DISABLED`가 돌아오는지 확인한다. 키와 인가 주소, 코드, 토큰, 쿠키는 기록하지 않는다.
 
 ## 1. 로그인 시작
 

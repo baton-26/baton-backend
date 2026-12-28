@@ -231,6 +231,52 @@ run "google_login_credentials" {
   }
 }
 
+# 구글이 꺼져 있어도 카카오에 필요한 두 값만 독립적으로 허용한다.
+run "kakao_login_credentials" {
+  command = plan
+  variables {
+    allow_kakao_login_parameters = true
+  }
+  assert {
+    condition = (
+      length(jsondecode(aws_iam_role_policy.server.policy).Statement) == 7 &&
+      one([for statement in jsondecode(aws_iam_role_policy.server.policy).Statement :
+        statement if statement.Sid == "ReadKakaoLoginCredentials"
+        ]) == {
+        Sid    = "ReadKakaoLoginCredentials"
+        Effect = "Allow"
+        Action = "ssm:GetParameter"
+        Resource = [
+          "arn:aws:ssm:ap-northeast-2:123456789012:parameter/baton/prod/BATON_KAKAO_CLIENT_ID",
+          "arn:aws:ssm:ap-northeast-2:123456789012:parameter/baton/prod/BATON_KAKAO_CLIENT_SECRET"
+        ]
+      }
+    )
+    error_message = "카카오 로그인을 위한 EC2 권한은 지정한 두 경로의 ssm:GetParameter만 허용합니다."
+  }
+}
+
+# 동시에 켜도 각 제공자 단독 구성에서 승인한 두 정책만 추가된다.
+run "both_social_login_credentials" {
+  command = plan
+  variables {
+    allow_google_login_parameters = true
+    allow_kakao_login_parameters  = true
+  }
+  assert {
+    condition = (
+      length(jsondecode(aws_iam_role_policy.server.policy).Statement) == 8 &&
+      toset(flatten([for statement in jsondecode(aws_iam_role_policy.server.policy).Statement :
+        statement.Resource if endswith(statement.Sid, "LoginCredentials") && statement.Action == "ssm:GetParameter"
+        ])) == toset([
+        for key in ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "KAKAO_CLIENT_ID", "KAKAO_CLIENT_SECRET"] :
+        "arn:aws:ssm:ap-northeast-2:123456789012:parameter/baton/prod/BATON_${key}"
+      ])
+    )
+    error_message = "동시 활성화 시 소셜 로그인 권한은 구글·카카오 네 경로의 개별 조회로 한정합니다."
+  }
+}
+
 run "reject_unpinned_image" {
   command = plan
   variables {

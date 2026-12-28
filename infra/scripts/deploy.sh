@@ -27,6 +27,7 @@ verify_image() {
     verify_setting "$id" BATON_SIGNUP_ENABLED "${BATON_SIGNUP_ENABLED:?}" || return 1
     if [[ "$service" == backend ]]; then
         verify_setting "$id" BATON_GOOGLE_ENABLED "${BATON_GOOGLE_ENABLED:?}" || return 1
+        verify_setting "$id" BATON_KAKAO_ENABLED "${BATON_KAKAO_ENABLED:?}" || return 1
         verify_setting "$id" BATON_SES_ENABLED "${BATON_SES_ENABLED:?}" || return 1
         verify_setting "$id" BATON_NOTIFICATION_EMAIL_ENABLED "${BATON_NOTIFICATION_EMAIL_ENABLED:?}" || return 1
         verify_setting "$id" BATON_NOTIFICATION_EMAIL_SINCE "${BATON_NOTIFICATION_EMAIL_SINCE?}" || return 1
@@ -124,8 +125,12 @@ rollout() {
     # 배포 잠금 안에서 한 번만 읽는다. 같은 SHA의 재배포와 자동 복귀에도 이 값을 쓴다.
     read_signup_setting
     if [[ "$service" == backend ]]; then
-        read_google_settings || {
+        read_social_settings google || {
             echo "구글 로그인 설정을 확인하세요. 앱을 교체하지 않았습니다." >&2
+            return 1
+        }
+        read_social_settings kakao || {
+            echo "카카오 로그인 설정을 확인하세요. 앱을 교체하지 않았습니다." >&2
             return 1
         }
         read_notification_setting || {
