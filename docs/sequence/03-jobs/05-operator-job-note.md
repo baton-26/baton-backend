@@ -2,7 +2,7 @@
 
 [시퀀스 문서 목차](../README.md)
 
-모집 중인데 맞는 강사가 없어 추천이 진행되지 않는 공고를 운영자가 확인하고, 원장에게 안내를 보내거나 운영팀 내부 메모를 남기는 구현 계획입니다.
+운영자가 진행 중인 추천이 없는 공고를 확인하고, 원장에게 안내를 보내거나 운영팀에 메모를 남기는 흐름입니다. [작성과 회원 안내 API](../../operator-api.md#운영-안내와-내부-메모)에서 두 작성 경로와 조회 범위를 확인할 수 있습니다.
 
 <!-- rendered-sequence -->
 ![추천 대기 공고에 운영 안내와 메모 남기기](./images/05-operator-job-note.svg)
@@ -20,7 +20,8 @@
 
 - 매칭이 없는 공고의 이력은 `progress_event.job_request_id`에 연결하고 `case_id`는 비웁니다. 이를 위해 의미 없는 매칭을 만들지 않습니다. 매칭이 있는 경우의 운영 안내와 내부 메모는 같은 테이블에 `case_id`로 남깁니다.
 - 사건 종류는 `OPERATOR_NOTICE`(운영 안내)와 `INTERNAL_MEMO`(내부 메모), 열람 범위는 `PARTIES`와 `OPERATOR_ONLY`입니다.
-- ERD 반영: `notification.job_request_id`를 추가했습니다. 원장이 알림을 누르면 해당 공고로 이동합니다.
+- 안내는 공고의 원장 한 명 또는 매칭의 두 당사자에게만 서비스 안에서 전달합니다. 알림을 누르면 해당 대상의 현재 열람 자격과 원래 수신 기록을 모두 확인합니다.
+- 공개 범위는 작성 경로로 정합니다. 같은 요청 ID를 재전송해도 기록·알림·감사가 추가되지 않습니다. 알림 저장 실패 시 함께 취소합니다.
 - 원장이 먼저 상담을 요청하는 화면은 현재 디자인에 없습니다. 실시간 채팅이나 새로운 외부 메시징 기술을 전제로 하지 않습니다.
 - 운영 안내에도 상대의 이름·연락처 같은 비공개 정보를 적지 않도록 안내합니다.
 
@@ -35,12 +36,12 @@ sequenceDiagram
     participant backend as 바톤 백엔드
     participant postgres as PostgreSQL
     operatorUser->>adminWeb: 추천 대기 공고 열기
-    adminWeb->>backend: 공고 번호와 조회 요청 전달
+    adminWeb->>backend: 공고 ID로 조회 요청 전달
     backend->>postgres: 운영 권한 확인 후 공고 조건과 지난 추천 조회
     postgres-->>backend: 공고 조건과 추천 결과
     backend-->>adminWeb: 익명 범위의 조건과 진행 상황 반환
     operatorUser->>adminWeb: 운영 안내 또는 내부 메모 작성
-    adminWeb->>backend: 공고 번호와 내용 및 열람 범위 전달
+    adminWeb->>backend: 대상과 요청 ID, 내용 전달
     backend->>postgres: 공고의 진행 이력 저장
     alt 운영 안내
         backend->>postgres: 원장에게 갈 알림 저장

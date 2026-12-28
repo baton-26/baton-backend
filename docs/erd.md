@@ -552,7 +552,7 @@ erDiagram
 | `event_type` | 사건 종류 | TEXT |  | 필수 | 화면에서 확인한 값: RECOMMENDED(익명 추천 도착) / INTENT_RECORDED(첫 희망, 운영자 전용) / MATCHED(면접 조율 시작) / SLOTS_PROPOSED(후보 제시) / SLOTS_EXPIRED(후보 전체 만료 안내) / SLOT_SELECTED(강사 선택) / OTHER_SLOTS_REQUESTED(다른 후보 요청) / INTERVIEW_CONFIRMED(일정 확정) / INTERVIEW_RESCHEDULED(재조율) / INTERVIEW_CANCELLED(직접 취소) / INTERVIEW_PLACE_CHANGED(장소 변경) / MATCH_ENDED(일반 종료) / RECONFIRM_REQUEST(재응답 요청) / CONDITION_ENDED(조건 불일치 종료) / CONDITION_CHANGE_NOTICE(면접 유지) / INTERVIEW_CONDITION_CANCELLED(조건 충돌로 면접 취소) / CONDITION_VIEWED(추천 조건 확인) / REPORTED(신고 접수) / OPERATOR_NOTICE(운영 안내 전송) / INTERNAL_MEMO(내부 메모). 2026-12-17에 추가한 값: EXCLUDED_AUTO_CLOSED(강사의 학원 제외로 매칭 자동 종료. 열람 범위는 항상 OPERATOR_ONLY) / INTERVIEW_ATTENDANCE(회차별 진행 여부) / HIRING_REPORTED(결과 보고·변경) / RESULT_RECORD_REQUEST(결정 전 안내) / HIRING_CONFIRMED(강사 확인) / HIRING_AUTO_CONFIRMED(기한 무응답) / HIRING_DISPUTED(채용 이의 접수) / HIRING_DISPUTE_RESOLVED(운영자 최종 결정. OPERATOR_ONLY로 담당자, 시각, 근거와 결과 기록). 나머지는 구현하면서 추가합니다. |
 | `visibility` | 열람 범위 | TEXT |  | 필수 | PARTIES(당사자에게 보임) / OPERATOR_ONLY(운영자만) |
 | `occurred_at` | 발생 시각 | TIMESTAMPTZ |  | 필수 |  |
-| `details` | 사건별 내용 | JSONB |  | 필수 |  |
+| `details` | 사건별 내용 | JSONB |  | 필수 | 운영 안내·메모는 `requestId`, `message`, `recipients`를 저장한다. 메모의 수신자는 빈 배열이다. |
 
 ### 4-5. 면접·정보 공개
 
@@ -801,6 +801,7 @@ ERDCloud의 기본 관계/SQL 내보내기만으로 겹치는 복합 FK와 UNIQU
 
 부분 고유 인덱스
 match_round (case_id) WHERE closed_at IS NULL — 매칭당 열린 회차 1개
+progress_event (actor_id, (details->>'requestId')) WHERE event_type IN ('OPERATOR_NOTICE', 'INTERNAL_MEMO') — 운영자별 요청당 기록 1건
 disclosure_consent (case_id, side) WHERE ended_at IS NULL
 account_block (blocker_id, blocked_id) WHERE ended_at IS NULL
 terms_acceptance (account_id, terms_type, terms_version) WHERE withdrawn_at IS NULL

@@ -6,6 +6,7 @@ import baton.batonback.matching.application.query.OperatorMatchViews.Filter;
 import baton.batonback.matching.application.query.OperatorMatchViews.Row;
 import baton.batonback.matching.application.query.OperatorMatchViews.Stage;
 import baton.batonback.matching.domain.matchcase.InterviewSchedule.Slot;
+import baton.batonback.matching.domain.operation.OperatorNote.Target;
 import baton.batonback.platform.CurrentUser;
 import baton.batonback.shared.BusinessException;
 import baton.batonback.shared.CommonErrorCode;
@@ -29,6 +30,7 @@ public class OperatorMatchQuery {
     private final OperatorMatchViews matches;
     private final InterviewViews interviews;
     private final OperatorJobs jobs;
+    private final OperatorHistory history;
     private final AuditTrail audit;
     private final Clock clock;
 
@@ -45,8 +47,8 @@ public class OperatorMatchQuery {
             String hiringOutcome, Instant waitingSince, boolean delayed, boolean past,
             boolean canRecordAttendance, boolean canReportHiring, Recording recording) {}
 
-    /** 운영자 상세에는 현재 회차의 후보 시간과 원문을 뺀 진행 이력을 함께 담는다. */
-    public record Detail(Summary summary, List<Slot> slots, List<OperatorMatchViews.Event> history) {}
+    /** 운영자 상세에는 현재 회차의 후보 시간과 운영자용 진행 이력을 함께 담는다. */
+    public record Detail(Summary summary, List<Slot> slots, List<OperatorHistory.Event> history) {}
 
     /** 공고 번호를 먼저 해석하고 목록에 필요한 공고 번호를 한꺼번에 받는다. */
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -83,7 +85,7 @@ public class OperatorMatchQuery {
                 ? interviews.slots(List.of(id)).getOrDefault(id, List.of()) : List.of();
         audit.record(new AuditTrail.Event(actor, AuditTrail.Target.MATCH_CASE, id, AuditTrail.Action.VIEW_PRIVATE,
                 AuditTrail.Purpose.MATCH_MANAGEMENT, AuditTrail.Result.SUCCESS));
-        return new Detail(summary, slots, matches.history(id, 50));
+        return new Detail(summary, slots, history.recent(new Target(null, id), 50));
     }
 
     /** 목록과 상세에 동일한 회차 번호와 가능 여부를 제공한다. */

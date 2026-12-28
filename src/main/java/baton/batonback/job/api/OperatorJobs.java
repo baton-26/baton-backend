@@ -26,6 +26,12 @@ public interface OperatorJobs {
     /** 표시 번호로 지난 공고까지 검색한다. */
     Optional<UUID> idOf(int publicNo);
 
+    /** 이미 모집이 끝난 공고라도 기존 안내의 열람자는 현재 소유자로 한정한다. */
+    Optional<UUID> ownerOfPublished(UUID jobId);
+
+    /** 공고에 속한 학원과 안내 문구를 대조하고 실제 수신 원장만 반환한다. */
+    UUID noticeOwner(UUID jobId, String message);
+
     /** 수정 전후의 자유 입력 원문과 처리자 정보를 제외한 공고 이력이다. */
     record Event(String type, Instant occurredAt) {}
 

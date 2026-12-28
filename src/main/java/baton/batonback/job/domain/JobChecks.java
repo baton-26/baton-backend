@@ -9,7 +9,7 @@ import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 /** 입력값 원문을 오류나 로그에 넣지 않고 잘못된 입력란을 알려 준다. */
-final class JobChecks {
+public final class JobChecks {
 
     private static final Pattern IDENTIFIER = Pattern.compile(
             "[0-9](?:[().+/-]*[0-9]){7}|@|https?://|www[.]|open[.]kakao[.]com"
@@ -33,7 +33,7 @@ final class JobChecks {
     }
 
     /** 전각 문자, 띄어쓰기, 보이지 않는 구분자를 정리한 뒤 연락처와 학원명을 검사한다. */
-    static void anonymous(String field, String value, int limit, Predicate<String> containsName) {
+    public static void anonymous(String field, String value, int limit, Predicate<String> containsName) {
         if (value == null) {
             return;
         }
