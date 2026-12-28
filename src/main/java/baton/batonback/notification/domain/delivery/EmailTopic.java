@@ -15,6 +15,7 @@ public enum EmailTopic {
                     CONDITION_CHANGE_NOTICE, INTERVIEW_CANCELLED, INTERVIEW_CONDITION_CANCELLED,
                     HIRING_CONFIRM_REQUEST -> INTERVIEW;
             case VERIFICATION_RESULT -> REQUIRED;
+            case OPERATOR_NOTICE -> IN_APP_ONLY;
             default -> IN_APP_ONLY;
         };
     }

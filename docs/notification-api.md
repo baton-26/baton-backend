@@ -4,7 +4,7 @@
 
 모든 요청은 로그인한 회원 본인에게만 적용한다. 회원 ID를 요청에 보내지 않는다. 웹에서 값을 바꿀 때는 접근 쿠키와 CSRF 헤더를 함께 보낸다. 앱은 Bearer 인증을 사용한다. 로그인 정보가 없거나 유효하지 않으면 401로 응답한다.
 
-서비스 안 알림은 이메일 수신 여부와 관계없이 표시한다. 알림을 읽어도 이메일 발송 상태는 바뀌지 않는다.
+서비스 안 알림은 이메일 수신 여부와 관계없이 표시한다. `OPERATOR_NOTICE`는 추천 탭에 고정된 요약만 표시한다. 내용은 별도로 조회하며 운영 안내는 이메일과 푸시로 발송하지 않는다. 내부 메모는 알림을 만들지 않는다. 알림을 읽어도 이메일 발송 상태는 바뀌지 않는다.
 
 운영자 전용 [이메일 발송 실패 조회와 재발송](notification-email-admin-api.md)은 별도 API다.
 
@@ -77,6 +77,8 @@
 | `DISCLOSURE` | 일정 확정 후 공개 동의·장소 확인 | 매칭 ID |
 | `HIRING_RESULT` | 채용 결과와 현재 확인 기한 | 매칭 ID |
 | `JOB_MANAGEMENT` | 원장 공고 관리 | 구인 공고 ID |
+| `JOB_NOTICES` | 원장이 받은 [공고 안내](operator-api.md#회원-안내-조회) | `jobRequestId`로 전달할 공고 ID |
+| `MATCH_NOTICES` | 양측이 받은 [매칭 안내](operator-api.md#회원-안내-조회) | `caseId`로 전달할 매칭 ID |
 | `ACADEMY_VERIFICATIONS` | 내 학원 검수 이력에서 해당 신청 찾기 | 검수 ID |
 | `RECOMMENDATIONS`, `INTERVIEWS` | 추천 종료 또는 면접 취소·미진행 후 해당 목록 | `null` |
 | `ACCOUNT_PROTECTION` | 신고자가 접수 번호를 입력하는 회원 보호 화면 | `null` |

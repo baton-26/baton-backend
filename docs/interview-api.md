@@ -29,6 +29,8 @@
 | 23 | `GET /api/v1/admin/hiring-disputes` | 운영자 | `200` 미처리 이의 목록 |
 | 24 | `POST /api/v1/admin/hiring-disputes/{id}/resolve` | 운영자 | `200` 양측 확인 후 최종 결과 |
 
+운영자는 [매칭 조회](operator-api.md#매칭과-면접)에서 대리 기록할 매칭과 현재 일정 회차·확정 후보를 찾는다. 저장 직전에는 이 API에서 다시 검증한다.
+
 `id`는 매칭 UUID다. `matchNo`는 화면에 표시할 익명 번호다. `scheduleVersion`은 이번 면접의 일정 회차로, 추천 회차와 독립적으로 바뀐다.
 
 ## 조건을 바꾼 뒤

@@ -38,7 +38,7 @@ public class ReviewQuery {
             String revokeReason) {}
 
     /** 원문은 상세에서만 제공하고 인증 정보나 양쪽의 연락처는 조회하지 않는다. */
-    public record Detail(UUID id, String reportNo, Review.Status status, long version, UUID handler, Instant createdAt,
+    public record Detail(UUID id, UUID caseId, String reportNo, Review.Status status, long version, UUID handler, Instant createdAt,
             AbuseReport.Category category, AbuseReport.Type reportType, String reason, JsonNode reportedSnapshot,
             List<ReportHistory.Entry> history, Review.Decision decision, Instant resolvedAt, Measure measure) {}
 
@@ -68,7 +68,7 @@ public class ReviewQuery {
                 s.revokedAt(), s.revokedBy(), s.revokeReason())).orElse(null);
         audit.record(new AuditTrail.Event(actor, AuditTrail.Target.ABUSE_REPORT, id, AuditTrail.Action.VIEW_PRIVATE,
                 AuditTrail.Purpose.MEMBER_SAFETY, AuditTrail.Result.SUCCESS));
-        return new Detail(id, "RPT-" + report.number(), review.status(), review.version(), review.handler(),
+        return new Detail(id, input.caseId(), "RPT-" + report.number(), review.status(), review.version(), review.handler(),
                 report.createdAt(), input.category(), input.type(), input.reason(), json.readTree(report.snapshot()),
                 history.events(input.caseId()), review.decision(), review.resolvedAt(), measure);
     }
