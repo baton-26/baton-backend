@@ -9,7 +9,7 @@ public record NotificationRead(UUID id, Instant readAt, Destination destination)
     /** 클라이언트가 웹 경로나 앱 화면으로 변환할 수 있는 목적지의 전체 목록이다. */
     public enum Screen {
         RECOMMENDATION, RECOMMENDATIONS, INTERVIEW, INTERVIEWS, DISCLOSURE, HIRING_RESULT,
-        JOB_MANAGEMENT, ACADEMY_VERIFICATIONS, PROFILE, ACCOUNT, ACCOUNT_PROTECTION
+        JOB_MANAGEMENT, JOB_NOTICES, MATCH_NOTICES, ACADEMY_VERIFICATIONS, PROFILE, ACCOUNT, ACCOUNT_PROTECTION
     }
 
     /** 상세 화면은 해당 자원 ID를, 공통 화면은 null을 사용한다. */
@@ -37,6 +37,8 @@ public record NotificationRead(UUID id, Instant readAt, Destination destination)
             case RESULT_RECORD_REQUEST, NOT_HIRED, HIRING_CONFIRM_REQUEST, HIRING_CONFIRMED, HIRING_DISPUTED,
                  HIRING_DISPUTE_RESOLVED, HIRING_REVIEW_REQUIRED, HIRING_REVIEW_RESOLVED ->
                     Destination.detail(Screen.HIRING_RESULT, caseId);
+            case OPERATOR_NOTICE -> jobId == null ? Destination.detail(Screen.MATCH_NOTICES, caseId)
+                    : Destination.detail(Screen.JOB_NOTICES, jobId);
             case JOB_AUTO_PAUSED -> Destination.detail(Screen.JOB_MANAGEMENT, jobId);
             case VERIFICATION_RESULT -> Destination.detail(Screen.ACADEMY_VERIFICATIONS, verificationId);
             case REPORT_RESOLVED -> new Destination(Screen.ACCOUNT_PROTECTION, null);

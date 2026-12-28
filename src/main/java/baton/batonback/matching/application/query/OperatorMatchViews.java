@@ -21,10 +21,4 @@ public interface OperatorMatchViews {
 
     /** 검색 조건을 먼저 적용한 뒤 매칭 UUID 순으로 자른다. */
     List<Row> find(Filter filter, int limit);
-
-    /** 운영 이력은 원본 JSON을 제외한다. */
-    record Event(String type, Instant occurredAt) {}
-
-    /** 최근 사건부터 제한된 수만 조회한다. */
-    List<Event> history(UUID caseId, int limit);
 }

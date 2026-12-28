@@ -1,6 +1,10 @@
 package baton.batonback.job.infrastructure.query;
 
+import baton.batonback.academy.api.OwnedAcademies;
 import baton.batonback.job.api.OperatorJobs;
+import baton.batonback.job.domain.JobChecks;
+import baton.batonback.shared.BusinessException;
+import baton.batonback.shared.CommonErrorCode;
 import jakarta.persistence.EntityManager;
 import java.time.Instant;
 import java.util.List;
@@ -17,6 +21,7 @@ import org.springframework.stereotype.Repository;
 class JpaOperatorJobs implements OperatorJobs {
 
     private final EntityManager em;
+    private final OwnedAcademies academies;
 
     /** {@inheritDoc} */
     @Override
@@ -73,6 +78,29 @@ class JpaOperatorJobs implements OperatorJobs {
     public Optional<UUID> idOf(int publicNo) {
         return Optional.ofNullable(em.createQuery("select j.id from JobRequestJpaEntity j where j.publicNo=:number",
                 UUID.class).setParameter("number", publicNo).getSingleResultOrNull());
+    }
+
+    /** 초안에는 운영 이력을 만들 수 없다. */
+    private Optional<UUID> academy(UUID jobId) {
+        return Optional.ofNullable(em.createQuery("""
+                select j.academyId from JobRequestJpaEntity j where j.id=:id and j.status <> DRAFT
+                """, UUID.class).setParameter("id", jobId).getSingleResultOrNull());
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public Optional<UUID> ownerOfPublished(UUID jobId) {
+        return academy(jobId).map(academies::ownerOf);
+    }
+
+    /** 공고 작성과 동일한 익명성 검사를 사용하고 학원명은 호출자에게 반환하지 않는다. */
+    @Override
+    public UUID noticeOwner(UUID jobId, String message) {
+        var academyId = academy(jobId).orElseThrow(() -> new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND));
+        var owner = academies.ownerOf(academyId);
+        var rules = academies.forWrite(owner, academyId);
+        JobChecks.anonymous("message", message, 1000, rules.containsName());
+        return owner;
     }
 
     /** {@inheritDoc} */

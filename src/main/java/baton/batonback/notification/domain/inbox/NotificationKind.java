@@ -17,6 +17,7 @@ public enum NotificationKind {
     RESPONSE_DUE_SOON(RECOMMENDATION, "응답 기한이 다가와요", "기한 전에 면접 희망 여부를 알려 주세요."),
     MATCH_ENDED(RECOMMENDATION, "추천이 종료됐어요", "이번 추천은 면접으로 이어지지 않았어요."),
     CONDITION_ENDED(RECOMMENDATION, "추천이 종료됐어요", "변경된 조건이 맞지 않아 추천이 종료됐어요."),
+    OPERATOR_NOTICE(RECOMMENDATION, "운영 안내가 도착했어요", "관련 공고 또는 매칭의 안내를 확인해 주세요."),
     JOB_AUTO_PAUSED(RECOMMENDATION, "모집이 중지됐어요", "마감 시각이 지나 모집이 자동으로 중지됐어요."),
 
     MATCHED(INTERVIEW, "양쪽 모두 면접을 희망했어요", "면접 일정을 조율해 주세요."),

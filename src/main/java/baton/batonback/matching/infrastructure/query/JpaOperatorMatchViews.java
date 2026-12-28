@@ -2,9 +2,7 @@ package baton.batonback.matching.infrastructure.query;
 
 import baton.batonback.matching.application.query.OperatorMatchViews;
 import jakarta.persistence.EntityManager;
-import java.time.Instant;
 import java.util.List;
-import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 
@@ -78,16 +76,5 @@ class JpaOperatorMatchViews implements OperatorMatchViews {
         if (filter.cursor() != null) query.setParameter("cursor", filter.cursor());
         List<?> rows = query.setMaxResults(limit).getResultList();
         return rows.stream().map(Row.class::cast).toList();
-    }
-
-    /** {@inheritDoc} */
-    @Override
-    public List<Event> history(UUID caseId, int limit) {
-        List<?> events = em.createNativeQuery("""
-                select event_type, occurred_at from progress_event
-                where case_id=:id order by occurred_at desc, id desc
-                """).setParameter("id", caseId).setMaxResults(limit).getResultList();
-        return events.stream().map(Object[].class::cast)
-                .map(row -> new Event((String) row[0], (Instant) row[1])).toList();
     }
 }
