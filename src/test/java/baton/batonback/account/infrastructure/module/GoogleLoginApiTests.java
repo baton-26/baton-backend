@@ -17,7 +17,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /** 구글 로그인은 검증된 ID 토큰만으로 회원과 알림 수신 자격을 확인한다. */
 @SpringBootTest(properties = {"BATON_GOOGLE_ENABLED=true", "baton.signup.enabled=true"})
-class GoogleLoginApiTests extends OidcLoginApiSupport {
+class GoogleLoginApiTests extends OidcWithdrawalSupport {
 
     private static final LocalOidcProvider GOOGLE = new LocalOidcProvider("google");
 

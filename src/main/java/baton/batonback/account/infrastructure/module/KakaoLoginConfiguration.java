@@ -9,6 +9,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 import org.springframework.security.oauth2.client.oidc.userinfo.OidcUserService;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
@@ -19,6 +20,7 @@ import org.springframework.util.StringUtils;
 
 /** 운영자가 카카오 로그인을 켰을 때만 웹용 OpenID Connect 클라이언트를 등록한다. */
 @Configuration(proxyBeanMethods = false)
+@Import(SocialDisconnect.class)
 @ConditionalOnProperty(name = "baton.kakao.enabled", havingValue = "true")
 class KakaoLoginConfiguration {
 
@@ -49,11 +51,13 @@ class KakaoLoginConfiguration {
 
     /** 이메일 제공에 동의한 경우에만 인증 여부를 조회한다. Spring이 두 응답의 회원 번호를 대조한다. */
     @Bean
-    SocialClient kakaoSocialClient(@Qualifier("kakaoRegistration") ClientRegistration registration) {
+    SocialClient kakaoSocialClient(@Qualifier("kakaoRegistration") ClientRegistration registration,
+            SocialDisconnect disconnect) {
         var users = new OidcUserService();
         users.setRetrieveUserInfo(request -> request.getAccessToken().getScopes().contains("account_email")
                 || StringUtils.hasText(request.getIdToken().getEmail()));
-        return new SpringSocialClient(AuthProvider.KAKAO, registration, KakaoLoginConfiguration::identity, users);
+        return new SpringSocialClient(AuthProvider.KAKAO, registration, disconnect,
+                KakaoLoginConfiguration::identity, users);
     }
 
     /** 회원은 ID 토큰의 sub로 찾는다. 주소와 인증 여부는 같은 UserInfo 응답에서만 채택한다. */

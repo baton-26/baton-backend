@@ -46,11 +46,12 @@
 
 ## 2. 제공자에서 돌아올 때
 
-제공자는 등록된 `GET /api/v1/auth/social/{provider}/callback`에 `code`와 `state`를 돌려준다. 동의 취소 시에는 코드 대신 `error=access_denied`가 올 수 있다. 검증값을 한 번만 꺼내고 서버가 제공자와 직접 코드를 교환한다. 브라우저와 서버 모두 인가 코드, 이동 주소, 쿠키, 토큰을 로그에 남기지 않는다.
+제공자는 등록된 `GET /api/v1/auth/social/{provider}/callback`에 `code`와 `state`를 돌려준다. 동의 취소 시에는 코드 대신 `error=access_denied`가 올 수 있다. 검증값은 한 번만 꺼낸다. 로그인 요청은 즉시, 탈퇴 요청은 [최종 확인](#5-소셜-회원-탈퇴)을 받은 뒤 서버가 코드를 교환한다. 브라우저와 서버 모두 인가 코드, 이동 주소, 쿠키, 토큰을 로그에 남기지 않는다.
 
 | 검증 결과 | 브라우저 응답 | 프론트 처리 |
 | --- | --- | --- |
 | 기존 회원 | `303` → `/auth#action=social-login` | `GET /api/v1/auth/me`로 현재 역할을 읽어 이동한다. |
+| 탈퇴 확인 대기 | `303` → `/auth#action=social-withdrawal` | 본인에게 탈퇴 영향을 안내하고 최종 확인을 받는다. |
 | 신규 회원 | `303` → `/auth#action=social-signup` | 원장·강사 선택, 필수·선택 약관을 표시한다. 동일 이메일로 다른 수단을 쓰면 별도 계정이 만들어진다고 안내한다. |
 
 - 화면의 주소 조각은 안내용이다. 화면에서 읽고 제거한다. URL에 바톤 토큰, 외부 토큰이나 가입용 비밀값을 붙이지 않는다.
@@ -82,6 +83,43 @@
 
 회원·로그인 수단·약관 저장이 실패하면 모두 취소한다. 저장이 끝난 뒤 로그인 기록 생성만 실패하면 회원은 남고 인증 쿠키는 발급하지 않는다. 두 경우 모두 같은 제공자로 인증을 다시 시작한다. 이미 가입된 회원은 로그인 단계에서 찾는다.
 
+## 4. 알림 이메일 확인과 변경
+
+[주소 인증 흐름](sequence/01-auth/04c-notification-email.md) · [이메일 수신 설정](notification-settings-api.md)
+
+소셜 로그인한 원장·강사 본인만 사용할 수 있다. 웹 POST에는 로그인 쿠키와 CSRF 헤더가 필요하다. 회원 번호나 인증 여부를 입력받지 않는다.
+
+| 메서드와 주소 | 본문 | 성공 |
+| --- | --- | --- |
+| GET `/api/v1/accounts/me/notification-email` | 없음 | 200 · `{"provider":"NAVER","email":null,"verified":false}` |
+| POST `/api/v1/accounts/me/notification-email/verifications` | `{"email":"owner@example.com"}` | 204 · 발송 요청 접수 |
+| POST `/api/v1/accounts/me/notification-email/confirm` | `{"challengeId":"발급된 UUID","token":"링크에 담긴 값"}` | 204 · 주소 확인 완료 |
+
+1. GET은 현재 저장된 주소를 표시한다. 소셜 가입 때 주소만 전달됐다면 `verified=false`다. 새 주소가 확인되기 전에는 기존에 인증한 주소로 계속 발송한다.
+2. 확인 메일은 회원별, 대상 주소별로 각각 1분 1회·최근 24시간 5회까지 요청할 수 있다. 제한에 걸려도 204이며 기존 링크는 유지된다. 새 요청을 발급하면 이전 알림 주소 확인 링크만 닫는다. 204는 수신 성공을 보장하지 않는다.
+3. 링크는 `https://www.baton26.kr/auth#action=verify-notification-email&challengeId=…&token=…`이다. 화면은 URL 조각을 즉시 지우고, 요청한 소셜 계정에 로그인한 본인이 확인할 때만 POST를 보낸다. 링크는 24시간 이내 한 번 유효하다. 주소는 서버에 기록한 값으로 고정한다.
+4. 완료 후 현재 주소와 알림 설정을 다시 조회한다. 회원의 변경 버전은 달라질 수 있다. 수신 설정, 로그인 수단, 비밀번호, 공개 동의, 기존 로그인과 이전에 건너뛴 알림은 바뀌지 않는다. 다른 회원의 이메일과 같아도 계정을 연결하지 않는다.
+
+## 5. 소셜 회원 탈퇴
+
+[소셜 본인 확인](sequence/07-safety/04b-social-withdrawal.md) · [공통 탈퇴 처리](safety-api.md#회원-탈퇴)
+
+두 POST 모두 웹 로그인 쿠키와 CSRF 헤더를 사용한다. 일반 로그인과 같은 제공자별 복귀 주소를 쓰며 탈퇴 여부를 쿼리 문자열로 지정할 수 없다.
+
+1. `POST /api/v1/accounts/me/withdraw/social/start`에 `{}`를 보낸다. 서버가 본인의 로그인 수단을 선택하고 기기와 연결한 10분짜리 요청을 만든다. 200 응답의 `authorizationUrl`로 이동한다.
+2. 제공자에서 돌아오면 서버가 일회용 state와 브라우저를 대조한다. 성공하면 `303 /auth#action=social-withdrawal`과 60초짜리 HttpOnly 쿠키를 받는다. 이때 로그인 전환, 가입, 회원 탈퇴는 일어나지 않는다. 취소하면 최종 POST를 보내지 않는다.
+3. 화면에 탈퇴 영향을 안내하고 본인이 최종 확인했을 때만 `POST /api/v1/accounts/me/withdraw/social/confirm`에 `{"confirmed":true}`를 보낸다. 복귀 후 60초 이내, 제공자의 인가 코드가 유효한 동안 같은 기기에서 한 번만 진행할 수 있다. 같은 기기의 토큰 갱신은 허용하며 재로그인하면 다시 시작한다.
+4. 서버가 코드를 교환하고 서명과 nonce, 제공자, 회원 식별자, 현재 기기와 자격을 확인한다. 다른 소셜 계정이면 탈퇴하지 않는다. 성공 시 모든 기기 접근을 차단하고 현재 브라우저의 로그인·임시 쿠키를 만료시킨다.
+5. 바톤 탈퇴가 완료되면 200과 `{"provider":"KAKAO","disconnected":true}`를 반환한다. `disconnected=false`도 **바톤 탈퇴 완료**다. 이 경우 “바톤 탈퇴가 완료됐습니다. 소셜 계정의 연결된 서비스에서 바톤 연결을 직접 확인해 주세요.”라고 안내한다. 탈퇴를 자동으로 재시도하지 않는다.
+
+| 제공자 | 본인 확인 화면 | 바톤 탈퇴 확정 후 |
+| --- | --- | --- |
+| 구글 | [계정 선택과 동의](https://developers.google.com/identity/openid-connect/openid-connect) 요청. 비밀번호 재입력을 보장하지 않는다 | [접근 토큰으로 권한 철회](https://developers.google.com/identity/protocols/oauth2/web-server#tokenrevoke) |
+| 카카오 | [로그인 화면](https://developers.kakao.com/docs/ko/kakaologin/rest-api) 요청 | 본인의 접근 토큰으로 연결을 끊고 반환된 회원 번호 대조 |
+| 네이버 | [OIDC 로그인](https://nid.naver.com/.well-known/openid-configuration) 요청 | [OIDC 토큰 폐기](https://developers.naver.com/docs/login/devguide/devguide.md) |
+
+외부 연결 해제 요청은 한 번만 전송한다. 응답이 끊기거나 프로세스가 종료돼 확인할 수 없는 경우에도 제공자 계정의 연결 상태를 별도로 확인한다. 외부 접근·갱신 토큰을 저장하지 않는다.
+
 ## 오류 처리
 
 실패 시 API 공통 Problem Details로 응답한다. 제공자의 원문, 인증 코드와 세부 검증 사유는 공개하지 않는다.
@@ -89,6 +127,8 @@
 | 상태 | 코드 | 처리 |
 | --- | --- | --- |
 | 400 | `REQUEST_INVALID` | 역할과 약관 등 입력값을 수정한다. |
+| 400 | `ACCOUNT_EMAIL_VERIFICATION_INVALID` | 본인이 요청한 최신 알림 주소 인증 링크를 확인한다. |
+| 403 | `AUTH_FORBIDDEN` | 이메일 회원·운영자는 소셜 회원용 설정과 탈퇴를 사용할 수 없다. |
 | 400 | `AUTH_SOCIAL_INVALID` | 요청 불일치, 사용·만료된 임시 정보, 제공자 검증 실패. 인증부터 다시 시작한다. |
 | 400 | `AUTH_SOCIAL_CANCELLED` | 사용자가 취소한 요청을 종료한다. |
 | 401 / 403 | `AUTH_LOGIN_REQUIRED` / `ACCOUNT_SUSPENDED` | 탈퇴 등 사용 불가 또는 정지 상태다. 신규 가입을 시도하지 않는다. |

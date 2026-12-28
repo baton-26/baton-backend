@@ -8,6 +8,9 @@ public enum ChallengePurpose {
     /** 이메일 소유 확인 */
     EMAIL_VERIFY,
 
+    /** 소셜 회원의 알림 수신 주소 확인 */
+    NOTIFICATION_EMAIL_VERIFY,
+
     /** 비밀번호 재설정 */
     PASSWORD_RESET,
 

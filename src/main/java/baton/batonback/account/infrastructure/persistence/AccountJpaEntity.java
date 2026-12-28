@@ -133,6 +133,12 @@ public class AccountJpaEntity {
         updatedAt = now;
     }
 
+    /** 확인된 알림 주소와 시각을 함께 바꾼다. 수신 설정은 그대로 둔다. */
+    void updateNotificationEmail(String email, Instant now) {
+        this.email = email;
+        updateEmailVerification(now, now);
+    }
+
     /** 관리 중인 회원의 이메일 확인 정보만 동기화하고 다른 프로필 정보는 유지한다. */
     void updateEmailVerification(Instant emailVerifiedAt, Instant updatedAt) {
         this.emailVerifiedAt = emailVerifiedAt;

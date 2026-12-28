@@ -2,10 +2,12 @@ package baton.batonback.account.infrastructure.persistence;
 
 import baton.batonback.account.domain.challenge.AuthChallenge;
 import baton.batonback.account.domain.challenge.AuthChallengeRepository;
+import baton.batonback.account.domain.challenge.ChallengePurpose;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import org.springframework.stereotype.Repository;
 
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -42,6 +44,20 @@ class JpaAuthChallengeRepository implements AuthChallengeRepository {
     public Optional<AuthChallenge> lockById(UUID id) {
         return Optional.ofNullable(entityManager.find(AuthChallengeJpaEntity.class, id, LockModeType.PESSIMISTIC_WRITE))
                 .map(AuthChallengeMapper::toDomain);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void invalidateNotificationEmails(UUID identityId, Instant now) {
+        entityManager.createQuery("""
+                update AuthChallengeJpaEntity c set c.invalidatedAt = :now
+                where c.identityId = :identityId and c.purpose = :purpose
+                  and c.consumedAt is null and c.invalidatedAt is null
+                """)
+                .setParameter("now", now)
+                .setParameter("identityId", identityId)
+                .setParameter("purpose", ChallengePurpose.NOTIFICATION_EMAIL_VERIFY)
+                .executeUpdate();
     }
 
     /** {@inheritDoc} */

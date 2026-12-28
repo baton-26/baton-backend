@@ -55,7 +55,7 @@ class SocialLoginController {
         return new Redirect(start.location());
     }
 
-    /** 제공자 응답의 코드와 state는 서비스 안에서만 사용하며 바톤 이동 주소에 복사하지 않는다. */
+    /** 로그인·가입·탈퇴 확인의 결과 종류만 화면에 전달한다. 코드와 state는 이동 주소에 넣지 않는다. */
     @GetMapping("/callback")
     void callback(@PathVariable String provider, @CookieValue(value = COOKIE, required = false) String browser,
             @RequestParam MultiValueMap<String, String> query, HttpServletResponse response) {
@@ -67,6 +67,11 @@ class SocialLoginController {
                 WebLoginCookies.cookie(response, "social", "", 0);
                 WebLoginCookies.write(response, login.grant());
                 response.setHeader(HttpHeaders.LOCATION, "/auth#action=social-login");
+            }
+            case SocialLoginService.WithdrawalPending withdrawal -> {
+                WebLoginCookies.cookie(response, "social", withdrawal.ticket(),
+                        SocialFlowStore.WITHDRAWAL_LIFETIME.toSeconds());
+                response.setHeader(HttpHeaders.LOCATION, "/auth#action=social-withdrawal");
             }
             case SocialLoginService.SignUpRequired signup -> {
                 WebLoginCookies.cookie(response, "social", signup.ticket(), SocialFlowStore.LIFETIME.toSeconds());

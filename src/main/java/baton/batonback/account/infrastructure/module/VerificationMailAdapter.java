@@ -28,6 +28,10 @@ class VerificationMailAdapter implements VerificationMailPort {
                 action = "verify-email";
                 title = "이메일 인증";
             }
+            case NOTIFICATION_EMAIL_VERIFY -> {
+                action = "verify-notification-email";
+                title = "알림 이메일 인증";
+            }
             case PASSWORD_RESET -> {
                 action = "reset-password";
                 title = "비밀번호 재설정";

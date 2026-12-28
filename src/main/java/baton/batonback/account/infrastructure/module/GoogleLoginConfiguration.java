@@ -9,6 +9,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
@@ -17,6 +18,7 @@ import org.springframework.security.oauth2.core.user.OAuth2User;
 
 /** 구글 로그인을 명시적으로 켠 서버에서만 웹용 OpenID Connect 클라이언트를 등록한다. */
 @Configuration(proxyBeanMethods = false)
+@Import(SocialDisconnect.class)
 @ConditionalOnProperty(name = "baton.google.enabled", havingValue = "true")
 class GoogleLoginConfiguration {
 
@@ -45,8 +47,10 @@ class GoogleLoginConfiguration {
 
     /** 인가 코드 교환, PKCE와 ID 토큰 검증은 공통 클라이언트에 맡긴다. */
     @Bean
-    SocialClient googleSocialClient(@Qualifier("googleRegistration") ClientRegistration registration) {
-        return new SpringSocialClient(AuthProvider.GOOGLE, registration, GoogleLoginConfiguration::identity);
+    SocialClient googleSocialClient(@Qualifier("googleRegistration") ClientRegistration registration,
+            SocialDisconnect disconnect) {
+        return new SpringSocialClient(AuthProvider.GOOGLE, registration, disconnect,
+                GoogleLoginConfiguration::identity);
     }
 
     /** 구글 회원 번호로 계정을 찾는다. 이메일이 없으면 알림을 받을 수 없는 상태로 가입한다. */

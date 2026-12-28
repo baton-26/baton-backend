@@ -21,7 +21,7 @@ public final class Account {
     private final UUID id;
     private final AccountRole role;
     private final AccountStatus status;
-    private final EmailAddress email;
+    private EmailAddress email;
     private Instant emailVerifiedAt;
     private final boolean notifyNewMatch;
     private final boolean notifyInterviewChange;
@@ -107,6 +107,28 @@ public final class Account {
         }
         return new Account(accountId, role, AccountStatus.ACTIVE, email, emailVerifiedAt, true, true, true,
                 INITIAL_INFO_VERSION, now, now, identity);
+    }
+
+    /** 알림 주소 확인과 소셜 탈퇴는 이용 중인 원장·강사의 인증된 소셜 수단으로만 진행한다. */
+    public boolean isActiveSocialMember() {
+        return status == AccountStatus.ACTIVE && role.isSelfSignUpAllowed()
+                && identity.provider() != AuthProvider.EMAIL && identity.isVerified();
+    }
+
+    /** 제공자와 앱별 회원 번호가 모두 같아야 한다. 같은 이메일로는 본인임을 판단하지 않는다. */
+    public boolean matchesSocialIdentity(SocialIdentity verified) {
+        return isActiveSocialMember() && identity.provider() == verified.provider()
+                && identity.providerSubject().equals(verified.subject());
+    }
+
+    /** 소유 확인에 성공한 수신 주소만 교체한다. 로그인 수단과 공개 정보 버전은 유지한다. */
+    public void verifyNotificationEmail(EmailAddress verified, Instant now) {
+        if (!isActiveSocialMember()) {
+            throw new BusinessException(AccountErrorCode.ACCOUNT_EMAIL_VERIFICATION_INVALID);
+        }
+        email = Objects.requireNonNull(verified);
+        emailVerifiedAt = Objects.requireNonNull(now);
+        updatedAt = now;
     }
 
     /** 인증과 재발송은 이용 중인 회원의 미인증 이메일 로그인 수단에만 허용한다. */

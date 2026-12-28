@@ -22,7 +22,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /** 카카오와 구글을 함께 켠 웹에서 제공자 격리, 계정 생성과 로그인 쿠키를 확인한다. */
 @SpringBootTest(properties = {"BATON_KAKAO_ENABLED=true", "BATON_GOOGLE_ENABLED=true", "baton.signup.enabled=true"})
-class KakaoLoginApiTests extends OidcLoginApiSupport {
+class KakaoLoginApiTests extends OidcWithdrawalSupport {
 
     private static final LocalOidcProvider KAKAO = new LocalOidcProvider("kakao");
     private static final LocalOidcProvider GOOGLE = new LocalOidcProvider("google");

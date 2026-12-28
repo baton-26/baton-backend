@@ -12,7 +12,7 @@ import org.springframework.stereotype.Component;
 import java.time.Instant;
 import java.util.UUID;
 
-/** 최초 가입과 재발송에서 같은 방식으로 링크를 발급한다. 호출한 쪽의 트랜잭션에 참여한다. */
+/** 가입·재발송·소셜 알림 주소 확인 링크를 요청한 트랜잭션에서 발급한다. */
 @Component
 class EmailVerificationIssuer {
 
@@ -31,6 +31,19 @@ class EmailVerificationIssuer {
         OneTimeSecret secret = OneTimeSecret.generate();
         AuthChallenge challenge = AuthChallenge.issueEmailVerification(UUID.randomUUID(), account.id(),
                 account.identity().id(), loginEmail, secret, now);
+        saveAndSend(challenge, secret);
+    }
+
+    /** 새 링크를 발급할 때만 이전 수신 주소 요청을 닫는다. 가입 인증과 재설정 요청은 유지한다. */
+    void issueNotificationEmail(Account account, EmailAddress email, Instant now) {
+        var secret = OneTimeSecret.generate();
+        var challenge = AuthChallenge.issueNotificationEmail(account, email, secret, now);
+        challenges.invalidateNotificationEmails(account.identity().id(), now);
+        saveAndSend(challenge, secret);
+    }
+
+    /** 커밋에 성공한 요청만 기존 인증 메일 발송기로 전달한다. */
+    private void saveAndSend(AuthChallenge challenge, OneTimeSecret secret) {
         challenges.add(challenge);
 
         // 원문을 저장하지 않으므로 메모리 이벤트로만 전달한다. 롤백되면 발송되지 않는다.

@@ -16,8 +16,9 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.UUID;
 
-/** 이메일별로 허용된 재발송 시각을 최근 24시간 동안 최대 5개 보관한다. */
+/** 목적별로 이메일 또는 회원의 허용된 발송 시각을 최근 24시간 동안 최대 5개 보관한다. */
 @Component
 class RedisEmailResendLimiter implements EmailResendLimiter {
 
@@ -27,16 +28,19 @@ class RedisEmailResendLimiter implements EmailResendLimiter {
 
     // 검사와 기록을 한 번에 실행한다. 거절한 요청은 횟수에 넣지 않고 만료도 연장하지 않는다.
     private static final RedisScript<Long> RESERVE = RedisScript.of("""
-            local key = KEYS[1]
             if ARGV[5] == '0' then return 0 end
             local now, interval = tonumber(ARGV[1]), tonumber(ARGV[2])
             local window, limit = tonumber(ARGV[3]), tonumber(ARGV[4])
-            redis.call('ZREMRANGEBYSCORE', key, '-inf', now - window)
-            if redis.call('ZCARD', key) >= limit then return 0 end
-            local latest = redis.call('ZREVRANGE', key, 0, 0, 'WITHSCORES')
-            if latest[2] and now - tonumber(latest[2]) < interval then return 0 end
-            redis.call('ZADD', key, now, ARGV[1])
-            redis.call('PEXPIRE', key, window)
+            for _, key in ipairs(KEYS) do
+                redis.call('ZREMRANGEBYSCORE', key, '-inf', now - window)
+                if redis.call('ZCARD', key) >= limit then return 0 end
+                local latest = redis.call('ZREVRANGE', key, 0, 0, 'WITHSCORES')
+                if latest[2] and now - tonumber(latest[2]) < interval then return 0 end
+            end
+            for _, key in ipairs(KEYS) do
+                redis.call('ZADD', key, now, ARGV[1])
+                redis.call('PEXPIRE', key, window)
+            end
             return 1
             """, Long.class);
 
@@ -50,20 +54,26 @@ class RedisEmailResendLimiter implements EmailResendLimiter {
     /** {@inheritDoc} */
     @Override
     public boolean tryAcquire(EmailAddress email, Instant now, boolean registered) {
-        return reserve(keyFor(email), now, registered);
+        return reserve(List.of(keyFor(email)), now, registered);
     }
 
     /** {@inheritDoc} */
     @Override
     public boolean tryPasswordReset(EmailAddress email, Instant now, boolean registered) {
-        return reserve("reset:" + keyFor(email), now, registered);
+        return reserve(List.of("reset:" + keyFor(email)), now, registered);
+    }
+
+    /** 계정을 바꿔 한 주소로 보내거나 주소만 바꿔 반복 요청하는 경우를 모두 제한한다. */
+    @Override
+    public boolean tryNotificationEmail(UUID accountId, EmailAddress email, Instant now) {
+        return reserve(List.of("notice:account:" + accountId, "notice:" + keyFor(email)), now, true);
     }
 
     /** 목적별로 독립된 키를 사용하고 동일한 제한 알고리즘을 적용한다. */
-    private boolean reserve(String key, Instant now, boolean registered) {
+    private boolean reserve(List<String> keys, Instant now, boolean registered) {
         try {
             // 미가입 주소는 Redis 키를 만들지 않는다. Redis 장애 응답은 가입 여부와 무관하게 같다.
-            Long result = redis.execute(RESERVE, List.of(key), Long.toString(now.toEpochMilli()),
+            Long result = redis.execute(RESERVE, keys, Long.toString(now.toEpochMilli()),
                     Long.toString(MIN_INTERVAL.toMillis()), Long.toString(WINDOW.toMillis()),
                     Integer.toString(MAX_RESENDS), registered ? "1" : "0");
             if (result == null) {
