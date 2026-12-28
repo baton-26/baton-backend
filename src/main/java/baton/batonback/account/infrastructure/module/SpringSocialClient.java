@@ -40,6 +40,12 @@ final class SpringSocialClient implements SocialClient {
     /** 고정 복귀 주소와 제공자별 인증 규격을 설정한다. 설정이 없으면 이 빈도 등록하지 않는다. */
     SpringSocialClient(AuthProvider provider, ClientRegistration registration,
             Function<OAuth2User, SocialIdentity> identify) {
+        this(provider, registration, identify, new OidcUserService());
+    }
+
+    /** 제공자별 사용자 정보 조회 기준을 적용하되 서명과 nonce 검증은 동일한 Spring 인증 절차로 처리한다. */
+    SpringSocialClient(AuthProvider provider, ClientRegistration registration,
+            Function<OAuth2User, SocialIdentity> identify, OidcUserService users) {
         this.provider = provider;
         this.registration = registration;
         this.identify = identify;
@@ -58,7 +64,7 @@ final class SpringSocialClient implements SocialClient {
         }
         var exchange = new RestClientAuthorizationCodeTokenResponseClient();
         authentication = oidc
-                ? new OidcAuthorizationCodeAuthenticationProvider(exchange, new OidcUserService())
+                ? new OidcAuthorizationCodeAuthenticationProvider(exchange, users)
                 : new OAuth2LoginAuthenticationProvider(exchange, new DefaultOAuth2UserService());
     }
 

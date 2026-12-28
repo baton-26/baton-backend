@@ -15,6 +15,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -36,16 +38,17 @@ class LoginApiTests extends AuthenticatedApiSupport {
     @Autowired private AccessTokens tokens;
     @MockitoSpyBean private LoginStore logins;
 
-    /** 구글 로그인을 켜지 않은 기본 환경에서는 시작과 콜백 모두 사용할 수 없다. */
-    @Test
-    void googleLoginIsUnavailableByDefault() throws Exception {
+    /** 기본 환경에서 비활성인 제공자는 시작과 콜백 모두 사용할 수 없다. */
+    @ParameterizedTest
+    @ValueSource(strings = {"google", "kakao"})
+    void socialLoginIsUnavailableByDefault(String provider) throws Exception {
         var csrf = mvc.perform(get("/api/v1/auth/csrf")).andReturn().getResponse();
-        mvc.perform(post("/api/v1/auth/social/google/start").cookie(csrf.getCookie("__Host-baton-csrf"))
+        mvc.perform(post("/api/v1/auth/social/{provider}/start", provider).cookie(csrf.getCookie("__Host-baton-csrf"))
                         .header((String) JsonPath.read(csrf.getContentAsString(), "$.header"),
                                 (String) JsonPath.read(csrf.getContentAsString(), "$.token"))
                         .contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("AUTH_SOCIAL_UNAVAILABLE"));
-        mvc.perform(get("/api/v1/auth/social/google/callback"))
+        mvc.perform(get("/api/v1/auth/social/{provider}/callback", provider))
                 .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("AUTH_SOCIAL_UNAVAILABLE"));
     }
 

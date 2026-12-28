@@ -21,12 +21,13 @@ check_bundle_update() {
     local signup=bd3d3388771b63cffceb155e47779fcf04798636eed2670843d3a7c20d8d3023
     local notification=bf523f9794b4fb089e549fd3a073f07d2ff72e76827de5eeb2bd788ec269ee9d
     local google=3898a65484266565a8b3826d8177213b3d006d81ac5a774e0c75d30fe89f4781
+    local kakao=efe4e6211b9004f9c2f6803d25753ea27d77f31f6623eb38b2f6c873f9255aef
     local from to
     from=$(sha256sum < "$before") || return 1
     to=$(sha256sum < "$after") || return 1
     case "${from%% *}:${to%% *}" in
-        "$original:$signup"|"$signup:$notification"|"$notification:$google") return 0 ;;
-        *) echo "승인된 가입·알림·구글 로그인 설정 외의 Compose 변경입니다." >&2; return 1 ;;
+        "$original:$signup"|"$signup:$notification"|"$notification:$google"|"$google:$kakao") return 0 ;;
+        *) echo "승인된 가입·알림·소셜 로그인 설정 외의 Compose 변경입니다." >&2; return 1 ;;
     esac
 }
 
@@ -48,6 +49,7 @@ server_context() {
     export BATON_BACKEND_IMAGE="$registry/baton-backend:not-deployed"
     export BATON_DB_PASSWORD=unused BATON_REDIS_PASSWORD=unused BATON_JWT_PRIVATE_KEY=unused
     export BATON_GOOGLE_ENABLED=false BATON_GOOGLE_CLIENT_ID="" BATON_GOOGLE_CLIENT_SECRET=""
+    export BATON_KAKAO_ENABLED=false BATON_KAKAO_CLIENT_ID="" BATON_KAKAO_CLIENT_SECRET=""
     export BATON_NOTIFICATION_EMAIL_ENABLED=false BATON_NOTIFICATION_EMAIL_SINCE=""
 }
 
@@ -78,7 +80,7 @@ read_signup_setting() {
 }
 
 # 응답의 이름과 암호화 유형을 확인하고 줄바꿈이나 공백이 든 인증 정보는 거부한다.
-google_parameter() {
+social_parameter() {
     local name="/baton/prod/$1"
     aws ssm get-parameter --name "$name" --with-decryption --output json |
         jq -er --arg name "$name" '
@@ -87,16 +89,21 @@ google_parameter() {
         '
 }
 
-# 표시 파일이 있을 때만 두 항목을 개별 조회한다. 둘 다 확인되기 전에는 값을 전달하지 않는다.
-read_google_settings() {
-    export BATON_GOOGLE_ENABLED=false BATON_GOOGLE_CLIENT_ID="" BATON_GOOGLE_CLIENT_SECRET=""
-    local flag="${home:?}/enable-google-login" client_id client_secret
+# 등록된 제공자의 표시 파일이 있을 때만 두 항목을 조회한다. 둘 다 확인되기 전에는 값을 전달하지 않는다.
+read_social_settings() {
+    local provider=$1 prefix client_id client_secret
+    case "$provider" in
+        google) prefix=BATON_GOOGLE ;;
+        kakao) prefix=BATON_KAKAO ;;
+        *) return 1 ;;
+    esac
+    export "${prefix}_ENABLED=false" "${prefix}_CLIENT_ID=" "${prefix}_CLIENT_SECRET="
+    local flag="${home:?}/enable-$provider-login"
     [[ -e "$flag" || -L "$flag" ]] || return 0
     [[ -f "$flag" && ! -L "$flag" ]] || return 1
-    client_id=$(google_parameter BATON_GOOGLE_CLIENT_ID) || return 1
-    client_secret=$(google_parameter BATON_GOOGLE_CLIENT_SECRET) || return 1
-    export BATON_GOOGLE_CLIENT_ID="$client_id" BATON_GOOGLE_CLIENT_SECRET="$client_secret"
-    export BATON_GOOGLE_ENABLED=true
+    client_id=$(social_parameter "${prefix}_CLIENT_ID") || return 1
+    client_secret=$(social_parameter "${prefix}_CLIENT_SECRET") || return 1
+    export "${prefix}_CLIENT_ID=$client_id" "${prefix}_CLIENT_SECRET=$client_secret" "${prefix}_ENABLED=true"
 }
 
 # 운영자가 도메인 인증과 웹 연결을 마친 뒤에만 전용 SMTP 설정을 불러온다.
