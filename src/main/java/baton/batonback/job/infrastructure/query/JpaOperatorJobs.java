@@ -4,8 +4,10 @@ import baton.batonback.job.api.OperatorJobs;
 import jakarta.persistence.EntityManager;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 
@@ -55,6 +57,22 @@ class JpaOperatorJobs implements OperatorJobs {
         return new Row((UUID) row[0], (int) row[1], (UUID) row[2], (String) row[3], (String) row[4],
                 (String) row[5], (long) row[6], (long) row[7], List.of((String[]) row[8]), List.of((String[]) row[9]),
                 (Instant) row[10], (Instant) row[11]);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public Map<UUID, Integer> publicNumbers(List<UUID> ids) {
+        if (ids.isEmpty()) return Map.of();
+        return em.createQuery("select j.id, j.publicNo from JobRequestJpaEntity j where j.id in :ids", Object[].class)
+                .setParameter("ids", ids).getResultList().stream()
+                .collect(Collectors.toMap(row -> (UUID) row[0], row -> (Integer) row[1]));
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public Optional<UUID> idOf(int publicNo) {
+        return Optional.ofNullable(em.createQuery("select j.id from JobRequestJpaEntity j where j.publicNo=:number",
+                UUID.class).setParameter("number", publicNo).getSingleResultOrNull());
     }
 
     /** {@inheritDoc} */

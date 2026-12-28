@@ -22,3 +22,25 @@
 - `waitingSince`는 대기 상태에서만 제공한다. 마지막 모집 시작·재개, 학원 승인, 마지막 자리 해제 중 가장 늦은 시각이다.
 - 상세는 위 `summary`와 `conditionVersion`, `slots`, `termType`, `startOn`, `startNegotiable`, `endOn`, `minCareerMonths`, `extraDuties`, `adjustments`, 최근 공고 이력 `history`(최대 50건의 `type`, `occurredAt`)를 제공한다. 공고의 자유 입력 문구, 학원명, 연락처, 주소, 학원과 회원 ID는 제외한다.
 - 조회로 추천을 만들거나 상태를 바꾸지 않는다. [공고 운영 흐름](sequence/03-jobs/05-operator-job-note.md)과 [추천 생성](sequence/04-matching/01-recommendation-create.md)을 참고한다.
+
+## 매칭과 면접
+
+| 요청 | 용도 |
+| --- | --- |
+| `GET /admin/matches` | 매칭 UUID 오름차순으로 조회한다. `jobRequestId`, `publicNo`, `matchNo`(6자리 정수), `stage`, `delayed`, `past`를 조합해 검색한다 |
+| `GET /admin/matches/{id}` | 매칭 요약, 조율 중인 현재 회차의 시간 후보 `slots`, 최근 진행 이력 `history` 최대 50건을 읽는다 |
+
+공고가 닫혀도 매칭은 조회할 수 있다. 운영자 [신고 상세](safety-api.md)에서 받은 `caseId`는 위 매칭 경로의 `id`로 쓴다. 원장과 강사의 개별 응답, 계정 ID, 면접 장소와 상세 이력 JSON은 조회하지 않는다.
+
+- 목록의 한 건과 상세의 `summary`는 `id`, `jobRequestId`, `publicNo`, `matchNo`, `roundNo`, `stage`, `scheduleVersion`, `slotId`, `startAt`, `endAt`, `heldStatus`, `hiringOutcome`, `waitingSince`, `delayed`, `past`, `canRecordAttendance`, `canReportHiring`, `recording`을 제공한다.
+- 단계는 응답 중 `RESPONDING`, 조율 중 `SCHEDULING`, 일정 확정 `CONFIRMED`, 진행 후 채용 결과 처리 `HIRING`, 종료 `CLOSED`다. 재추천 시 직전 면접의 후보는 사용하지 않는다.
+- `delayed=true`는 조율 중이고 현재 회차에서 다음 행동을 24시간 이상 기다린 경우다. 양측 희망, 시간 제안·선택, 다른 시간 요청, 후보 만료, 재조율과 미진행 후 재조율을 기준으로 한다. 조율 외에는 `waitingSince`가 null이다. 조회나 메모는 제외한다.
+- `past=true`는 확정된 현재 후보의 예정 종료 시각이 지난 경우로 정각부터 포함한다. 취소된 면접을 포함하지 않는다. 이미 기록한 면접도 검색되므로 아래 두 필드를 확인한다.
+
+| recording | 가능한 대리 처리 |
+| --- | --- |
+| `ATTENDANCE` | `canRecordAttendance=true`일 때 [진행 여부](interview-api.md#면접-진행-여부)에 `id`와 최신 `scheduleVersion`, `slotId`를 사용한다 |
+| `HIRING`, `FINAL_DECISION` | `canReportHiring=true`일 때 [채용 결과](interview-api.md#채용-결과)를 처음 보고하거나 결정 전에서 최종 결과로 변경한다 |
+| `BEFORE_END`, `NOT_CONFIRMED`, `REPORTED`, `UNDER_REVIEW`, `CLOSED` | 종료 시각 전, 미확정, 보고 완료, 이의 검토 중, 매칭 종료로 일반 대리 입력이 불가능하다 |
+
+조회는 저장 자격을 보장하지 않는다. 기존 저장 API에서 최신 일정과 상태를 검증하고 409이면 상세를 다시 읽는다.

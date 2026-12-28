@@ -39,6 +39,7 @@ class ReportReviewTests extends SanctionSupport {
         var detail = mvc.perform(get(path).header("Authorization", auth)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         assertThat(detail).contains("reportedSnapshot", "payMin", "MATCHED").doesNotContain(teacher.toString());
+        assertThat(json.readTree(detail).get("caseId").asString()).isEqualTo(id.toString());
         var receipt = json.readTree(detail).get("reportNo").asString();
         mvc.perform(post(path + "/review").header("Authorization", auth)
                 .contentType(MediaType.APPLICATION_JSON).content("{\"version\":0}")).andExpect(status().isOk());
@@ -52,7 +53,7 @@ class ReportReviewTests extends SanctionSupport {
         var result = "/api/v1/reports/" + receipt;
         var reply = mvc.perform(get(result).header("Authorization", token)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        assertThat(reply).contains("검토 완료").doesNotContain("판단 근거", "내부 메모", "WARNING", "reportedSnapshot");
+        assertThat(reply).contains("검토 완료").doesNotContain("판단 근거", "내부 메모", "WARNING", "reportedSnapshot", "caseId", id.toString());
         mvc.perform(get(result).header("Authorization", bearer(teacher))).andExpect(status().isNotFound());
         assertThat(db.queryForObject("""
                 select count(*) from notification where recipient_id=? and report_id is null and kind='ACCOUNT_WARNING'
