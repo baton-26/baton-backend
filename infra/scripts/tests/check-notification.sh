@@ -24,12 +24,13 @@ reject() {
 }
 
 # 최신 파일에서 검토한 설정을 단계별로 빼서 각 버전의 실제 파일 해시와 대조한다.
-for version in google notification previous original changed; do
+for version in kakao google notification previous original changed; do
     mkdir "$root/$version"
     cp -R "$bundle/docker" "$bundle/nginx" "$root/$version/"
 done
 app_file=docker/compose.app.yml
-sed '/^      BATON_KAKAO_/d' "$bundle/$app_file" > "$root/google/$app_file"
+sed '/^      BATON_NAVER_/d' "$bundle/$app_file" > "$root/kakao/$app_file"
+sed '/^      BATON_KAKAO_/d' "$root/kakao/$app_file" > "$root/google/$app_file"
 sed '/^      BATON_GOOGLE_/d' "$root/google/$app_file" > "$root/notification/$app_file"
 sed '/^      BATON_NOTIFICATION_EMAIL_/d' "$root/notification/$app_file" > "$root/previous/$app_file"
 sed -e '/^      BATON_SIGNUP_ENABLED:/d' -e '/^  frontend:$/,/^  backend:$/ { /^    environment:$/d; }' \
@@ -37,7 +38,11 @@ sed -e '/^      BATON_SIGNUP_ENABLED:/d' -e '/^  frontend:$/,/^  backend:$/ { /^
 check_bundle_update "$root/original" "$root/previous"
 check_bundle_update "$root/previous" "$root/notification"
 check_bundle_update "$root/notification" "$root/google"
-check_bundle_update "$root/google" "$bundle"
+check_bundle_update "$root/google" "$root/kakao"
+check_bundle_update "$root/kakao" "$bundle"
+reject check_bundle_update "$root/google" "$bundle"
+reject check_bundle_update "$bundle" "$root/kakao"
+reject check_bundle_update "$root/kakao" "$root/google"
 check_bundle_update "$bundle" "$root/changed"
 reject check_bundle_update "$bundle" "$root/google"
 reject check_bundle_update "$root/notification" "$bundle"
@@ -47,8 +52,8 @@ reject check_bundle_update "$root/notification" "$root/previous"
 reject check_bundle_update "$root/original" "$root/notification"
 reject check_bundle_update "$root/previous" "$bundle"
 echo '# unapproved' >> "$root/changed/$app_file"
-reject check_bundle_update "$root/google" "$root/changed"
-echo "승인된 네 단계의 Compose 변경만 허용"
+reject check_bundle_update "$root/kakao" "$root/changed"
+echo "승인된 다섯 단계의 Compose 변경만 허용"
 
 export BATON_BACKEND_IMAGE=api:local BATON_FRONTEND_IMAGE=web:local
 export BATON_DB_PASSWORD=unused BATON_JWT_PRIVATE_KEY=unused BATON_REDIS_PASSWORD=unused

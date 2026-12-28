@@ -8,6 +8,10 @@ baton:
     enabled: ${BATON_KAKAO_ENABLED:false}
     client-id: ${BATON_KAKAO_CLIENT_ID:}
     client-secret: ${BATON_KAKAO_CLIENT_SECRET:}
+  naver:
+    enabled: ${BATON_NAVER_ENABLED:false}
+    client-id: ${BATON_NAVER_CLIENT_ID:}
+    client-secret: ${BATON_NAVER_CLIENT_SECRET:}
   notification:
     email:
       # 가입 인증 메일과 별개다. 발송을 켤 때 최초 가동 기준 시각을 고정한다.

@@ -28,6 +28,7 @@ verify_image() {
     if [[ "$service" == backend ]]; then
         verify_setting "$id" BATON_GOOGLE_ENABLED "${BATON_GOOGLE_ENABLED:?}" || return 1
         verify_setting "$id" BATON_KAKAO_ENABLED "${BATON_KAKAO_ENABLED:?}" || return 1
+        verify_setting "$id" BATON_NAVER_ENABLED "${BATON_NAVER_ENABLED:?}" || return 1
         verify_setting "$id" BATON_SES_ENABLED "${BATON_SES_ENABLED:?}" || return 1
         verify_setting "$id" BATON_NOTIFICATION_EMAIL_ENABLED "${BATON_NOTIFICATION_EMAIL_ENABLED:?}" || return 1
         verify_setting "$id" BATON_NOTIFICATION_EMAIL_SINCE "${BATON_NOTIFICATION_EMAIL_SINCE?}" || return 1
@@ -131,6 +132,10 @@ rollout() {
         }
         read_social_settings kakao || {
             echo "카카오 로그인 설정을 확인하세요. 앱을 교체하지 않았습니다." >&2
+            return 1
+        }
+        read_social_settings naver || {
+            echo "네이버 로그인 설정을 확인하세요. 앱을 교체하지 않았습니다." >&2
             return 1
         }
         read_notification_setting || {

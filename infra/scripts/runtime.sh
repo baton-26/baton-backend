@@ -22,11 +22,12 @@ check_bundle_update() {
     local notification=bf523f9794b4fb089e549fd3a073f07d2ff72e76827de5eeb2bd788ec269ee9d
     local google=3898a65484266565a8b3826d8177213b3d006d81ac5a774e0c75d30fe89f4781
     local kakao=efe4e6211b9004f9c2f6803d25753ea27d77f31f6623eb38b2f6c873f9255aef
+    local naver=ab464b25f1587b1b4e789ca0b61767f0db3db76da2efc98b611e92629135678b
     local from to
     from=$(sha256sum < "$before") || return 1
     to=$(sha256sum < "$after") || return 1
     case "${from%% *}:${to%% *}" in
-        "$original:$signup"|"$signup:$notification"|"$notification:$google"|"$google:$kakao") return 0 ;;
+        "$original:$signup"|"$signup:$notification"|"$notification:$google"|"$google:$kakao"|"$kakao:$naver") return 0 ;;
         *) echo "승인된 가입·알림·소셜 로그인 설정 외의 Compose 변경입니다." >&2; return 1 ;;
     esac
 }
@@ -50,6 +51,7 @@ server_context() {
     export BATON_DB_PASSWORD=unused BATON_REDIS_PASSWORD=unused BATON_JWT_PRIVATE_KEY=unused
     export BATON_GOOGLE_ENABLED=false BATON_GOOGLE_CLIENT_ID="" BATON_GOOGLE_CLIENT_SECRET=""
     export BATON_KAKAO_ENABLED=false BATON_KAKAO_CLIENT_ID="" BATON_KAKAO_CLIENT_SECRET=""
+    export BATON_NAVER_ENABLED=false BATON_NAVER_CLIENT_ID="" BATON_NAVER_CLIENT_SECRET=""
     export BATON_NOTIFICATION_EMAIL_ENABLED=false BATON_NOTIFICATION_EMAIL_SINCE=""
 }
 
@@ -95,6 +97,7 @@ read_social_settings() {
     case "$provider" in
         google) prefix=BATON_GOOGLE ;;
         kakao) prefix=BATON_KAKAO ;;
+        naver) prefix=BATON_NAVER ;;
         *) return 1 ;;
     esac
     export "${prefix}_ENABLED=false" "${prefix}_CLIENT_ID=" "${prefix}_CLIENT_SECRET="

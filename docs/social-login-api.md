@@ -2,7 +2,7 @@
 
 [API 공통 규칙](convention/api-convention.md) · [로그인 순서](sequence/01-auth/04-social-login.md) · [가입 순서](sequence/01-auth/04b-social-signup.md)
 
-웹에서는 `google`과 `kakao`를 각각 켤 수 있다. 기본값은 둘 다 꺼짐이다. 신규 가입 허용 여부는 로그인 제공자와 별도로 관리한다. 네이버와 모바일 소셜 로그인은 후속 작업이다.
+웹에서는 `google`, `kakao`, `naver`를 각각 켤 수 있다. 기본값은 모두 꺼짐이다. 신규 가입 허용 여부는 로그인 제공자와 별도로 관리한다. 모바일 소셜 로그인은 후속 작업이다.
 
 ## 구글 로그인 설정과 검증
 
@@ -25,6 +25,16 @@
 **로컬 검증** · `./gradlew test --tests '*KakaoLogin*'`으로 모의 카카오 서버와 실제 PostgreSQL·Redis 테스트 컨테이너를 사용한다. 외부 키가 필요 없다. 로컬 시작 요청만으로 운영 도메인의 콜백을 검증할 수는 없다.
 
 **실제 계정 검증** · 웹 연동 후 같은 HTTPS 사이트에서 승인된 시험 계정으로 취소, 이메일 선택 동의 생략, 역할·약관 제출, 로그아웃과 재로그인을 확인한다. `GET /api/v1/auth/me`의 회원 번호가 이전과 같아야 한다. 가입이 닫혀 있을 때는 미가입자에게만 `403 ACCOUNT_SIGNUP_DISABLED`가 돌아오는지 확인한다. 키와 인가 주소, 코드, 토큰, 쿠키는 기록하지 않는다.
+
+## 네이버 로그인 설정과 검증
+
+1. [네이버 로그인 개발 가이드](https://developers.naver.com/docs/login/devguide/devguide.md)에 따라 웹 앱을 등록하고 복귀 주소를 `https://www.baton26.kr/api/v1/auth/social/naver/callback`으로 고정한다. [네이버 OIDC 설정](https://nid.naver.com/.well-known/openid-configuration)을 사용한다.
+2. 백엔드에 `BATON_NAVER_CLIENT_ID`와 `BATON_NAVER_CLIENT_SECRET`을 주입하고 `BATON_NAVER_ENABLED=true`로 켠다. 켠 상태에서 하나라도 비면 기동이 중단된다. 꺼져 있을 때 시작·콜백은 `404 AUTH_SOCIAL_UNAVAILABLE`이다. [운영 절차](../infra/scripts/README.md#네이버-로그인-운영)를 따른다.
+3. `POST /api/v1/auth/social/naver/start`가 반환한 주소로 이동한다. 권한은 `openid`만 요청한다. 서버는 PKCE S256과 일회용 state를 적용하고 클라이언트 인증 정보를 코드 교환 POST 본문으로만 전송한다. ID 토큰의 서명·발급자·대상·유효 시간·nonce를 검증하고 `NAVER`와 `sub`로 회원을 식별한다. 프로필과 이메일은 가져오지 않는다.
+
+**로컬 검증** · `./gradlew test --tests '*NaverLogin*'`으로 외부 키 없이 모의 네이버 서버와 PostgreSQL·Redis에서 확인한다.
+
+**실제 계정 검증** · 웹 연동 후 승인한 시험 계정으로 취소, 이메일 없는 가입, 로그아웃, 재로그인 후 동일한 회원 번호를 확인한다. 가입 중지 시 기존 회원만 로그인할 수 있어야 한다. 인가 주소·키·코드·토큰·쿠키는 기록하지 않는다.
 
 ## 1. 로그인 시작
 

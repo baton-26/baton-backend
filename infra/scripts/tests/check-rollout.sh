@@ -70,6 +70,8 @@ social_parameter() {
         BATON_GOOGLE_CLIENT_SECRET) printf 'test-only' ;;
         BATON_KAKAO_CLIENT_ID) printf 'local-kakao' ;;
         BATON_KAKAO_CLIENT_SECRET) printf 'kakao-test-only' ;;
+        BATON_NAVER_CLIENT_ID) printf 'local-naver' ;;
+        BATON_NAVER_CLIENT_SECRET) printf 'naver-test-only' ;;
         *) return 1 ;;
     esac
 }
@@ -84,7 +86,7 @@ import json
 import sys
 
 provider = sys.argv[2]
-host = {"google": "accounts.google.com", "kakao": "kauth.kakao.com"}[provider]
+host = {"google": "accounts.google.com", "kakao": "kauth.kakao.com", "naver": "nid.naver.com"}[provider]
 client = HTTPConnection("127.0.0.1", int(sys.argv[1]), timeout=5)
 client.request("GET", "/api/v1/auth/csrf")
 response = client.getresponse()
@@ -219,9 +221,10 @@ echo "알림 설정 누락 시 교체 차단, 동일 버전 활성화·유지, �
 export BATON_SES_ENABLED=false BATON_SES_USERNAME="" BATON_SES_PASSWORD=""
 rm "$home/enable-ses"
 
-# 같은 이미지에서 두 제공자를 독립적으로 켜고 끈다. 신규 가입은 계속 닫혀 있다.
+# 같은 이미지에서 세 제공자를 독립적으로 켜고 끈다. 신규 가입은 계속 닫혀 있다.
 check_social_login google false
 check_social_login kakao false
+check_social_login naver false
 touch "$home/enable-google-login"
 rollout backend "$a"
 check_social_login google true
@@ -230,21 +233,34 @@ touch "$home/enable-kakao-login"
 rollout backend "$a"
 check_social_login google true
 check_social_login kakao true
+check_social_login naver false
+touch "$home/enable-naver-login"
+rollout backend "$a"
+check_social_login google true
+check_social_login kakao true
+check_social_login naver true
 check_signup false
 rm "$home/enable-google-login"
 rollout backend "$a"
 check_social_login google false
 check_social_login kakao true
 
-# 카카오를 끄는 도중 실패하면 직전 정상 이미지에도 꺼진 설정을 적용한다.
 rm "$home/enable-kakao-login"
+rollout backend "$a"
+check_social_login google false
+check_social_login kakao false
+check_social_login naver true
+
+# 네이버를 끄는 도중 실패하면 직전 정상 이미지에도 꺼진 설정을 적용한다.
+rm "$home/enable-naver-login"
 if rollout backend "$bad"; then exit 1; fi
 verify_image backend "$registry/baton-backend:$a"
 check_social_login google false
 check_social_login kakao false
+check_social_login naver false
 [[ "$front" == "$(identity app frontend)" && "$proxy" == "$(identity app nginx)" ]]
 [[ "$pg" == "$(identity data postgres)" && "$redis" == "$(identity data redis)" ]]
-echo "구글·카카오 독립 활성화와 배포 실패 복귀 후 비활성 유지 확인"
+echo "구글·카카오·네이버 독립 활성화와 배포 실패 복귀 후 비활성 유지 확인"
 
 # 가입 설정을 지원하지 않는 버전이 마지막 정상 이미지였던 최초 전환 상황을 재현한다.
 if [[ $# == 3 ]]; then
