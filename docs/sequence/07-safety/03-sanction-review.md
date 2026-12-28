@@ -2,6 +2,8 @@
 
 [전체 목차](../README.md) · [API 명세](../../safety-api.md)
 
+운영자는 신고 상세에서 받은 `caseId`로 [매칭 상세](../../operator-api.md#매칭과-면접)를 열 수 있습니다. 매칭을 열 때 별도로 운영자 권한을 확인하고 감사를 기록합니다.
+
 ```mermaid
 sequenceDiagram
     autonumber

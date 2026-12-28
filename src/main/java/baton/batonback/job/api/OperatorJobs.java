@@ -2,6 +2,7 @@ package baton.batonback.job.api;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -18,6 +19,12 @@ public interface OperatorJobs {
 
     /** 상세 조회에도 목록과 같은 모집 기준을 적용한다. */
     Optional<Row> findOpen(UUID id, Instant now);
+
+    /** 모집을 중지하거나 종료한 뒤에도 매칭에서 표시할 공고 번호를 일괄 조회한다. */
+    Map<UUID, Integer> publicNumbers(List<UUID> ids);
+
+    /** 표시 번호로 지난 공고까지 검색한다. */
+    Optional<UUID> idOf(int publicNo);
 
     /** 수정 전후의 자유 입력 원문과 처리자 정보를 제외한 공고 이력이다. */
     record Event(String type, Instant occurredAt) {}
