@@ -3,6 +3,7 @@ package baton.batonback.account.infrastructure.module;
 import baton.batonback.account.application.port.SocialFlowStore;
 import baton.batonback.account.domain.AccountErrorCode;
 import baton.batonback.shared.BusinessException;
+import java.time.Duration;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
@@ -16,13 +17,14 @@ class RedisSocialFlowStore implements SocialFlowStore {
 
     private static final String REQUEST = "baton:social:request:";
     private static final String PENDING = "baton:social:signup:";
+    private static final String WITHDRAWAL = "baton:social:withdraw:";
     private final StringRedisTemplate redis;
     private final JsonMapper json;
 
     /** {@inheritDoc} */
     @Override
     public void begin(String key, Request request) {
-        save(REQUEST + key, request);
+        save(REQUEST + key, request, LIFETIME);
     }
 
     /** {@inheritDoc} */
@@ -34,7 +36,7 @@ class RedisSocialFlowStore implements SocialFlowStore {
     /** {@inheritDoc} */
     @Override
     public void prepare(String key, Pending pending) {
-        save(PENDING + key, pending);
+        save(PENDING + key, pending, LIFETIME);
     }
 
     /** {@inheritDoc} */
@@ -43,9 +45,21 @@ class RedisSocialFlowStore implements SocialFlowStore {
         return take(PENDING + key, Pending.class);
     }
 
+    /** {@inheritDoc} */
+    @Override
+    public void prepareWithdrawal(String key, Withdrawal withdrawal) {
+        save(WITHDRAWAL + key, withdrawal, WITHDRAWAL_LIFETIME);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public Withdrawal consumeWithdrawal(String key) {
+        return take(WITHDRAWAL + key, Withdrawal.class);
+    }
+
     /** 값과 유효기간을 함께 기록하고 기존 값을 덮어쓰지 않는다. */
-    private void save(String key, Object value) {
-        if (!Boolean.TRUE.equals(redis.opsForValue().setIfAbsent(key, json.writeValueAsString(value), LIFETIME))) {
+    private void save(String key, Object value, Duration lifetime) {
+        if (!Boolean.TRUE.equals(redis.opsForValue().setIfAbsent(key, json.writeValueAsString(value), lifetime))) {
             throw new BusinessException(AccountErrorCode.SERVICE_UNAVAILABLE);
         }
     }

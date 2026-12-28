@@ -7,6 +7,8 @@ import baton.batonback.account.application.port.AccessTokens;
 import baton.batonback.account.application.port.LoginStore;
 import baton.batonback.account.application.port.LoginStore.Mode;
 import baton.batonback.account.domain.AccountErrorCode;
+import baton.batonback.account.domain.account.AuthProvider;
+import baton.batonback.account.domain.account.SocialIdentity;
 import baton.batonback.job.domain.JobEvent;
 import baton.batonback.job.domain.JobStatus;
 import baton.batonback.matching.application.command.HiringDecisions;
@@ -129,6 +131,30 @@ class AccountWithdrawalTests extends SanctionSupport {
         assertThat(batch.fill(newlyOpened)).isZero();
         tx.executeWithoutResult(status -> measures.resumeIfEligible(teacher));
         assertThat(state(teacher)).isEqualTo("WITHDRAWN");
+    }
+
+    /** 소셜 재인증도 동일한 탈퇴 트랜잭션으로 구직, 면접, 정보 공개와 다른 기기 접근을 정리한다. */
+    @Test
+    void socialWithdrawalEndsMatchingOnlyForSameProviderAndMember() {
+        agreed();
+        var current = device(instructor());
+        var other = device(instructor());
+        var claims = tokens.parse(current.access());
+        db.update("update auth_identity set provider='NAVER',provider_subject=?,password_hash=null where account_id=?",
+                teacher.toString(), teacher);
+        var wrong = new SocialIdentity(AuthProvider.GOOGLE, teacher.toString(), null, false);
+        assertThatThrownBy(() -> withdrawal.withdrawSocial(instructor(), claims, wrong))
+                .isInstanceOf(BusinessException.class);
+        assertThat(active()).isEqualTo(2);
+        var verified = new SocialIdentity(AuthProvider.NAVER, teacher.toString(), null, false);
+        withdrawal.withdrawSocial(instructor(), claims, verified);
+        assertThat(state(teacher)).isEqualTo("WITHDRAWN");
+        assertThat(searchStatus()).isEqualTo("PAUSED");
+        assertThat(count("select count(*) from disclosure_consent where case_id=? and end_reason='ACCOUNT_WITHDRAWN'"))
+                .isEqualTo(2);
+        assertThat(notices("INTERVIEW_CANCELLED")).isOne();
+        denied(current);
+        denied(other);
     }
 
     /** 원장의 모집 중·중지 공고를 닫고 기존 추천을 정리하되 과거 경고와 신고는 지우지 않는다. */

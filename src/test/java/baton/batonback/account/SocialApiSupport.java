@@ -54,6 +54,18 @@ abstract class SocialApiSupport extends AuthenticatedApiSupport {
             return AuthProvider.GOOGLE;
         }
 
+        /** 이 대역은 일반 로그인에만 쓴다. 탈퇴는 로컬 OIDC 서버로 검증한다. */
+        @Override
+        public URI authorizeWithdrawal(String state, Proof proof) {
+            throw new AssertionError("일반 로그인에서 탈퇴를 시작할 수 없습니다.");
+        }
+
+        /** 로그인 코드를 탈퇴 재인증으로 사용하면 실패해야 한다. */
+        @Override
+        public Reauthentication reauthenticate(String state, Proof proof, String code) {
+            throw new AssertionError("탈퇴 코드 교환을 요청하지 않았습니다.");
+        }
+
         /** {@inheritDoc} */
         @Override
         public URI authorize(String state, Proof proof) {

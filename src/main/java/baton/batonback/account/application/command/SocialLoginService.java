@@ -15,7 +15,7 @@ import java.util.stream.Collectors;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 
-/** 인가 요청을 시작한 브라우저와 제공자를 확인한 뒤 로그인 또는 가입 단계로 보낸다. */
+/** 서버가 보관한 요청 목적과 브라우저·제공자를 확인해 로그인, 가입 또는 탈퇴 확인으로 보낸다. */
 @Service
 public class SocialLoginService {
 
@@ -37,23 +37,33 @@ public class SocialLoginService {
 
     /** 브라우저 비밀값은 쿠키로만 주고 제공자 이동 주소에는 넣지 않는다. */
     public Start start(String provider, boolean rememberMe) {
-        SocialClient client = client(provider);
+        return begin(client(provider), rememberMe, null);
+    }
+
+    /** 탈퇴용 제공자는 현재 계정의 로그인 수단에서만 선택한다. */
+    Start startWithdrawal(AuthProvider provider, String binding) {
+        return begin(client(provider.name().toLowerCase(Locale.ROOT)), false, binding);
+    }
+
+    /** 브라우저와 제공자를 묶고 인증 목적은 서버에만 보관한다. */
+    private Start begin(SocialClient client, boolean rememberMe, String binding) {
         String state = TokenSecrets.random();
         String browser = TokenSecrets.random();
         var proof = new SocialClient.Proof(TokenSecrets.random(), TokenSecrets.random());
-        var redirect = client.authorize(state, proof);
+        var redirect = binding == null ? client.authorize(state, proof) : client.authorizeWithdrawal(state, proof);
         if (!"https".equals(redirect.getScheme()) || redirect.getHost() == null || redirect.getUserInfo() != null) {
             throw new BusinessException(AccountErrorCode.AUTH_SOCIAL_UNAVAILABLE);
         }
         try {
-            flows.begin(requestKey(client.provider(), state, browser), new SocialFlowStore.Request(proof, rememberMe));
+            var request = new SocialFlowStore.Request(proof, rememberMe, binding);
+            flows.begin(requestKey(client.provider(), state, browser), request);
             return new Start(redirect, browser);
         } catch (DataAccessException unavailable) {
             throw new BusinessException(AccountErrorCode.SERVICE_UNAVAILABLE);
         }
     }
 
-    /** 일회용 요청을 소비한 뒤 외부 코드를 교환한다. 신규 회원에게는 로그인 권한을 주지 않는다. */
+    /** 로그인 코드는 즉시 교환하고 탈퇴 코드는 같은 기기의 최종 확인까지 기다린다. */
     public Result finish(String provider, String browser, String state, String code, String error) {
         SocialClient client = client(provider);
         try {
@@ -61,7 +71,14 @@ public class SocialLoginService {
             if ("access_denied".equals(error) && code == null) {
                 throw new BusinessException(AccountErrorCode.AUTH_SOCIAL_CANCELLED);
             }
-            if (error != null || code == null || code.isBlank()) throw invalid();
+            if (error != null || code == null || code.isBlank() || code.length() > 4096) throw invalid();
+            // 복귀 GET으로 회원을 탈퇴시키거나 다른 소셜 계정으로 로그인시키지 않는다.
+            if (request.withdrawalBinding() != null) {
+                String ticket = TokenSecrets.random();
+                flows.prepareWithdrawal(withdrawalKey(request.withdrawalBinding(), ticket),
+                        new SocialFlowStore.Withdrawal(client.provider(), state, request.proof(), code));
+                return new WithdrawalPending(ticket);
+            }
             var identity = client.authenticate(state, request.proof(), code);
             if (identity == null || identity.provider() != client.provider()) throw invalid();
 
@@ -75,6 +92,25 @@ public class SocialLoginService {
         } catch (DataAccessException unavailable) {
             throw new BusinessException(AccountErrorCode.SERVICE_UNAVAILABLE);
         }
+    }
+
+    /** 다른 기기나 로그인·가입용 쿠키로는 탈퇴 전용 코드를 꺼낼 수 없다. */
+    SocialClient.Reauthentication reauthenticate(String binding, String ticket) {
+        try {
+            var pending = flows.consumeWithdrawal(withdrawalKey(binding, ticket));
+            var client = client(pending.provider().name().toLowerCase(Locale.ROOT));
+            var result = client.reauthenticate(pending.state(), pending.proof(), pending.code());
+            if (result.identity().provider() != client.provider()) throw invalid();
+            return result;
+        } catch (DataAccessException unavailable) {
+            throw new BusinessException(AccountErrorCode.SERVICE_UNAVAILABLE);
+        }
+    }
+
+    /** 로그인 기기와 일회용 브라우저 쿠키를 결합한다. Redis에 원문은 남기지 않는다. */
+    private static String withdrawalKey(String binding, String ticket) {
+        if (!validSecret(binding) || !validSecret(ticket)) throw invalid();
+        return TokenSecrets.digest(binding + "." + ticket);
     }
 
     /** 가입 대기는 한 번만 사용하고, 그 사이 제공자가 비활성화된 경우에는 중단한다. */
@@ -123,8 +159,17 @@ public class SocialLoginService {
         }
     }
 
-    /** 로그인 성공과 추가 정보가 필요한 가입 대기는 서로 다른 응답이다. */
-    public sealed interface Result permits LoggedIn, SignUpRequired {}
+    /** 로그인과 가입, 탈퇴 확인은 서로 바꿔 쓸 수 없다. */
+    public sealed interface Result permits LoggedIn, SignUpRequired, WithdrawalPending {}
+
+    /** 같은 기기의 최종 확인에만 쓰는 임시 쿠키다. */
+    public record WithdrawalPending(String ticket) implements Result {
+        /** 일회용 쿠키를 로그에 노출하지 않는다. */
+        @Override
+        public String toString() {
+            return "WithdrawalPending[가림]";
+        }
+    }
 
     /** 기기 기록까지 저장한 회원의 발급 결과다. */
     public record LoggedIn(LoginService.Grant grant) implements Result {}

@@ -17,6 +17,8 @@
 
 ## 설계 메모
 
+- [탈퇴 재인증](../07-safety/04b-social-withdrawal.md)도 같은 콜백을 사용합니다. 탈퇴 요청이면 로그인과 가입 분기를 건너뛰고 최종 확인 화면으로 이동합니다.
+
 - 관련 테이블: `auth_identity`, `account`. 정지 기록(`account_sanction`)은 `account`가 직접 읽지 않고 `SuspensionQuery`로 확인합니다. 인가 요청 정보, 가입 임시 정보, 로그인 기록은 Redis에 둡니다.
 - 확정 범위: 회원당 로그인 수단은 하나입니다. 제공자가 반환한 이메일이 기존 회원과 같아도 자동 연결·통합하지 않습니다.
 - 공통 구현은 Spring Security OAuth2 Client로 코드를 교환합니다. 제공자·브라우저·state에 묶인 요청은 한 번만 소비합니다. [구글 로그인](../../social-login-api.md#구글-로그인-설정과-검증), [카카오 로그인](../../social-login-api.md#카카오-로그인-설정과-검증), [네이버 로그인](../../social-login-api.md#네이버-로그인-설정과-검증)은 각각 설정을 켜면 PKCE S256과 OIDC nonce를 사용합니다. 제공자와 검증한 ID 토큰의 `sub`로 회원을 찾습니다. 네이버는 `openid`만 요청하고 프로필과 이메일을 수집하지 않습니다.

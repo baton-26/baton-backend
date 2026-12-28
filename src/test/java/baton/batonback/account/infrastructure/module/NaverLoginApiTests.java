@@ -19,7 +19,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /** 실제 네이버 연동 코드와 로컬 OIDC 서버로 회원 식별과 일회성 인증을 검증한다. */
 @SpringBootTest(properties = {"BATON_NAVER_ENABLED=true", "BATON_KAKAO_ENABLED=true", "baton.signup.enabled=true"})
-class NaverLoginApiTests extends OidcLoginApiSupport {
+class NaverLoginApiTests extends OidcWithdrawalSupport {
 
     private static final LocalOidcProvider NAVER = new LocalOidcProvider("naver");
     private static final LocalOidcProvider KAKAO = new LocalOidcProvider("kakao");

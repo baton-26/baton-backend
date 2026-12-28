@@ -89,6 +89,38 @@ class JpaAccountRepository implements AccountRepository {
                 .setParameter("subject", identity.subject()));
     }
 
+    /** 본인의 소셜 로그인 수단만 조회한다. */
+    private TypedQuery<AuthIdentityJpaEntity> socialIdentity(UUID accountId) {
+        return entityManager.createQuery("""
+                select i from AuthIdentityJpaEntity i where i.accountId=:id and i.provider<>:email
+                """, AuthIdentityJpaEntity.class)
+                .setParameter("id", accountId).setParameter("email", AuthProvider.EMAIL);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public Optional<Account> findSocialMember(UUID accountId) {
+        return Optional.ofNullable(socialIdentity(accountId).getSingleResultOrNull())
+                .map(identity -> AccountMapper.toDomain(entityManager.find(AccountJpaEntity.class, accountId), identity));
+    }
+
+    /** 발송 한도를 검사하기 전에 읽은 회원도 잠금 후 최신 상태로 다시 읽는다. */
+    @Override
+    public Optional<Account> lockSocialMember(UUID accountId) {
+        var identity = socialIdentity(accountId).setLockMode(LockModeType.PESSIMISTIC_WRITE).getSingleResultOrNull();
+        if (identity == null) return Optional.empty();
+        var account = entityManager.find(AccountJpaEntity.class, accountId);
+        entityManager.refresh(account, LockModeType.PESSIMISTIC_WRITE);
+        return Optional.of(AccountMapper.toDomain(account, identity));
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public void saveNotificationEmail(Account account) {
+        entityManager.find(AccountJpaEntity.class, account.id())
+                .updateNotificationEmail(account.email().value(), account.emailVerifiedAt());
+    }
+
     /** 탈퇴 요청 본문에서 받은 이메일로 계정을 조회하지 않는다. */
     @Override
     public Optional<Account> lockEmailIdentity(UUID accountId) {

@@ -8,6 +8,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
@@ -16,6 +17,7 @@ import org.springframework.security.oauth2.core.user.OAuth2User;
 
 /** 웹 네이버 로그인을 켰을 때만 OpenID Connect 클라이언트를 등록한다. */
 @Configuration(proxyBeanMethods = false)
+@Import(SocialDisconnect.class)
 @ConditionalOnProperty(name = "baton.naver.enabled", havingValue = "true")
 class NaverLoginConfiguration {
 
@@ -43,8 +45,10 @@ class NaverLoginConfiguration {
 
     /** 코드 교환과 ID 토큰 검증은 기존 로그인 절차를 사용한다. */
     @Bean
-    SocialClient naverSocialClient(@Qualifier("naverRegistration") ClientRegistration registration) {
-        return new SpringSocialClient(AuthProvider.NAVER, registration, NaverLoginConfiguration::identity);
+    SocialClient naverSocialClient(@Qualifier("naverRegistration") ClientRegistration registration,
+            SocialDisconnect disconnect) {
+        return new SpringSocialClient(AuthProvider.NAVER, registration, disconnect,
+                NaverLoginConfiguration::identity);
     }
 
     /** 앱별 고유 식별자만 채택한다. 프로필을 요청하지 않고 알림 이메일은 바톤에서 별도 인증한다. */

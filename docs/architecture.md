@@ -106,6 +106,10 @@ matching/
 
 `SocialSignUpService`는 가입 허용 여부와 입력값을 검사한 뒤 Redis에서 가입 정보를 한 번만 꺼낸다. `SocialRegistration`은 회원·소셜 로그인 수단·약관 동의를 한 트랜잭션에서 저장한다. 같은 소셜 계정으로 동시에 가입하면 `(provider, provider_subject)` 고유 제약으로 중복을 막는다. 가입 커밋 뒤 별도 트랜잭션에서 `SocialMemberLogin`을 호출한다. 이때 기기 기록을 만들지 못하면 토큰을 전달하지 않는다. 가입한 회원은 다음 인증에서 기존 회원으로 로그인할 수 있다.
 
+[소셜 회원의 수신 주소](sequence/01-auth/04c-notification-email.md)는 `NotificationEmailService`에서 관리한다. 로그인 수단, 회원, 인증 요청 순서로 잠그고 본인과 인증 목적을 대조한다. 확인에 성공하면 링크 소비와 주소를 한 번에 저장한다. 인증 메일은 커밋 후 기존 발송기를 사용한다.
+
+[소셜 탈퇴](sequence/07-safety/04b-social-withdrawal.md)는 계정과 기기 번호를 요청에 연결한다. 콜백은 최종 확인만 준비한다. `SocialWithdrawalService`는 명시적인 확인 뒤 외부에서 코드를 교환한다. `AccountWithdrawal`이 잠금 후 가입한 소셜 신원과 기기 상태를 검사하고 기존 탈퇴 처리를 커밋한다. 이후 `SocialDisconnect`가 외부 연결 해제 결과를 별도로 확인한다.
+
 [이메일 알림 설정](notification-settings-api.md)은 `account` 모듈의 `NotificationSettings`로 관리한다. 설정을 저장할 때 회원의 `row_version`으로 동시 수정을 검증하고, 공개 정보의 `info_version`은 유지한다. 다른 모듈은 `AccountContact`를 통해 주제별 수신 가능 여부를 확인한다. 발송할 때는 회원 모듈이 활성 상태·인증·설정을 다시 확인하고, 이메일 주소를 밖으로 반환하지 않는 `Mailbox`를 제공한다.
 
 학원과 검수는 각각 도메인 객체와 엔티티를 나눈다. 검수 결과가 확정될 때 알림과 이메일 발송 대기까지 같은 트랜잭션에서 추가한다. 검수 상세와 사유 이력에는 감사 기록도 남긴다. 마이그레이션 순서상 구인·매칭·신고를 도입할 때 `notification`의 대응 외래 키를 추가한다.

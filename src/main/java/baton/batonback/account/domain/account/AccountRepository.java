@@ -33,6 +33,15 @@ public interface AccountRepository {
     /** 서버가 확인한 제공자와 회원 번호로만 조회한다. 제한된 회원도 조회해야 재가입을 막을 수 있다. */
     Optional<Account> lockBySocialIdentity(SocialIdentity identity);
 
+    /** 본인의 소셜 수단과 현재 알림 주소를 조회한다. */
+    Optional<Account> findSocialMember(UUID accountId);
+
+    /** 소셜 수단과 회원을 차례로 잠가 주소 교체와 탈퇴를 직렬화한다. */
+    Optional<Account> lockSocialMember(UUID accountId);
+
+    /** 로그인 수단을 수정하지 않고 회원의 알림 주소와 확인 시각만 저장한다. */
+    void saveNotificationEmail(Account account);
+
     /** 인증한 로그인 수단과 회원의 이메일 확인 시각만 반영한다. */
     void saveEmailVerification(Account account);
 

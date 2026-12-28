@@ -20,6 +20,28 @@ public final class AuthChallenge {
     /** 이메일 인증 링크의 유효 시간 */
     public static final Duration EMAIL_VERIFICATION_TTL = Duration.ofHours(24);
 
+    /** 알림 메일의 목적과 대상을 발급 시 고정한다. 현재 인증 주소는 건드리지 않는다. */
+    public static AuthChallenge issueNotificationEmail(Account owner, EmailAddress email, OneTimeSecret secret,
+            Instant now) {
+        if (!owner.isActiveSocialMember()) {
+            throw new BusinessException(AccountErrorCode.ACCOUNT_EMAIL_VERIFICATION_INVALID);
+        }
+        return new AuthChallenge(UUID.randomUUID(), owner.id(), owner.identity().id(),
+                ChallengePurpose.NOTIFICATION_EMAIL_VERIFY, email.value(), secret.digest(), 0, now,
+                now.plus(EMAIL_VERIFICATION_TTL), null, null);
+    }
+
+    /** 로그인한 본인과 목적을 대조한 다음 발급 시점에 저장한 주소로만 확인한다. */
+    public void confirmNotificationEmail(Account owner, String token, Instant now) {
+        if (purpose != ChallengePurpose.NOTIFICATION_EMAIL_VERIFY || !isUsableAt(now)
+                || !owner.id().equals(accountId) || !owner.identity().id().equals(identityId)
+                || !OneTimeSecret.matches(token, secretDigest)) {
+            throw new BusinessException(AccountErrorCode.ACCOUNT_EMAIL_VERIFICATION_INVALID);
+        }
+        owner.verifyNotificationEmail(new EmailAddress(target), now);
+        consumedAt = now;
+    }
+
     /** 재설정 링크의 대상은 회원이 인증한 로그인 수단이다. */
     public static AuthChallenge issuePasswordReset(Account owner, OneTimeSecret secret, Instant now) {
         if (!owner.canResetPassword()) {

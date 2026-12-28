@@ -82,7 +82,7 @@ class SpringSocialClientTests {
     @Test
     void codeExchangeUsesPkceAndUserInfo() {
         var registration = registration().scope("profile").userInfoUri(issuer + "/me").userNameAttributeName("id").build();
-        var client = new SpringSocialClient(AuthProvider.GOOGLE, registration,
+        var client = new SpringSocialClient(AuthProvider.GOOGLE, registration, new SocialDisconnect(),
                 user -> new SocialIdentity(AuthProvider.GOOGLE, user.getName(), null, false));
         var query = UriComponentsBuilder.fromUri(client.authorize("state", PROOF)).build().getQueryParams();
         assertThat(query.getFirst("code_challenge")).isEqualTo(TokenSecrets.digest(PROOF.verifier()));
@@ -99,7 +99,7 @@ class SpringSocialClientTests {
         var key = new RSAKeyGenerator(2048).keyID("local").generate();
         server.createContext("/keys", exchange -> reply(exchange, new JWKSet(key.toPublicJWK()).toString()));
         var registration = registration().scope("openid").issuerUri(issuer).jwkSetUri(issuer + "/keys").build();
-        var client = new SpringSocialClient(AuthProvider.GOOGLE, registration,
+        var client = new SpringSocialClient(AuthProvider.GOOGLE, registration, new SocialDisconnect(),
                 user -> new SocialIdentity(AuthProvider.GOOGLE, user.getName(), null, false));
         String nonce = UriComponentsBuilder.fromUri(client.authorize("state", PROOF)).build()
                 .getQueryParams().getFirst("nonce");
