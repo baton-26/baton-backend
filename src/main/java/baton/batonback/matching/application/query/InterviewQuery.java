@@ -11,6 +11,7 @@ import baton.batonback.shared.CommonErrorCode;
 import baton.batonback.shared.Slice;
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -37,10 +38,16 @@ public class InterviewQuery {
                 .orElseThrow(() -> new BusinessException(CommonErrorCode.REQUEST_INVALID));
         var now = clock.instant();
         List<Row> visible = new ArrayList<>();
+        var rechecking = new HashSet<UUID>();
         while (visible.size() < limit) {
             var rows = views.active(viewer, null, after, limit);
-            var allowed = access.allowed(viewer.id(), rows.stream().map(Row::parties).toList(), now);
-            rows.stream().filter(row -> allowed.containsKey(row.id())).forEach(visible::add);
+            var allowed = access.schedules(viewer.id(), rows.stream().map(Row::parties).toList(), now);
+            for (var row : rows) {
+                var permission = allowed.get(row.id());
+                if (permission == null) continue;
+                visible.add(row);
+                if (permission.underReview()) rechecking.add(row.id());
+            }
             if (rows.size() < limit) break;
             var last = rows.getLast();
             after = new InterviewViews.Cursor(last.matchedAt(), last.roundId());
@@ -49,7 +56,7 @@ public class InterviewQuery {
         var snapshots = views.snapshots(page.items().stream().map(Row::roundId).toList());
         var slots = views.slots(page.items().stream().map(Row::id).toList());
         var items = page.items().stream().map(row -> InterviewResult.summary(row, snapshots.get(row.roundId()),
-                slots.getOrDefault(row.id(), List.of()), now)).toList();
+                slots.getOrDefault(row.id(), List.of()), now, rechecking.contains(row.id()))).toList();
         return new Slice<>(items, page.nextCursor());
     }
 
@@ -59,18 +66,20 @@ public class InterviewQuery {
         var row = views.active(viewer, id, null, 1).stream().findFirst()
                 .orElseThrow(() -> new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND));
         var now = clock.instant();
-        var academy = access.allowed(viewer.id(), List.of(row.parties()), now).get(id);
-        if (academy == null) throw new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND);
+        var permission = access.schedules(viewer.id(), List.of(row.parties()), now).get(id);
+        if (permission == null) throw new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND);
         var snapshot = views.snapshots(List.of(row.roundId())).get(row.roundId());
         var slots = views.slots(List.of(id)).getOrDefault(id, List.of());
-        var summary = InterviewResult.summary(row, snapshot, slots, now);
+        var summary = InterviewResult.summary(row, snapshot, slots, now, permission.underReview());
         var job = RecommendationResult.job(snapshot);
         var teacher = RecommendationResult.instructor(snapshot);
         var changes = views.conditionChanges(viewer, id, row.roundId());
         if (!viewer.owner()) return new InterviewResult.InstructorDetail(summary, job, teacher, changes);
 
+        // 기존 익명 조건은 유지하되 재검수 중에는 원장 화면에도 장소나 기본 주소를 불러오지 않는다.
+        if (permission.underReview()) return new InterviewResult.OwnerDetail(summary, job, teacher, null, changes);
         var venue = views.ownerVenue(viewer.id(), id);
-        if (venue == null) venue = academies.interviewAddress(viewer.id(), academy);
+        if (venue == null) venue = academies.interviewAddress(viewer.id(), permission.academyId());
         return new InterviewResult.OwnerDetail(summary, job, teacher, venue, changes);
     }
 }

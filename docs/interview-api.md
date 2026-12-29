@@ -62,6 +62,8 @@
       "awaitingOwnerConfirmation": false,
       "confirmedAt": null,
       "canReviewDisclosure": false,
+      "academyUnderReview": false,
+      "canCancel": true,
       "slots": []
     }
   ],
@@ -71,10 +73,14 @@
 
 | 화면에서 확인할 값 | 의미 |
 | --- | --- |
-| `SCHEDULING`과 빈 `slots` | 아직 후보를 제시하지 않았다. 원장은 새 후보를 입력할 수 있다. |
+| `academyUnderReview` | 재검수 대기 또는 보완 요청 중이면 참이다. 익명 조건은 유지하고 장소는 조회하지 않는다. 원장 응답의 `venue`는 `null`이고 강사에게는 해당 필드가 없다. |
+| `canCancel` | 조율 중이거나 확정 일정 시작 전이면 재검수 중에도 양측이 취소할 수 있다. |
+| `SCHEDULING`과 빈 `slots` | 아직 후보를 제시하지 않았다. 재검수 중에는 후보 입력을 열지 않는다. |
 | `available` | 조율 중에 유효한 선택이 없고 현재 시각이 해당 후보 시작 전이면 참이다. |
 | `needsProposal` | 조율 중이며 아직 제시하지 않았거나 모든 후보가 만료됐다. 원장에게 입력 화면을 열어 준다. |
 | `CONFIRMED` | 일정이 확정되어 추가 제시와 선택을 할 수 없다. `selectedSlotId`와 같은 후보가 확정 일정이다. |
+
+재검수 중에도 기존 추천은 원래 기한 안에 응답할 수 있다. 양측이 희망하면 조율 대기 일정이 생긴다. 재승인 전까지 `needsProposal`, `available`, `awaitingOwnerConfirmation`, `canReviewDisclosure`는 거짓이다. 기존 선택과 확정 시각은 보존한다. 후보 제시·선택·확정, 재조율과 정보 공개 요청은 404로 거절한다. 취소는 기존 회차·상태·선택을 그대로 확인한다. 재승인해도 종료된 공개 동의는 복구하지 않는다.
 
 취소·종료한 면접과 조회 자격을 잃은 면접은 목록에서 빠진다. 양측의 계정 상태, 제재, 양방향 차단, 학원 승인·소유권, 강사의 학원 제외를 다시 확인한다.
 
@@ -127,6 +133,8 @@
     "awaitingOwnerConfirmation": false,
     "confirmedAt": null,
     "canReviewDisclosure": false,
+    "academyUnderReview": false,
+    "canCancel": true,
     "slots": [
       {
         "id": "ca9e1b30-0e3b-4757-9d20-ee913ddccced",

@@ -31,8 +31,18 @@ class InterviewLock {
     /** 같은 트랜잭션에서만 사용할 현재 일정과 소유 학원이다. */
     record Locked(Current current, InterviewSchedule schedule, UUID academy) {}
 
-    /** 제3자를 먼저 거른 뒤 잠금 대기 중의 취소·재추천과 자격 변경을 검사한다. */
+    /** 일정 조율과 정보 공개는 현재 승인된 학원에만 허용한다. */
     public Locked acquire(CurrentUser user, UUID id) {
+        return acquire(user, id, false);
+    }
+
+    /** 기존 약속 취소에 한해 학원 재검수 중에도 양쪽의 참여 자격을 확인한다. */
+    public Locked forCancellation(CurrentUser user, UUID id) {
+        return acquire(user, id, true);
+    }
+
+    /** 제3자를 먼저 거른 뒤 잠금 대기 중의 취소·재추천과 자격 변경을 검사한다. */
+    private Locked acquire(CurrentUser user, UUID id, boolean cancellation) {
         if (!"OWNER".equals(user.role()) && !"INSTRUCTOR".equals(user.role())) {
             throw new BusinessException(CommonErrorCode.AUTH_FORBIDDEN);
         }
@@ -43,10 +53,12 @@ class InterviewLock {
                 .orElseThrow(() -> new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND));
         var match = current.match();
         user.require(user.id().equals(match.owner()) ? "OWNER" : "INSTRUCTOR");
-        var academy = access.approvedAcademy(match, clock.instant());
-        if (academy == null) throw new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND);
+        var permission = access.scheduleAccess(match, clock.instant());
+        if (permission == null || (permission.underReview() && !cancellation)) {
+            throw new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND);
+        }
         var schedule = schedules.current(id)
                 .orElseThrow(() -> new BusinessException(CommonErrorCode.STATE_CONFLICT));
-        return new Locked(current, schedule, academy);
+        return new Locked(current, schedule, permission.academyId());
     }
 }
