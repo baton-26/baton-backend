@@ -1,9 +1,11 @@
 package baton.batonback.academy.infrastructure.query;
 
+import baton.batonback.academy.api.PendingVerifications;
 import baton.batonback.academy.application.query.AcademyLists;
 import baton.batonback.academy.domain.ReviewStatus;
 import baton.batonback.shared.Slice;
 import jakarta.persistence.EntityManager;
+import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
@@ -11,7 +13,7 @@ import org.springframework.stereotype.Repository;
 /** 각 목록에서 화면에 필요한 칸만 읽는다. */
 @Repository
 @RequiredArgsConstructor
-class JpaAcademyLists implements AcademyLists {
+class JpaAcademyLists implements AcademyLists, PendingVerifications {
 
     private final EntityManager em;
 
@@ -64,5 +66,17 @@ class JpaAcademyLists implements AcademyLists {
             query.setParameter("cursor", cursor);
         }
         return Slice.from(query.setMaxResults(Slice.limit(size)).getResultList(), size, Outcome::id);
+    }
+
+    /** 신청자와 제출 서류를 제외한 학원 검수 대기열을 조회한다. */
+    @Override
+    public List<Verification> pendingVerifications(UUID after, int limit) {
+        String cursor = after == null ? "" : " and v.id > :after";
+        var query = em.createQuery("""
+                select v.id, v.submittedAt from VerificationJpaEntity v
+                where v.kind = 'ACADEMY' and v.status = PENDING
+                """ + cursor + " order by v.id", Verification.class).setMaxResults(limit);
+        if (after != null) query.setParameter("after", after);
+        return query.getResultList();
     }
 }

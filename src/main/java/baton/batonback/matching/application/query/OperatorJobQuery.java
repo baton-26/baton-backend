@@ -72,6 +72,11 @@ public class OperatorJobQuery {
         return Slice.from(result, size, Summary::id);
     }
 
+    /** 전체 업무 집계가 공고 목록과 같은 승인·마감·추천 기준을 사용하게 한다. */
+    List<Summary> openBatch(UUID after, Instant now, int limit) {
+        return summarize(jobs.open(null, after, now, limit));
+    }
+
     /** 운영자의 상세 열람만 감사하고 추천을 만들거나 공고를 수정하지 않는다. */
     @Transactional(isolation = Isolation.REPEATABLE_READ)
     public Detail detail(CurrentUser user, UUID id) {
