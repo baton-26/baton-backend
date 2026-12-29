@@ -42,6 +42,7 @@ public class OperatorNoticeQuery {
         }
         var pair = interviews.parties(target.id()).orElse(null);
         if (pair == null || (!user.id().equals(pair.owner()) && !user.id().equals(pair.instructor()))) return false;
-        return access.allowed(user.id(), List.of(pair), clock.instant()).containsKey(target.id());
+        var permission = access.schedules(user.id(), List.of(pair), clock.instant()).get(target.id());
+        return permission != null && !permission.underReview();
     }
 }

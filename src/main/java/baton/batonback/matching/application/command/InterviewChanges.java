@@ -53,7 +53,7 @@ public class InterviewChanges {
 
     /** 면접과 매칭을 함께 종료하고 커밋 뒤에만 빈자리 보충을 시작한다. */
     public Result cancel(CurrentUser user, UUID id, Seen seen) {
-        var locked = lock.acquire(user, id);
+        var locked = lock.forCancellation(user, id);
         var schedule = locked.schedule();
         var match = locked.current().match();
         var now = clock.instant().truncatedTo(ChronoUnit.MICROS);

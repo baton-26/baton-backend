@@ -140,14 +140,47 @@ class InterviewApiTests extends InterviewSupport {
                 .andExpect(jsonPath("$.nextCursor").isEmpty());
     }
 
-    /** 차단과 재검수 상태는 이미 성사된 면접의 조회와 후보 제시에도 적용한다. */
+    /** 재검수 중 양측은 기존 일정을 볼 수 있지만 조율과 정보 공개는 재승인까지 중지한다. */
+    @Test
+    void showsAnonymousScheduleOnlyDuringReview() throws Exception {
+        var slot = proposals.propose(owner, id, 1, times, VENUE).slotIds().getFirst();
+        for (var review : List.of("PENDING", "SUPPLEMENT_REQUESTED")) {
+            db.update("update academy set verification_status=? where id=?", review, academy);
+            for (String token : List.of(bearer(owner.id()), bearer(teacher))) {
+                read(token, PATH).andExpect(jsonPath("$.items[0].academyUnderReview").value(true))
+                        .andExpect(jsonPath("$.items[0].canCancel").value(true))
+                        .andExpect(jsonPath("$.items[0].slots[0].available").value(false));
+                read(token, PATH + "/" + id).andExpect(status().isOk())
+                        .andExpect(jsonPath("$.summary.academyUnderReview").value(true))
+                        .andExpect(jsonPath("$.summary.canReviewDisclosure").value(false))
+                        .andExpect(jsonPath("$.summary.needsProposal").value(false))
+                        .andExpect(jsonPath("$.summary.slots[0].id").value(slot.toString()))
+                        .andExpect(jsonPath("$.venue").doesNotExist())
+                        .andExpect(jsonPath("$.job.workType").value("REGULAR"))
+                        .andExpect(jsonPath("$.instructor.minimumPay").value(29000))
+                        .andExpect(jsonPath("$.conditionChanges").isArray())
+                        .andExpect(jsonPath("$.phone").doesNotHaveJsonPath());
+            }
+            read(bearer(member("INSTRUCTOR")), PATH + "/" + id).andExpect(status().isNotFound());
+            send(bearer(owner.id()), body(times)).andExpect(status().isNotFound());
+            decision(teacher, "select-slot", choice(1, slot)).andExpect(status().isNotFound());
+        }
+        db.update("update academy set verification_status='APPROVED' where id=?", academy);
+        read(bearer(owner.id()), PATH + "/" + id).andExpect(jsonPath("$.venue").value(VENUE))
+                .andExpect(jsonPath("$.summary.academyUnderReview").value(false));
+        decision(teacher, "select-slot", choice(1, slot)).andExpect(status().isOk());
+        db.update("update academy set verification_status='PENDING' where id=?", academy);
+        decision(owner.id(), "confirm", choice(1, slot)).andExpect(status().isNotFound());
+    }
+
+    /** 차단·제외·반려가 있으면 재검수 중 일정 조회 예외를 적용하지 않는다. */
     @Test
     void checksCurrentApprovalAndBothDirectionsOfBlocking() throws Exception {
         var token = bearer(owner.id());
         var other = bearer(teacher);
-        db.update("update academy set verification_status='PENDING' where id=?", academy);
+        db.update("update academy set verification_status='REJECTED' where id=?", academy);
         assertHidden(token, other);
-        db.update("update academy set verification_status='APPROVED' where id=?", academy);
+        db.update("update academy set verification_status='PENDING' where id=?", academy);
         for (boolean byTeacher : List.of(true, false)) {
             var block = UUID.randomUUID();
             db.update("insert into account_block(id,blocker_id,blocked_id,started_at) values (?,?,?,now())",

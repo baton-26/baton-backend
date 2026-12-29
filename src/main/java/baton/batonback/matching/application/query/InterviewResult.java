@@ -22,7 +22,17 @@ public final class InterviewResult {
     public record Summary(UUID id, int matchNo, Instant matchedAt, String state, int scheduleVersion,
             String workRegionId, List<String> subjects, List<String> grades, boolean needsProposal,
             List<Candidate> slots, UUID selectedSlotId, boolean awaitingOwnerConfirmation,
-            Instant confirmedAt, boolean canReviewDisclosure) {}
+            Instant confirmedAt, boolean canReviewDisclosure, boolean academyUnderReview, boolean canCancel) {
+
+        /** 재검수 중에는 기존 선택과 시간을 보존하되 다음 단계로 진행하는 버튼은 비활성화한다. */
+        public Summary {
+            if (academyUnderReview) {
+                needsProposal = false;
+                awaitingOwnerConfirmation = false;
+                canReviewDisclosure = false;
+            }
+        }
+    }
 
     /** 상세 응답은 인증된 역할에 따라 결정한다. */
     public sealed interface Detail permits InstructorDetail, OwnerDetail {}
@@ -43,16 +53,18 @@ public final class InterviewResult {
     }
 
     /** 일정 제시와 같은 기준으로 조회 시점에 만료 여부를 계산한다. */
-    static Summary summary(Row row, AnonymousSnapshot snapshot, List<InterviewSchedule.Slot> slots, Instant now) {
+    static Summary summary(Row row, AnonymousSnapshot snapshot, List<InterviewSchedule.Slot> slots,
+            Instant now, boolean underReview) {
         var schedule = new InterviewSchedule(row.state(), row.version(), null, slots,
                 row.selectedSlotId(), row.instructorConfirmedAt(), row.ownerConfirmedAt(), row.firstConfirmedAt());
         var selected = schedule.effectiveSelection(now);
         boolean scheduling = "SCHEDULING".equals(row.state());
         var times = schedule.slots().stream().map(slot -> new Candidate(slot.id(), slot.time().startAt(),
-                slot.time().endAt(), scheduling && selected == null && slot.upcoming(now))).toList();
+                slot.time().endAt(), !underReview && scheduling && selected == null && slot.upcoming(now))).toList();
         var job = snapshot.offer();
         return new Summary(row.id(), row.matchNo(), row.matchedAt(), row.state(), row.version(),
                 job.region(), job.subjects(), job.grades(), schedule.needsProposal(now), times, selected, scheduling && selected != null,
-                row.ownerConfirmedAt(), "CONFIRMED".equals(row.state()) && !"UNDER_REVIEW".equals(row.hiringOutcome()));
+                row.ownerConfirmedAt(), "CONFIRMED".equals(row.state()) && !"UNDER_REVIEW".equals(row.hiringOutcome()),
+                underReview, schedule.canCancel(now));
     }
 }
