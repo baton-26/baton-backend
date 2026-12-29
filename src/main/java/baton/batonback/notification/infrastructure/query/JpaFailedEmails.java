@@ -1,5 +1,6 @@
 package baton.batonback.notification.infrastructure.query;
 
+import baton.batonback.notification.api.FailedDeliveries;
 import baton.batonback.notification.application.query.FailedEmails;
 import baton.batonback.notification.domain.delivery.EmailDelivery.Failure;
 import baton.batonback.notification.domain.inbox.NotificationKind;
@@ -7,6 +8,7 @@ import baton.batonback.platform.CurrentUser;
 import baton.batonback.shared.Slice;
 import jakarta.persistence.EntityManager;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
@@ -15,7 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 /** 수신자 정보와 업무 원문을 제외한 발송·알림 두 행의 최소 열만 결합한다. */
 @Repository
 @RequiredArgsConstructor
-class JpaFailedEmails implements FailedEmails {
+class JpaFailedEmails implements FailedEmails, FailedDeliveries {
 
     private final EntityManager em;
 
@@ -47,5 +49,26 @@ class JpaFailedEmails implements FailedEmails {
                 .setMaxResults(limit);
         if (cursor != null) query.setParameter("cursor", cursor);
         return Slice.from(query.getResultList().stream().map(Row::item).toList(), size, Item::id);
+    }
+
+    /** 저장소에 남은 공급자 응답을 알림 모듈 밖으로 내보내지 않는다. */
+    private record FailureRow(UUID id, Instant failedAt, String code) {
+
+        /** 발송 실패 상세와 같은 기준으로 알 수 없는 값을 UNCLASSIFIED로 바꾼다. */
+        Delivery summary() {
+            return new Delivery(id, failedAt, Failure.from(code).name());
+        }
+    }
+
+    /** 통합 현황에 필요한 발송 번호와 시각, 정해진 오류 코드만 조회한다. */
+    @Override
+    public List<Delivery> failedDeliveries(UUID after, int limit) {
+        String cursor = after == null ? "" : " and d.id > :after";
+        var query = em.createQuery("""
+                select d.id, d.updatedAt, d.lastErrorCode from EmailDeliveryJpaEntity d
+                where d.channel = 'EMAIL' and d.deliveryState = FAILED
+                """ + cursor + " order by d.id", FailureRow.class).setMaxResults(limit);
+        if (after != null) query.setParameter("after", after);
+        return query.getResultList().stream().map(FailureRow::summary).toList();
     }
 }
