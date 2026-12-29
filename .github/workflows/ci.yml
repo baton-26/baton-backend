@@ -21,9 +21,13 @@ jobs:
           python3 -B infra/scripts/backup/test_backup.py
           python3 -B infra/scripts/monitoring/test_collector.py
           python3 -B infra/scripts/backup/test_check_release.py
+          python3 -B infra/scripts/migrations/test_migrations.py
+          bash infra/scripts/tests/check-migration-rollout.sh
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v6
       - run: ./gradlew build
+      - name: 격리 PostgreSQL에서 배포 JAR과 마이그레이션 결과 대조
+        run: bash infra/scripts/tests/check-migrations.sh

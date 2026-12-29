@@ -72,7 +72,7 @@ jobs:
           role-arn: ${{ vars.BATON_BACKUP_CHECK_ROLE_ARN }}
           instance-id: ${{ vars.BATON_INSTANCE_ID }}
 
-      - name: 서버 교체와 최종 결과 확인
+      - name: 서버 교체와 운영 DB 마이그레이션 결과 확인
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -88,21 +88,6 @@ jobs:
             --timeout-seconds 60 --comment "baton-backend-$GITHUB_RUN_ID" \
             --query Command.CommandId --output text)
           echo "SSM command ID $id"
-          # 명령 전파 지연만 재시도한다. 서버 출력과 비밀값은 Actions 로그에 복사하지 않는다.
-          deadline=$((SECONDS + 1320))
-          while (( SECONDS < deadline )); do
-            if status=$(aws ssm get-command-invocation --instance-id "$INSTANCE_ID" \
-                --command-id "$id" --query Status --output text 2>&1); then
-              case "$status" in
-                Success) echo "배포 검증 통과 $GITHUB_SHA"; exit 0 ;;
-                Pending|InProgress|Delayed|Cancelling) ;;
-                *) echo "::error::배포 실패($status). SSM에서 복귀 결과를 확인하세요."; exit 1 ;;
-              esac
-            elif [[ "$status" != *InvocationDoesNotExist* ]]; then
-              echo "::error::SSM 실행 결과를 조회하지 못했습니다."
-              exit 1
-            fi
-            sleep 5
-          done
-          echo "::error::SSM 최종 결과 대기 시간이 초과됐습니다."
-          exit 1
+          # SSM 성공과 해당 SHA의 전체 이력 대조가 모두 필요하다. 서버 출력은 그대로 전송하지 않는다.
+          python3 -B infra/scripts/migrations/report.py "$id"
+          echo "배포 검증 통과 $GITHUB_SHA"
