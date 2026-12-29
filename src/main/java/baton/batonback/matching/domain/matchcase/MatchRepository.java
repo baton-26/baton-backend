@@ -37,7 +37,7 @@ public interface MatchRepository {
     void apply(MatchCase.Current current, MatchCase.Change change, Instant now);
 
     /** 신규 조합이나 매칭 번호가 중복되면 false를 반환한다. */
-    boolean save(Recommendation recommendation, boolean first);
+    boolean save(Recommendation recommendation, boolean first, UUID operator);
 
     /** 학원 제외 시 종료할 진행 건이나 유효한 동의가 남은 채용 건의 식별자다. */
     record Ongoing(UUID id, UUID job) {}
