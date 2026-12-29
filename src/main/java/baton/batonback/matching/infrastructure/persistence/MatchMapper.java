@@ -4,6 +4,7 @@ import baton.batonback.matching.domain.matchcase.Hiring;
 import baton.batonback.matching.domain.matchcase.MatchCase;
 import baton.batonback.matching.domain.matchcase.MatchCase.Recommendation;
 import java.time.Instant;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
@@ -22,11 +23,11 @@ class MatchMapper {
     }
 
     /** 재추천될 때 첫 추천의 번호와 생성 시각을 보존한다. */
-    void reopen(MatchCaseJpaEntity row, Recommendation next) {
+    void reopen(MatchCaseJpaEntity row, Recommendation next, UUID operator) {
         row.state = next.match().state();
         row.updatedAt = next.round().window().sentAt();
-        row.source = "SERVER";
-        row.createdBy = null;
+        row.source = operator == null ? "SERVER" : "OPERATOR";
+        row.createdBy = operator;
         row.closeReason = null;
         row.closedAt = null;
     }
