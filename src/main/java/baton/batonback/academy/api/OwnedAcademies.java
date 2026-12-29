@@ -1,6 +1,7 @@
 package baton.batonback.academy.api;
 
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
 
@@ -12,6 +13,9 @@ public interface OwnedAcademies {
 
     /** 공고 조회 범위를 결정할 때 사용하는 학원 ID만 반환한다. */
     List<UUID> idsOf(UUID ownerId);
+
+    /** 활성 원장이 운영하며 기존 공개 공고를 유지할 수 있는 학원만 일괄 확인한다. */
+    Set<UUID> boardEligible(List<UUID> academyIds);
 
     /** 모집 자동 중지 알림의 수신자만 찾는다. 학원명과 연락처는 조회하지 않는다. */
     UUID ownerOf(UUID academyId);

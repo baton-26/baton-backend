@@ -4,6 +4,8 @@
 
 [공통 인증·오류 규칙](convention/api-convention.md), [초안 저장](sequence/03-jobs/01-job-draft.md), [모집 관리](sequence/03-jobs/04-job-status.md)를 따른다. 웹은 로그인 쿠키와 변경 요청의 CSRF 헤더를, 앱은 Bearer 인증을 사용한다.
 
+익명 공개 목록과 상세는 [공고 게시판 조회 API](job-board-api.md)에서 제공한다. 이 문서의 관리 경로는 소유 원장만 사용할 수 있다.
+
 ## 요청
 
 기본 경로는 `/api/v1/job-requests`다. 주소에는 공고의 UUID인 `id`를 사용한다.

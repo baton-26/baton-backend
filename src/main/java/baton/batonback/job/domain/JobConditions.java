@@ -38,6 +38,12 @@ public record JobConditions(List<String> subjects, String otherSubjectName, List
         adjustments = adjustments == null ? Map.of() : Map.copyOf(adjustments);
     }
 
+    /** 게시판 필터와 공고 작성에 같은 과목·수강 대상 코드를 사용한다. */
+    public static void validateBoardCodes(String subject, String grade) {
+        JobChecks.require(subject == null || SUBJECTS.contains(subject), "subject");
+        JobChecks.require(grade == null || GRADES.contains(grade), "grade");
+    }
+
     /** 학원만 고른 채 첫 저장을 허용한다. */
     public static JobConditions empty() {
         return new JobConditions(null, null, null, null, null, null, null, null,

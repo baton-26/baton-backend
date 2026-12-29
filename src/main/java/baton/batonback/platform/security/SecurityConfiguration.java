@@ -8,6 +8,7 @@ import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.web.util.WebUtils;
 
 import java.util.Set;
+import java.util.regex.Pattern;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -27,6 +28,9 @@ public class SecurityConfiguration {
 
     /** 컨테이너의 상태 검사가 호출하는 주소다. Nginx가 외부 요청을 막으므로 서버 안에서만 닿는다. */
     private static final String HEALTH_PATH = "/actuator/health";
+
+    // 게시판만 비회원 접근과 선택적 로그인을 함께 지원한다. 관리용 공고 주소와 구분한다.
+    private static final Pattern BOARD = Pattern.compile("/api/v1/public-jobs(?:/[0-9]+)?");
 
     /** 이메일 가입 주소다. 가입은 로그인하기 전에 쓰는 기능이라 POST만 로그인 없이 연다. */
     private static final String SIGN_UP_PATH = "/api/v1/accounts";
@@ -49,7 +53,7 @@ public class SecurityConfiguration {
             "/api/v1/auth/logout", "/api/v1/app/auth/logout",
             "/api/v1/password-resets", "/api/v1/password-resets/confirm");
 
-    /** 토큰 필터와 인가 설정은 동일한 공개 경로만 허용한다. */
+    /** 토큰 검사를 건너뛸 경로다. 로그인 여부로 표시 범위가 달라지는 게시판은 제외한다. */
     static boolean isPublic(HttpServletRequest request) {
         String path = request.getRequestURI();
         return switch (request.getMethod()) {
@@ -58,6 +62,11 @@ public class SecurityConfiguration {
             case "POST" -> PUBLIC_POSTS.contains(path) || SOCIAL_POSTS.contains(path);
             default -> false;
         };
+    }
+
+    /** 인증 정보가 있다면 AccessFilter가 먼저 검증한 뒤 게시판 읽기만 허용한다. */
+    private static boolean isBoardRead(HttpServletRequest request) {
+        return "GET".equals(request.getMethod()) && BOARD.matcher(request.getRequestURI()).matches();
     }
 
     /** 로그인 자체와 브라우저의 자동 인증 정보가 쓰이는 모든 변경 요청을 보호한다. */
@@ -98,6 +107,7 @@ public class SecurityConfiguration {
                         // 밖에서 오류 주소를 직접 호출하는 요청은 여기에 해당하지 않아 아래 규칙으로 막힌다.
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(SecurityConfiguration::isPublic).permitAll()
+                        .requestMatchers(SecurityConfiguration::isBoardRead).permitAll()
                         .requestMatchers("/actuator/**").denyAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(handling -> handling
