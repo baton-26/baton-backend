@@ -4,6 +4,8 @@
 
 [공통 인증·오류 규칙](convention/api-convention.md), [초안 저장](sequence/03-jobs/01-job-draft.md), [모집 관리](sequence/03-jobs/04-job-status.md)를 따른다. 웹은 로그인 쿠키와 변경 요청의 CSRF 헤더를, 앱은 Bearer 인증을 사용한다.
 
+익명 공개 목록과 상세는 [공고 게시판 조회 API](job-board-api.md)에서 제공한다. 이 문서의 관리 경로는 소유 원장만 사용할 수 있다.
+
 ## 요청
 
 기본 경로는 `/api/v1/job-requests`다. 주소에는 공고의 UUID인 `id`를 사용한다.
@@ -138,4 +140,6 @@
 
 ## 채용 보고와 함께 모집 종료
 
-[면접 결과 보고](interview-api.md#채용-결과)에서 해당 원장이 모집 종료를 직접 선택한 경우에만 공고 상세의 `rowVersion`을 함께 제출한다. 기존 모집 종료와 같은 상태·버전 검사를 거쳐 한 번만 `CLOSED` 이력을 추가한다. 다른 추천과 면접은 유지한다. 운영자 대리 보고, 미채용 결과, 강사 확인이나 이의 처리로는 모집 상태를 변경하지 않는다.
+원장은 [채용 결과](interview-api.md#채용-결과)의 `jobRequestId`로 `GET /api/v1/job-requests/{id}`를 조회한다. 모집 중·중지 공고의 종료를 직접 선택한 경우에만 채용 보고에 `closeJob: true`와 공고 상세의 `rowVersion`을 `jobVersion`으로 제출한다. 조건 버전인 `conditionVersion`은 사용하지 않는다.
+
+별도 종료 요청 없이 채용 보고와 공고 종료를 함께 저장한다. 기존 모집 종료와 같은 상태·버전 검사를 거쳐 한 번만 `CLOSED` 이력을 추가한다. 다른 추천과 면접은 유지한다. 운영자 대리 보고, 미채용 결과, 강사 확인이나 이의 처리로는 모집 상태를 변경하지 않는다.

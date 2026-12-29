@@ -33,6 +33,12 @@ public interface InterviewViews {
     /** 상세 요청은 매칭 번호를 지정하고 목록은 기준점 다음부터 읽는다. */
     List<Row> active(Viewer viewer, UUID id, Cursor after, int limit);
 
+    /** 신고에 필요한 성사 회차와 화면 표시용 익명 번호만 보낸다. */
+    record ReportTarget(UUID caseId, UUID roundId, int matchNo, Instant matchedAt) {}
+
+    /** 면접이 끝나거나 같은 상대와 다시 매칭돼도 과거 성사 회차는 별개로 찾는다. */
+    List<ReportTarget> reportTargets(Viewer viewer, Cursor after, int limit);
+
     /** 신고한 회차의 양측 조건 버전이다. */
     record Versions(int job, int instructor) {}
 

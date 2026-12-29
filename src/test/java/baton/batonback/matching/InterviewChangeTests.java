@@ -61,6 +61,33 @@ class InterviewChangeTests extends InterviewSupport {
         assertThat(batch.fill(job)).isZero();
     }
 
+    /** 재검수 중 확정된 면접도 강사가 한 번만 취소할 수 있고 재조율은 불가능하다. */
+    @Test
+    void cancelsConfirmedDuringReviewWithoutAllowingOtherChanges() throws Exception {
+        var slot = confirmInterview();
+        db.update("update academy set verification_status='PENDING' where id=?", academy);
+        decision(teacher, "reschedule", confirmed(slot)).andExpect(status().isNotFound());
+        decision(member("INSTRUCTOR"), "cancel", confirmed(slot)).andExpect(status().isNotFound());
+        decision(teacher, "cancel", confirmed(UUID.randomUUID())).andExpect(status().isConflict());
+        for (int i = 0; i < 2; i++) {
+            decision(teacher, "cancel", confirmed(slot)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.state").value("CANCELLED"));
+        }
+        assertThat(count("select count(*) from audit_event where target_id=? and action='CANCEL'")).isOne();
+        assertThat(count("select count(*) from progress_event where case_id=? and event_type='INTERVIEW_CANCELLED'")).isOne();
+        assertThat(db.queryForList("select recipient_id from notification where case_id=? and kind='INTERVIEW_CANCELLED'",
+                UUID.class, id)).containsExactly(owner.id());
+    }
+
+    /** 보완 요청 시 원장도 조율 중인 일정을 취소할 수 있다. */
+    @Test
+    void ownerCanCancelWhileSupplementIsRequired() throws Exception {
+        db.update("update academy set verification_status='SUPPLEMENT_REQUESTED' where id=?", academy);
+        decision(owner.id(), "cancel", """
+                {"scheduleVersion":1,"state":"SCHEDULING","selectedSlotId":null}
+                """).andExpect(status().isOk()).andExpect(jsonPath("$.state").value("CANCELLED"));
+    }
+
     /** 선택 뒤의 재조율과 최종 확인이 동시에 성공할 수 없다. */
     @Test
     void onlyOneDecisionWinsForTheSameSelection() throws Exception {

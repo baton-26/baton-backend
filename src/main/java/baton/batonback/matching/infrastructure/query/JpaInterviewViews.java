@@ -27,6 +27,21 @@ class JpaInterviewViews implements InterviewViews {
     private final EntityManager em;
     private final JsonMapper json;
 
+    /** 현재 면접 행이 교체된 뒤에도 당시 양측이 희망한 회차를 정확히 지목할 수 있다. */
+    @Override
+    public List<ReportTarget> reportTargets(Viewer viewer, Cursor after, int limit) {
+        String cursor = after == null ? "" : " and (r.closedAt, r.id) < (:time, :round)";
+        var query = em.createQuery("""
+                select m.id, r.id, m.matchNo, r.closedAt
+                from MatchRoundJpaEntity r join MatchCaseJpaEntity m on m.id = r.caseId
+                where %s = :viewer and r.outcome = 'MATCHED' and r.closedAt is not null
+                  and r.ownerIntent = 'WANT' and r.instructorIntent = 'WANT'
+                """.formatted(party(viewer)) + cursor + " order by r.closedAt desc, r.id desc", ReportTarget.class)
+                .setParameter("viewer", viewer.id()).setMaxResults(limit);
+        if (after != null) query.setParameter("time", after.matchedAt()).setParameter("round", after.roundId());
+        return query.getResultList();
+    }
+
     /** 현재 버전이 아닌 신고자가 지목한 추천 회차의 두 버전을 읽는다. */
     @Override
     public Optional<Versions> versions(UUID caseId, UUID roundId) {

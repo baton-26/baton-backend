@@ -30,6 +30,7 @@ class JpaRecommendationAcademies implements RecommendationAcademies {
         String phone = (String) row[4];
         if (name == null || name.isBlank() || district == null) return Optional.empty();
         return Optional.of(new School((UUID) row[0], row[1] == ReviewStatus.APPROVED,
+                row[1] == ReviewStatus.PENDING || row[1] == ReviewStatus.SUPPLEMENT_REQUESTED,
                 (other, area) -> name.equals(other) && district.equals(area),
                 number -> phone != null && !phone.isBlank() && phone.equals(number)));
     }

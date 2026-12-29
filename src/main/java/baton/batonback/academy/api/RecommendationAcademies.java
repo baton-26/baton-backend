@@ -12,6 +12,6 @@ public interface RecommendationAcademies {
     Optional<School> find(UUID academyId);
 
     /** 학원명은 소재 시군구까지 같아야 하고, 연락처는 단독으로 대조한다. */
-    record School(UUID owner, boolean approved, BiPredicate<String, String> sameNameAndDistrict,
+    record School(UUID owner, boolean approved, boolean reviewPending, BiPredicate<String, String> sameNameAndDistrict,
             Predicate<String> sameContact) {}
 }

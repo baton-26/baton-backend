@@ -72,6 +72,7 @@ class HiringDecisionTests extends HiringSupport {
         answer(operator, Answer.CONFIRM).andExpect(status().isForbidden());
         for (int i = 0; i < 2; i++) {
             answer(teacher, Answer.DISPUTE).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.jobRequestId").doesNotHaveJsonPath())
                     .andExpect(jsonPath("$.status").value("UNDER_REVIEW"));
             mvc.perform(get(DISPUTES).header("Authorization", bearer(operator)))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.items").isArray());
@@ -91,7 +92,7 @@ class HiringDecisionTests extends HiringSupport {
         read(teacher, "/counterpart").andExpect(status().isNotFound());
         overdue();
         sweep.run();
-        assertThat(hiring.detail(owner, id).status()).isEqualTo(Status.UNDER_REVIEW);
+        assertThat(hiring.detail(owner, id).summary().status()).isEqualTo(Status.UNDER_REVIEW);
         assertThatThrownBy(() -> reports.report(owner, id, hire(false))).isInstanceOf(BusinessException.class);
     }
 
@@ -102,6 +103,7 @@ class HiringDecisionTests extends HiringSupport {
         reports.report(owner, id, hire(false));
         for (int retry = 0; retry < 2; retry++) {
             answer(teacher, Answer.CONFIRM).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.jobRequestId").doesNotHaveJsonPath())
                     .andExpect(jsonPath("$.status").value("HIRED")).andExpect(jsonPath("$.confirmedAt").exists());
         }
         assertThat(active()).isEqualTo(2);
@@ -122,17 +124,18 @@ class HiringDecisionTests extends HiringSupport {
         held();
         reports.report(owner, id, hire(false));
         overdue();
-        var before = hiring.detail(instructor(), id);
+        var before = hiring.detail(instructor(), id).summary();
         assertThat(before.status()).isEqualTo(Status.HIRED);
         assertThat(before.confirmDueAt()).isNull();
-        assertThat(hiring.list(owner, null, 10).items()).containsExactly(before);
+        assertThat(hiring.list(owner, null, 10).items()).singleElement()
+                .satisfies(item -> assertThat(item.summary()).isEqualTo(before));
         assertThat(count("select count(*) from match_case where id=? and hiring_confirmed_at is null")).isOne();
         answer(teacher, Answer.DISPUTE).andExpect(status().isConflict());
         assertThat(count("""
                 select count(*) from match_case where id=? and closed_at=hiring_confirm_due_at
                     and hiring_confirmed_at=hiring_confirm_due_at and hiring_disputed_at is null
                 """)).isOne();
-        assertThat(hiring.detail(owner, id)).isEqualTo(before);
+        assertThat(hiring.detail(owner, id).summary()).isEqualTo(before);
         assertThat(active()).isEqualTo(2);
     }
 
@@ -188,6 +191,7 @@ class HiringDecisionTests extends HiringSupport {
         resolve(operator, true, "UNDECIDED", GROUNDS).andExpect(status().isBadRequest());
         for (int retry = 0; retry < 2; retry++) {
             resolve(operator, true, "HIRED", GROUNDS).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.jobRequestId").doesNotHaveJsonPath())
                     .andExpect(jsonPath("$.status").value("HIRED")).andExpect(jsonPath("$.grounds").doesNotExist());
         }
         assertThat(count("""
@@ -242,7 +246,7 @@ class HiringDecisionTests extends HiringSupport {
         } finally {
             db.execute("alter table audit_event drop constraint fail_resolution");
         }
-        assertThat(hiring.detail(instructor(), id).status()).isEqualTo(Status.UNDER_REVIEW);
+        assertThat(hiring.detail(instructor(), id).summary().status()).isEqualTo(Status.UNDER_REVIEW);
         assertThat(notices("HIRING_DISPUTE_RESOLVED")).isZero();
         assertThat(count("select count(*) from progress_event where case_id=? and event_type='HIRING_DISPUTE_RESOLVED'"))
                 .isZero();
@@ -261,7 +265,7 @@ class HiringDecisionTests extends HiringSupport {
         } finally {
             db.execute("alter table notification drop constraint fail_dispute");
         }
-        assertThat(hiring.detail(instructor(), id).status()).isEqualTo(Status.AWAITING_CONFIRMATION);
+        assertThat(hiring.detail(instructor(), id).summary().status()).isEqualTo(Status.AWAITING_CONFIRMATION);
         assertThat(active()).isEqualTo(2);
     }
 
@@ -279,7 +283,7 @@ class HiringDecisionTests extends HiringSupport {
         assertThat(active()).isZero();
         assertThat(count("select count(*) from disclosure_consent where case_id=? and end_reason='ACADEMY_EXCLUDED'"))
                 .isEqualTo(2);
-        assertThat(hiring.detail(owner, id).status()).isEqualTo(Status.HIRED);
+        assertThat(hiring.detail(owner, id).summary().status()).isEqualTo(Status.HIRED);
     }
 
     /** 열람이 먼저였다면 이의 커밋 뒤의 다음 열람부터, 이의가 먼저였다면 즉시 거부한다. */
@@ -297,7 +301,7 @@ class HiringDecisionTests extends HiringSupport {
         assertThat(actions.getLast()).isTrue();
         assertThat(active()).isZero();
         read(owner.id(), "/counterpart").andExpect(status().isNotFound());
-        assertThat(hiring.detail(instructor(), id).status()).isEqualTo(Status.UNDER_REVIEW);
+        assertThat(hiring.detail(instructor(), id).summary().status()).isEqualTo(Status.UNDER_REVIEW);
     }
 
     /** 강사 확인과 이의가 동시에 오면 먼저 처리한 쪽의 공개 상태와 결과만 보존한다. */
@@ -309,7 +313,7 @@ class HiringDecisionTests extends HiringSupport {
                 () -> decisionsOnHiring.respond(instructor(), id, Answer.DISPUTE));
         assertThat(actions).containsExactlyInAnyOrder(true, false);
         boolean hired = actions.getFirst();
-        assertThat(hiring.detail(owner, id).status()).isEqualTo(hired ? Status.HIRED : Status.UNDER_REVIEW);
+        assertThat(hiring.detail(owner, id).summary().status()).isEqualTo(hired ? Status.HIRED : Status.UNDER_REVIEW);
         assertThat(active()).isEqualTo(hired ? 2 : 0);
         assertThat(notices("HIRING_CONFIRMED") + notices("HIRING_DISPUTED")).isOne();
     }

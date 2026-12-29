@@ -2,24 +2,42 @@ package baton.batonback.matching.application.query;
 
 import baton.batonback.matching.domain.matchcase.Hiring;
 import baton.batonback.matching.domain.matchcase.MatchCase;
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import java.time.Instant;
 import java.util.UUID;
 
-/** 당사자에게 보여 줄 채용 결과다. 상대 신원, 기록자와 운영 사유는 포함하지 않는다. */
-public record HiringResult(UUID id, int matchNo, Status status, Instant confirmDueAt, Instant confirmedAt,
-        String message) {
+/** 채용 결과에서 원장 본인의 공고 관리용 식별자와 공통 표시 정보를 분리한다. */
+public sealed interface HiringResult {
+
+    /** 역할에 관계없이 제공하는 매칭과 추천 회차, 채용 결과를 반환한다. */
+    Summary summary();
+
+    /** 강사와 대리 처리 운영자에게는 이 공통 결과만 반환한다. */
+    record Summary(UUID id, UUID roundId, int matchNo, Status status, Instant confirmDueAt, Instant confirmedAt,
+            String message) implements HiringResult {
+
+        /** 별도 포장 없이 공통 결과 자체를 제공한다. */
+        @Override
+        public Summary summary() {
+            return this;
+        }
+    }
+
+    /** 원장 응답도 기존 필드 위치를 유지하고 본인 공고의 ID만 추가한다. */
+    record Owner(@JsonUnwrapped Summary summary, UUID jobRequestId) implements HiringResult {}
 
     /** 면접 진행, 원장의 채용 보고, 강사의 확인과 운영자 검토를 구분한다. */
-    public enum Status { PENDING, UNDECIDED, AWAITING_CONFIRMATION, UNDER_REVIEW, HIRED, NOT_HIRED }
+    enum Status { PENDING, UNDECIDED, AWAITING_CONFIRMATION, UNDER_REVIEW, HIRED, NOT_HIRED }
 
     /** 저장 직후에도 조회와 동일한 표시 규칙을 사용한다. */
-    public static HiringResult of(MatchCase match, Hiring hiring, Instant now) {
-        return of(match.id(), match.number(), hiring.outcome(), hiring.dueAt(), hiring.confirmedAt(),
+    static Summary of(MatchCase.Current current, Hiring hiring, Instant now) {
+        var match = current.match();
+        return of(match.id(), current.roundId(), match.number(), hiring.outcome(), hiring.dueAt(), hiring.confirmedAt(),
                 hiring.disputedAt(), now);
     }
 
     /** 서비스 알림으로 들어왔을 때 표시할 확인 기한과 무응답 안내를 함께 제공한다. */
-    static HiringResult of(UUID id, int number, Hiring.Outcome outcome, Instant due, Instant confirmed,
+    static Summary of(UUID id, UUID roundId, int number, Hiring.Outcome outcome, Instant due, Instant confirmed,
             Instant disputed, Instant now) {
         // 정기 작업이 늦더라도 기한을 넘긴 채용 보고를 확인 대기로 표시하지 않는다.
         if (Hiring.expired(outcome, due, confirmed, disputed, now)) confirmed = due;
@@ -37,7 +55,7 @@ public record HiringResult(UUID id, int matchNo, Status status, Instant confirmD
             case HIRED -> "채용이 확정됐어요.";
             case NOT_HIRED -> "미채용으로 종료됐어요.";
         };
-        return new HiringResult(id, number, status, status == Status.AWAITING_CONFIRMATION ? due : null,
+        return new Summary(id, roundId, number, status, status == Status.AWAITING_CONFIRMATION ? due : null,
                 confirmed, message);
     }
 }

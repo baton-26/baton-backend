@@ -40,6 +40,16 @@ class RecommendationResponseTests extends RecommendationSupport {
         round = currentRound();
     }
 
+    /** 학원 재검수는 새 추천만 멈추고 이미 전송한 추천의 유효한 두 응답을 보존한다. */
+    @Test
+    void acceptsExistingResponsesDuringReverification() throws Exception {
+        db.update("update academy set verification_status='PENDING' where id=?", academy);
+        respond(bearer(owner.id()), round, "WANT").andExpect(status().isOk());
+        respond(bearer(teacher), round, "WANT").andExpect(status().isOk())
+                .andExpect(jsonPath("$.state").value("INTERVIEWING"));
+        assertThat(count("select count(*) from interview where case_id=? and state='SCHEDULING'")).isOne();
+    }
+
     /** 재추천은 기존 매칭에 새 회차를 연다. */
     private UUID currentRound() {
         return db.queryForObject("select id from match_round where case_id=? and closed_at is null", UUID.class, id);
