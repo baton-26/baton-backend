@@ -7,11 +7,13 @@ import baton.batonback.matching.domain.matchcase.Disclosure.End;
 import baton.batonback.matching.domain.matchcase.Hiring;
 import baton.batonback.matching.domain.matchcase.Hiring.Outcome;
 import baton.batonback.matching.domain.matchcase.HiringRecords;
+import baton.batonback.matching.domain.matchcase.MatchCase;
 import baton.batonback.notification.api.MatchNotifications;
 import baton.batonback.notification.api.MatchNotifications.InterviewNotice;
 import baton.batonback.platform.CurrentUser;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -53,7 +55,7 @@ public class HiringReports {
         if ((current.hiringOutcome() == input.outcome() || current.hiringOutcome() == Outcome.UNDER_REVIEW
                 && current.hiring().disputedAt() == null) && current.hiring().reviewedAt() == null
                 && records.repeated(id, user.id(), input)) {
-            return HiringResult.of(current, current.hiring(), now);
+            return result(user, current, current.hiring(), now);
         }
         if (period.isNegative() || period.isZero()) throw new IllegalStateException("확인 기한을 설정해야 합니다.");
         var next = current.report(locked.schedule(), input, user.id(), now, period);
@@ -70,6 +72,12 @@ public class HiringReports {
             notifications.interview(id, event, match.instructor(), InterviewNotice.NOT_HIRED, now);
         }
         if (current.hiringOutcome() == null && !input.closeJob()) events.publishEvent(new Vacancy(match.jobId()));
-        return HiringResult.of(current, next, now);
+        return result(user, current, next, now);
+    }
+
+    /** 최초 보고와 재전송 모두 소유권을 확인한 매칭의 공고만 원장에게 돌려준다. */
+    private HiringResult result(CurrentUser user, MatchCase.Current current, Hiring hiring, Instant now) {
+        var summary = HiringResult.of(current, hiring, now);
+        return "OWNER".equals(user.role()) ? new HiringResult.Owner(summary, current.match().jobId()) : summary;
     }
 }

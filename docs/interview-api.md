@@ -344,6 +344,13 @@
 
 `HELD`를 기록한 뒤부터 별도 결과 목록과 상세에서 확인한다. 목록은 매칭 ID 오름차순이다. `size`는 1~50이며 다음 페이지는 받은 `nextCursor`를 `cursor`로 전달한다. 강사와 원장 모두 상대 연락처·사유·기록자 없이 결과만 받는다.
 
+**원장의 공고 확인과 모집 종료 선택**
+
+1. 원장 본인의 결과 목록(`GET /api/v1/interviews/hiring-results`) 각 항목과 상세(`GET /api/v1/interviews/{id}/hiring-result`), 보고 응답에 `jobRequestId`(공고 UUID)가 포함된다. `id`는 매칭 ID, `roundId`는 추천 회차 ID다. 강사 응답과 운영자 대리 보고·이의 처리 응답에는 `jobRequestId` 필드가 없다.
+2. 원장이 채용을 선택하면 `GET /api/v1/job-requests/{jobRequestId}`로 [공고 상세](job-api.md#채용-보고와-함께-모집-종료)의 `status`와 `rowVersion`을 확인한다. `OPEN`·`PAUSED`일 때만 모집 종료 여부를 묻는다.
+3. `POST /api/v1/interviews/{id}/hiring-result`에 `outcome: HIRED`와 `closeJob`을 보낸다. 종료를 선택하면 `closeJob: true`와 함께 `rowVersion`을 `jobVersion`으로 보낸다. 모집을 유지하거나 이미 `CLOSED`이면 `closeJob: false`로 보내고 `jobVersion`은 생략한다.
+4. 서버는 매칭에 연결된 공고만 종료한다. 보고 요청에 공고 ID를 보내거나 공고 종료 API를 따로 호출하지 않는다. 공고 버전이 달라져 `409 STATE_CONFLICT`가 발생하면 보고와 종료가 모두 취소된다. 채용 결과와 공고를 다시 조회하고 원장의 선택을 다시 확인한다.
+
 **원장이 채용과 모집 종료를 함께 선택한 예**
 
 ```json
@@ -354,16 +361,17 @@
 }
 ```
 
-- 원장이 `HIRED`를 선택하면 `closeJob`을 명시한다. `true`일 때만 원장용 공고 상세의 `rowVersion`을 `jobVersion`으로 보낸다. 모집을 종료해도 다른 매칭은 유지한다. 같은 보고를 재전송하면 결과만 돌려준다. 버전 충돌 시 두 변경 모두 반영하지 않는다.
+- 모집을 종료해도 다른 매칭은 유지한다. 같은 보고를 재전송하면 기존 결과를 돌려주고 모집 종료 이력과 알림을 중복 생성하지 않는다.
 - 운영자 대리 보고는 모집을 닫을 수 없다. `NOT_HIRED`는 해당 매칭과 양측 동의만 종료한다. `UNDECIDED`이면 3일 후에도 그대로일 때 원장에게 한 번만 알린다.
 - `UNDECIDED`에서 채용·미채용으로 변경할 때만 `reason`(공백 제외 내용 필요, 최대 500자)을 함께 보낸다. 사유는 운영 이력에만 남긴다. 일반 보고로 이미 처리한 결과나 이의 확인 중인 건을 덮어쓸 수 없다.
 
-**보고 직후 결과 예**
+**원장의 보고 직후 응답 예**
 
 ```json
 {
   "id": "5faf8cf3-564f-44ce-8114-a99431fa1dce",
   "roundId": "bd835435-6ea5-435a-8318-f21700df294d",
+  "jobRequestId": "a22198c2-e3f5-4188-8f8e-bcf17e3c599f",
   "matchNo": 123456,
   "status": "AWAITING_CONFIRMATION",
   "confirmDueAt": "2026-12-24T06:00:00Z",
@@ -386,7 +394,7 @@
 
 ### 강사 응답
 
-`POST /api/v1/interviews/{id}/hiring-response`에서 해당 강사만 `CONFIRM`(확인) 또는 `DISPUTE`(이의)를 보낸다. 응답 모양은 [채용 결과](#채용-결과)와 같다.
+`POST /api/v1/interviews/{id}/hiring-response`에서 해당 강사만 `CONFIRM`(확인) 또는 `DISPUTE`(이의)를 보낸다. [채용 결과](#채용-결과)의 공통 필드만 반환하며 원장 전용 `jobRequestId`는 포함하지 않는다.
 
 ```json
 { "answer": "DISPUTE" }

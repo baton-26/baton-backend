@@ -10,12 +10,14 @@ import java.util.UUID;
 public interface HiringViews {
 
     /** 보고자·사유와 상대 개인정보는 애초에 조회하지 않는다. */
-    record Row(UUID id, UUID roundId, int number, String outcome, Instant due, Instant confirmed, Instant disputed) {
+    record Row(UUID id, UUID roundId, UUID jobRequestId, int number, String outcome, Instant due, Instant confirmed,
+            Instant disputed) {
 
-        /** 결과 미입력도 하나의 조회 가능한 상태다. */
-        HiringResult result(Instant now) {
-            return HiringResult.of(id, roundId, number, outcome == null ? null : Hiring.Outcome.valueOf(outcome),
+        /** 원장 본인의 결과에만 연결된 공고를 붙인다. 미입력 결과도 같은 규칙을 따른다. */
+        HiringResult result(Viewer viewer, Instant now) {
+            var summary = HiringResult.of(id, roundId, number, outcome == null ? null : Hiring.Outcome.valueOf(outcome),
                     due, confirmed, disputed, now);
+            return viewer.owner() ? new HiringResult.Owner(summary, jobRequestId) : summary;
         }
     }
 
