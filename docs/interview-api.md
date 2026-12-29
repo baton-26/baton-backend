@@ -31,7 +31,7 @@
 
 운영자는 [매칭 조회](operator-api.md#매칭과-면접)에서 대리 기록할 매칭과 현재 일정 회차·확정 후보를 찾는다. 저장 직전에는 이 API에서 다시 검증한다.
 
-`id`는 매칭 UUID다. `matchNo`는 화면에 표시할 익명 번호다. `scheduleVersion`은 이번 면접의 일정 회차로, 추천 회차와 독립적으로 바뀐다.
+`id`는 매칭 UUID다. 면접 목록 항목·상세의 `summary` 및 채용 결과 응답의 `roundId`는 해당 면접이 성사된 추천 회차 UUID다. [종료된 면접의 신고 대상 조회](safety-api.md#면접-신고-대상-조회)로 이전 회차도 확인할 수 있다. `matchNo`는 화면에 표시할 익명 번호다. `scheduleVersion`은 이번 면접의 일정 회차로, 추천 회차와 독립적으로 바뀐다.
 
 ## 조건을 바꾼 뒤
 
@@ -50,6 +50,7 @@
   "items": [
     {
       "id": "5faf8cf3-564f-44ce-8114-a99431fa1dce",
+      "roundId": "bd835435-6ea5-435a-8318-f21700df294d",
       "matchNo": 482131,
       "matchedAt": "2026-12-22T02:00:00Z",
       "state": "SCHEDULING",
@@ -115,6 +116,7 @@
 {
   "summary": {
     "id": "5faf8cf3-564f-44ce-8114-a99431fa1dce",
+    "roundId": "bd835435-6ea5-435a-8318-f21700df294d",
     "matchNo": 482131,
     "matchedAt": "2026-12-22T02:00:00Z",
     "state": "SCHEDULING",
@@ -353,6 +355,7 @@
 ```json
 {
   "id": "5faf8cf3-564f-44ce-8114-a99431fa1dce",
+  "roundId": "bd835435-6ea5-435a-8318-f21700df294d",
   "matchNo": 123456,
   "status": "AWAITING_CONFIRMATION",
   "confirmDueAt": "2026-12-24T06:00:00Z",

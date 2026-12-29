@@ -19,7 +19,7 @@ public final class InterviewResult {
     public record Candidate(UUID id, Instant startAt, Instant endAt, boolean available) {}
 
     /** 양측이 보는 목록에는 익명 조건과 현재 회차의 후보만 표시한다. */
-    public record Summary(UUID id, int matchNo, Instant matchedAt, String state, int scheduleVersion,
+    public record Summary(UUID id, UUID roundId, int matchNo, Instant matchedAt, String state, int scheduleVersion,
             String workRegionId, List<String> subjects, List<String> grades, boolean needsProposal,
             List<Candidate> slots, UUID selectedSlotId, boolean awaitingOwnerConfirmation,
             Instant confirmedAt, boolean canReviewDisclosure) {}
@@ -51,7 +51,7 @@ public final class InterviewResult {
         var times = schedule.slots().stream().map(slot -> new Candidate(slot.id(), slot.time().startAt(),
                 slot.time().endAt(), scheduling && selected == null && slot.upcoming(now))).toList();
         var job = snapshot.offer();
-        return new Summary(row.id(), row.matchNo(), row.matchedAt(), row.state(), row.version(),
+        return new Summary(row.id(), row.roundId(), row.matchNo(), row.matchedAt(), row.state(), row.version(),
                 job.region(), job.subjects(), job.grades(), schedule.needsProposal(now), times, selected, scheduling && selected != null,
                 row.ownerConfirmedAt(), "CONFIRMED".equals(row.state()) && !"UNDER_REVIEW".equals(row.hiringOutcome()));
     }
