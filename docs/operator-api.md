@@ -91,3 +91,15 @@
 ```
 
 작성 시각과 이력 UUID 내림차순이다. 공고는 현재 소유 원장만, 매칭은 현재 소유권·학원 승인·상호 차단·학원 제외·제재 등을 확인한 당사자만 접근한다. 실제 수신자로 기록된 안내만 포함한다. 다른 회원의 대상과 접근할 수 없는 대상은 404다. 조회만으로 읽음 처리하지 않는다.
+
+## 공고별 익명 후보와 조건 비교
+
+| 요청 | 운영자 화면에서 사용할 값 |
+| --- | --- |
+| `GET /admin/job-requests/{id}/candidates` | `items`와 `nextCursor`. 공고와 과목·수강 대상 조합이 겹치는 구직자를 조회한다. |
+| `GET /admin/job-requests/{id}/candidates/{candidateId}` | `summary`와 익명 공고 조건 `offer`, 강사 희망 조건 `preference`. 양쪽의 `adjustments`에서 협의 가능 항목을 확인한다. |
+
+- 목록 항목과 상세의 `summary`는 `candidateId`, `alias`, `careerMonths`, `jobVersion`, `instructorVersion`, `recommendable`, `grade`, `differences`, `expectedExpiresAt`을 제공한다. `differences`의 각 항목은 차이 코드 `reason`과 추천을 막는지 나타내는 `blocking`이다.
+- 일치하면 `EXACT`, 급여만 10% 이내 차이가 나고 협의가 가능하면 `PAY_NEAR`, 나머지 조율 가능한 조합은 `CHECK_NEEDED`다. 필수 충돌이 있으면 `recommendable=false`이며 등급과 예상 응답 기한은 null이다. 기한은 조회 시각 기준 예상치로 야간 발송 시간과 공고 마감을 반영한다.
+- 승인·모집 자격을 잃은 공고는 404다. 차단·제외·정지, 진행 중인 조합, 재추천 제한 대상은 후보에서 빠진다. 이미 자동 추천 인원이 찬 공고도 비교할 수 있다. 조회는 감사 기록을 남기며 추천이나 알림을 생성하지 않는다.
+- `candidateId`와 `alias`는 회원 번호와 무관하고 목록을 갱신하면 달라진다. 목록에서 발급한 임시 번호는 해당 운영자·공고에서 15분간 유효하다. 상세에서 후보가 사라지거나 번호가 만료되면 404다. 만료된 커서는 400이므로 첫 페이지부터 다시 읽는다. Redis에 접근할 수 없으면 503이다.

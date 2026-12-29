@@ -113,8 +113,8 @@ class ConditionChanges implements JobConditionChanges, ProfileConditionChanges {
         boolean restricted = schedule == null && !access.allowed(match, now);
         var impact = schedule == null
                 ? ConditionImpact.response(!restricted && after.comparison().eligible(), now, opening.closesAt(), period)
-                : ConditionImpact.interview(RankedCandidate.offer(oldJob), RankedCandidate.offer(opening),
-                        RankedCandidate.preference(oldProfile), RankedCandidate.preference(profile), after.comparison());
+                : ConditionImpact.interview(Candidate.offer(oldJob), Candidate.offer(opening),
+                        Candidate.preference(oldProfile), Candidate.preference(profile), after.comparison());
         return new Item(current, before, after, schedule, impact, restricted);
     }
 
