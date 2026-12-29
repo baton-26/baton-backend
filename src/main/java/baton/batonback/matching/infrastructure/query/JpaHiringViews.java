@@ -22,7 +22,7 @@ class JpaHiringViews implements HiringViews {
         String filter = id == null ? "" : " and m.id=:id";
         String cursor = after == null ? "" : " and m.id > :after";
         var query = em.createQuery("""
-                select m.id, r.id, m.matchNo, m.hiringOutcome, m.hiringConfirmDueAt, m.hiringConfirmedAt,
+                select m.id, r.id, m.jobRequestId, m.matchNo, m.hiringOutcome, m.hiringConfirmDueAt, m.hiringConfirmedAt,
                        m.hiringDisputedAt
                 from MatchCaseJpaEntity m join InterviewJpaEntity i on i.caseId=m.id
                     join MatchRoundJpaEntity r on r.caseId=m.id

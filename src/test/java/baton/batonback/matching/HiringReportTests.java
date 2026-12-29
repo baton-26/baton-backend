@@ -42,10 +42,11 @@ class HiringReportTests extends HiringSupport {
     void pendingHireKeepsJobOpenAndHasOneDeadline() throws Exception {
         held();
         var body = json.writeValueAsString(hire(false));
+        decision(owner.id(), RESULT, body).andExpect(status().isOk())
+                .andExpect(jsonPath("$.jobRequestId").value(job.toString()));
+        var first = hiring.detail(instructor(), id).summary();
         decision(owner.id(), RESULT, body).andExpect(status().isOk());
-        var first = hiring.detail(instructor(), id);
-        decision(owner.id(), RESULT, body).andExpect(status().isOk());
-        assertThat(first).isEqualTo(hiring.detail(owner, id));
+        assertThat(first).isEqualTo(hiring.detail(owner, id).summary());
         assertThat(first.status()).isEqualTo(Status.AWAITING_CONFIRMATION);
         assertThat(first.confirmedAt()).isNull();
         assertThat(first.message()).contains("답하지 않으면");
@@ -84,7 +85,7 @@ class HiringReportTests extends HiringSupport {
         held();
         var stale = new Report(Outcome.HIRED, true, 0L, null);
         assertThatThrownBy(() -> reports.report(owner, id, stale)).isInstanceOf(BusinessException.class);
-        assertThat(hiring.detail(owner, id).status()).isEqualTo(Status.PENDING);
+        assertThat(hiring.detail(owner, id).summary().status()).isEqualTo(Status.PENDING);
         assertThat(count("select count(*) from progress_event where case_id=? and event_type='HIRING_REPORTED'")).isZero();
         assertThat(jobs.detail(owner, job).status()).isEqualTo(JobStatus.OPEN);
     }
@@ -102,7 +103,7 @@ class HiringReportTests extends HiringSupport {
             db.execute("alter table notification drop constraint fail_hire");
         }
         assertThat(jobs.detail(owner, job).status()).isEqualTo(JobStatus.OPEN);
-        assertThat(hiring.detail(owner, id).status()).isEqualTo(Status.PENDING);
+        assertThat(hiring.detail(owner, id).summary().status()).isEqualTo(Status.PENDING);
         assertThat(count("select count(*) from audit_event where target_id=? and action='REPORT_HIRING'")).isZero();
     }
 
@@ -110,7 +111,7 @@ class HiringReportTests extends HiringSupport {
     @Test
     void notHiredEndsConsentAndCannotBeOverwritten() throws Exception {
         held();
-        assertThat(reports.report(owner, id, NO).status()).isEqualTo(Status.NOT_HIRED);
+        assertThat(reports.report(owner, id, NO).summary().status()).isEqualTo(Status.NOT_HIRED);
         reports.report(owner, id, NO);
         assertThat(active()).isZero();
         assertThat(notices("NOT_HIRED")).isOne();
@@ -129,7 +130,9 @@ class HiringReportTests extends HiringSupport {
         held();
         var operator = member("OPERATOR");
         admin(operator, RESULT, json.writeValueAsString(hire(true))).andExpect(status().isForbidden());
-        admin(operator, RESULT, json.writeValueAsString(WAIT)).andExpect(status().isOk());
+        admin(operator, RESULT, json.writeValueAsString(WAIT)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.jobRequestId").doesNotHaveJsonPath());
+        result(owner.id()).andExpect(jsonPath("$.jobRequestId").value(job.toString()));
         assertThat(db.queryForObject("select result_reported_by from match_case where id=?", UUID.class, id))
                 .isEqualTo(operator);
         assertThat(count("select count(*) from audit_event where target_id=? and action='REPORT_HIRING'")).isOne();
@@ -169,6 +172,6 @@ class HiringReportTests extends HiringSupport {
         int previous = notices("RESULT_RECORD_REQUEST");
         deadlines.check(id);
         assertThat(notices("RESULT_RECORD_REQUEST")).isEqualTo(previous).isLessThanOrEqualTo(1);
-        assertThat(hiring.detail(owner, id).status()).isEqualTo(Status.AWAITING_CONFIRMATION);
+        assertThat(hiring.detail(owner, id).summary().status()).isEqualTo(Status.AWAITING_CONFIRMATION);
     }
 }
