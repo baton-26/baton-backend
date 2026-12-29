@@ -10,6 +10,8 @@ import jakarta.persistence.LockModeType;
 import java.text.Normalizer;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
@@ -36,6 +38,22 @@ class JpaOwnedAcademies implements OwnedAcademies {
     public List<UUID> idsOf(UUID ownerId) {
         return em.createQuery("select a.id from AcademyJpaEntity a where a.ownerId = :owner", UUID.class)
                 .setParameter("owner", ownerId).getResultList();
+    }
+
+    /** 주요 정보 재검수 시 기존 모집은 유지한다. 미신청·반려와 비활성 원장은 게시하지 않는다. */
+    @Override
+    public Set<UUID> boardEligible(List<UUID> academyIds) {
+        if (academyIds.isEmpty()) return Set.of();
+        var rows = em.createQuery("""
+                select a.id, a.ownerId from AcademyJpaEntity a
+                where a.id in :ids and a.verificationStatus in :statuses
+                """, Object[].class).setParameter("ids", academyIds)
+                .setParameter("statuses", List.of(ReviewStatus.APPROVED, ReviewStatus.PENDING,
+                        ReviewStatus.SUPPLEMENT_REQUESTED)).getResultList();
+        if (rows.isEmpty()) return Set.of();
+        var active = accounts.activeOwners(rows.stream().map(row -> (UUID) row[1]).distinct().toList());
+        return rows.stream().filter(row -> active.contains(row[1]))
+                .map(row -> (UUID) row[0]).collect(Collectors.toSet());
     }
 
     /** {@inheritDoc} */
