@@ -53,7 +53,7 @@ public class HiringReports {
         if ((current.hiringOutcome() == input.outcome() || current.hiringOutcome() == Outcome.UNDER_REVIEW
                 && current.hiring().disputedAt() == null) && current.hiring().reviewedAt() == null
                 && records.repeated(id, user.id(), input)) {
-            return HiringResult.of(match, current.hiring(), now);
+            return HiringResult.of(current, current.hiring(), now);
         }
         if (period.isNegative() || period.isZero()) throw new IllegalStateException("확인 기한을 설정해야 합니다.");
         var next = current.report(locked.schedule(), input, user.id(), now, period);
@@ -70,6 +70,6 @@ public class HiringReports {
             notifications.interview(id, event, match.instructor(), InterviewNotice.NOT_HIRED, now);
         }
         if (current.hiringOutcome() == null && !input.closeJob()) events.publishEvent(new Vacancy(match.jobId()));
-        return HiringResult.of(match, next, now);
+        return HiringResult.of(current, next, now);
     }
 }

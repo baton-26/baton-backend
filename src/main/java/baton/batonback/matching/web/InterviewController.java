@@ -6,6 +6,7 @@ import baton.batonback.matching.application.command.InterviewProposals;
 import baton.batonback.matching.application.query.InterviewQuery;
 import baton.batonback.matching.application.query.InterviewResult.Detail;
 import baton.batonback.matching.application.query.InterviewResult.Summary;
+import baton.batonback.matching.application.query.InterviewViews.ReportTarget;
 import baton.batonback.matching.domain.matchcase.InterviewSchedule.Seen;
 import baton.batonback.matching.domain.matchcase.InterviewSchedule.Time;
 import baton.batonback.platform.CurrentUser;
@@ -111,6 +112,13 @@ class InterviewController {
     Slice<Summary> list(@AuthenticationPrincipal CurrentUser user,
             @RequestParam(required = false) UUID cursor, @RequestParam(defaultValue = "10") int size) {
         return query.list(user, cursor, size);
+    }
+
+    /** 신고할 면접이 끝나도 본인이 참여한 성사 회차를 선택할 수 있다. */
+    @GetMapping("/report-targets")
+    Slice<ReportTarget> reportTargets(@AuthenticationPrincipal CurrentUser user,
+            @RequestParam(required = false) UUID cursor, @RequestParam(defaultValue = "10") int size) {
+        return query.reportTargets(user, cursor, size);
     }
 
     /** 면접 ID는 이미 성사된 매칭의 ID다. */

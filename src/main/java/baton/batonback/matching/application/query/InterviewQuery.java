@@ -3,6 +3,7 @@ package baton.batonback.matching.application.query;
 import baton.batonback.academy.api.OwnedAcademies;
 import baton.batonback.matching.application.query.InterviewResult.Detail;
 import baton.batonback.matching.application.query.InterviewResult.Summary;
+import baton.batonback.matching.application.query.InterviewViews.ReportTarget;
 import baton.batonback.matching.application.query.InterviewViews.Row;
 import baton.batonback.matching.application.query.RecommendationViews.Viewer;
 import baton.batonback.platform.CurrentUser;
@@ -30,12 +31,19 @@ public class InterviewQuery {
     private final OwnedAcademies academies;
     private final Clock clock;
 
+    /** 종료·취소된 면접도 신고 가능하므로 현재 일정과 별개로 성사한 본인 회차만 반환한다. */
+    public Slice<ReportTarget> reportTargets(CurrentUser user, UUID cursor, int size) {
+        var viewer = Viewer.from(user);
+        int limit = Slice.limit(size);
+        var rows = views.reportTargets(viewer, cursorOf(viewer, cursor), limit);
+        return Slice.from(rows, size, ReportTarget::roundId);
+    }
+
     /** 최근 성사된 순서로 조회하고, 접근이 제한된 면접은 건너뛰어 페이지를 채운다. */
     public Slice<Summary> list(CurrentUser user, UUID cursor, int size) {
         var viewer = Viewer.from(user);
         int limit = Slice.limit(size);
-        var after = cursor == null ? null : views.cursor(viewer, cursor)
-                .orElseThrow(() -> new BusinessException(CommonErrorCode.REQUEST_INVALID));
+        var after = cursorOf(viewer, cursor);
         var now = clock.instant();
         List<Row> visible = new ArrayList<>();
         var rechecking = new HashSet<UUID>();
@@ -58,6 +66,12 @@ public class InterviewQuery {
         var items = page.items().stream().map(row -> InterviewResult.summary(row, snapshots.get(row.roundId()),
                 slots.getOrDefault(row.id(), List.of()), now, rechecking.contains(row.id()))).toList();
         return new Slice<>(items, page.nextCursor());
+    }
+
+    /** 다른 회원의 커서로 본인 목록의 위치를 지정할 수 없다. */
+    private InterviewViews.Cursor cursorOf(Viewer viewer, UUID cursor) {
+        return cursor == null ? null : views.cursor(viewer, cursor)
+                .orElseThrow(() -> new BusinessException(CommonErrorCode.REQUEST_INVALID));
     }
 
     /** 강사는 장소를 전혀 조회하지 않는다. 원장에게만 공고를 등록한 학원의 주소를 기본값으로 제공한다. */

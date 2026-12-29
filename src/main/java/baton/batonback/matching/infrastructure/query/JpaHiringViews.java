@@ -22,10 +22,13 @@ class JpaHiringViews implements HiringViews {
         String filter = id == null ? "" : " and m.id=:id";
         String cursor = after == null ? "" : " and m.id > :after";
         var query = em.createQuery("""
-                select m.id, m.matchNo, m.hiringOutcome, m.hiringConfirmDueAt, m.hiringConfirmedAt,
+                select m.id, r.id, m.matchNo, m.hiringOutcome, m.hiringConfirmDueAt, m.hiringConfirmedAt,
                        m.hiringDisputedAt
                 from MatchCaseJpaEntity m join InterviewJpaEntity i on i.caseId=m.id
+                    join MatchRoundJpaEntity r on r.caseId=m.id
                 where %s=:viewer and i.state='CLOSED' and i.heldStatus=HELD
+                    and r.outcome='MATCHED'
+                    and r.roundNo=(select max(lastRound.roundNo) from MatchRoundJpaEntity lastRound where lastRound.caseId=m.id)
                     and (m.state=INTERVIEWING or m.closeReason in ('HIRED','NOT_HIRED'))
                 """.formatted(member) + filter + cursor + " order by m.id", Row.class)
                 .setParameter("viewer", viewer.id()).setMaxResults(limit);

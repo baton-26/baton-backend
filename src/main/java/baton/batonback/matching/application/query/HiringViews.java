@@ -10,11 +10,11 @@ import java.util.UUID;
 public interface HiringViews {
 
     /** 보고자·사유와 상대 개인정보는 애초에 조회하지 않는다. */
-    record Row(UUID id, int number, String outcome, Instant due, Instant confirmed, Instant disputed) {
+    record Row(UUID id, UUID roundId, int number, String outcome, Instant due, Instant confirmed, Instant disputed) {
 
         /** 결과 미입력도 하나의 조회 가능한 상태다. */
         HiringResult result(Instant now) {
-            return HiringResult.of(id, number, outcome == null ? null : Hiring.Outcome.valueOf(outcome),
+            return HiringResult.of(id, roundId, number, outcome == null ? null : Hiring.Outcome.valueOf(outcome),
                     due, confirmed, disputed, now);
         }
     }
