@@ -13,6 +13,10 @@ lock_deployment 360
 export PATH=/usr/local/bin:/usr/bin:/bin:/snap/bin
 command -v aws >/dev/null
 command -v jq >/dev/null
+# 검증기가 누락된 묶음으로 배포 도구를 교체하지 않는다.
+command -v python3 >/dev/null
+[[ -s "$bundle/scripts/migrations/verify.py" ]]
+python3 -I -B -c 'import runpy, sys; runpy.run_path(sys.argv[1])' "$bundle/scripts/migrations/verify.py"
 [[ "$(aws sts get-caller-identity --region ap-northeast-2 --query Account --output text)" == "$1" ]]
 install -d -m 0700 "$home/state"
 if [[ -e "$home/target" ]]; then

@@ -37,8 +37,8 @@
 
 ### 설치 파일 전달
 
-1. 서버의 `/data` 마운트와 빈 `/data/postgres`, 컨테이너가 없는 상태를 확인한다. EC2에 jq, curl, flock과 [AWS CLI v2](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html)가 필요하다. Ubuntu에서 AWS CLI가 없으면 운영자가 SSM으로 `sudo snap install aws-cli --classic`을 실행하고 `/snap/bin/aws --version`을 확인한다. EC2 역할의 임시 자격 증명을 사용한다.
-2. 검토한 백엔드 커밋의 저장소 루트에서 실행한다. `BATON_ACCOUNT_ID`, `BATON_INSTANCE_ID`, `BATON_VOLUME_ID`는 운영자가 확인한 계정 번호, EC2 ID와 **데이터** 볼륨 ID다. [패키지 생성](package-server.sh)은 Git에 기록된 파일 12개만 읽는다. 로컬 설정·상태·인증 정보는 전달하지 않는다. SSM 명령 ID를 보관하고 최종 결과가 Success인지 확인한다.
+1. 최초 설치 시 서버의 `/data` 마운트와 빈 `/data/postgres`, 컨테이너가 없는 상태를 확인한다. 기존 서버는 데이터와 실행 중인 앱을 유지한다. EC2에 Python 3, jq, curl, flock과 [AWS CLI v2](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html)가 필요하다. Ubuntu에서 AWS CLI가 없으면 운영자가 SSM으로 `sudo snap install aws-cli --classic`을 실행하고 `/snap/bin/aws --version`을 확인한다. EC2 역할의 임시 자격 증명을 사용한다.
+2. 검토한 백엔드 커밋의 저장소 루트에서 실행한다. `BATON_ACCOUNT_ID`, `BATON_INSTANCE_ID`, `BATON_VOLUME_ID`는 운영자가 확인한 계정 번호, EC2 ID와 **데이터** 볼륨 ID다. [패키지 생성](package-server.sh)은 Git에 기록된 허용 파일만 읽는다. 로컬 설정·상태·인증 정보는 전달하지 않는다. SSM 명령 ID를 보관하고 최종 결과가 Success인지 확인한다.
 
 ```bash
 (
@@ -61,6 +61,21 @@
 2. Actions가 `linux/amd64` 이미지를 SHA 태그로 게시한다. 이미 있는 태그는 재사용하고, 현재 release와 다른 SHA의 명령은 보내지 않는다. [앱 교체](deploy.sh)는 공통 잠금을 최대 360초 기다린다. 같은 네트워크에서 Nginx는 Docker DNS로 교체한 주소를 다시 찾는다.
 3. 대상 앱의 이미지 ID와 태그, Docker 상태, Nginx 경유 응답을 검사한다. 프론트엔드는 홈과 정적 파일의 200, 백엔드는 컨테이너 내부 Actuator와 프록시의 Actuator 차단을 확인한다. 로그인 없이 읽는 업무 API가 없어 현재는 로그인하지 않은 요청의 401로 프록시 전달을 확인한다. 공통 오류 형식의 오류 코드(`AUTH_LOGIN_REQUIRED`)와 요청 경로(`instance`)를 대조한다. 복귀할 때도 같은 검사를 쓰므로 공통 오류 형식 이전 이미지의 Spring 기본 404도 받아들이며, 그 이미지로 복귀할 일이 없어지면 이 분기를 지운다. 업무 API 구현 후 실제 성공 응답 검사로 바꾼다.
 4. 첫 정상 배포 후 양쪽 주소를 모두 점검한다. IAM, SecureString, ECR, SSM과 실제 EC2에서의 배포 검증은 로컬 시험과 구분한다.
+
+### 운영 DB 마이그레이션 검증
+
+**첫 적용 순서** · [#170](https://github.com/baton-26/baton-backend/issues/170)이 포함된 개발 커밋을 검토하고, 운영 승인 후 `release` 병합 전에 2장의 절차로 EC2 배포 도구를 갱신한다. 기존 앱과 DB는 그대로 둔다. `/opt/baton/current/scripts/migrations/verify.py` 설치와 배포 도구 버전을 확인한다. GitHub의 기존 백엔드 배포 역할과 `BatonDeploy-backend` 문서를 그대로 사용한다.
+
+1. 배포 직전 [백업 검사](backup/release-check.md)를 통과하면 앱을 교체한다. 새 백엔드가 기동하고 프록시 검사를 통과한 뒤, 배포 잠금을 유지한 상태에서 [서버 검증기](migrations/verify.py)를 실행한다. 동일 커밋 재배포도 검사한다.
+2. 실행 중인 컨테이너의 `/app/baton.jar`를 비공개 임시 폴더에 복사해 SQL 파일명만 읽고 삭제한다. JAR 크기만큼 임시 공간이 필요하다. PostgreSQL 컨테이너의 로컬 소켓과 `baton` 역할로 읽기 전용 트랜잭션에서 Flyway 이력과 인덱스를 조회한다. 회원 데이터는 조회하지 않는다.
+3. 모든 버전과 SQL 파일명이 한 번씩 일치하고 전부 성공해야 한다. `progress_event`의 `operator_recommendation_request`는 고유성, 유효·사용 가능 상태, 키와 조건도 검사한다. 다른 인덱스까지 검증하려면 별도 기준을 추가한다. SQL 내용의 체크섬 검사는 기존 Flyway가 담당한다.
+4. [Actions 결과 검사](migrations/report.py)는 해당 SSM 명령의 성공과 종료 코드 0을 확인한다. 결과가 한 건인지, 커밋 SHA와 전체 파일명 목록의 해시, 건수, 최신 버전, 인덱스 판정이 일치하는지 대조한다. **Release CD → Summary**에는 검사 결과만 표시한다.
+
+| 상황 | 확인과 대응 |
+| --- | --- |
+| 서버에서 이력·인덱스 불일치, JAR 또는 DB 조회 실패 | 정상 버전 기록을 보류하고 기존 앱 복귀 절차를 실행한다. 직전 앱은 최신 DB를 그대로 사용하므로 새 버전의 이력 검사를 반복하지 않는다. 자동 DB 복원이나 Flyway 이력 수정은 하지 않는다. |
+| SSM 결과 누락·중복, 시간 초과, 잘못된 SHA 또는 저장소와 JAR 불일치 | CD를 실패 처리한다. 서버 교체가 완료됐을 수도 있다. SSM 명령의 최종 상태, 실행 중인 이미지와 정상 버전 파일, 설치된 검사 도구를 먼저 대조한다. |
+| 재검사 | 원인을 해결하고 기존 명령의 종료와 최신 `release` SHA를 확인한다. 승인 후 해당 실행에서 **Re-run all jobs**를 선택하면 백업 검사와 앱 배포도 다시 실행된다. |
 
 ### 신규 가입 열기와 닫기
 
@@ -151,8 +166,14 @@ configure_notification_email start
 ```bash
 bash infra/scripts/tests/check-notification.sh
 bash infra/scripts/tests/check-google-login.sh
+python3 -B infra/scripts/migrations/test_migrations.py
+bash infra/scripts/tests/check-migration-rollout.sh
+./gradlew bootJar
+bash infra/scripts/tests/check-migrations.sh
 bash infra/scripts/tests/check-rollout.sh baton-back:stage3 baton-front:stage3
 ```
+
+[마이그레이션 통합 시험](tests/check-migrations.sh)은 격리 네트워크에서 빌드한 JAR, PostgreSQL, Redis를 기동한다. 이 시험에서 새로 만든 DB에만 이력 오류와 잘못된 인덱스를 주입한다. [모의 배포](tests/check-migration-rollout.sh)는 실패 시 복귀, 최초 배포 중지, 프런트엔드 독립성을 검사한다.
 
 [설정 시험](tests/check-notification.sh)은 Compose 변경 허용 범위, 최초 시각 보존, 중지·재개와 잘못된 설정 거부를 확인한다. 컨테이너를 시작하지 않는다.
 

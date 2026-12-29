@@ -21,7 +21,7 @@
 3. 원본 백엔드 저장소의 Actions 변수 `BATON_BACKUP_CHECK_ROLE_ARN`에 출력 `backup_check_role_arn`을 등록한다. 기존 `BATON_INSTANCE_ID`와 같은 서버인지 확인한다. 기존 `BATON_DEPLOY_ROLE_ARN`은 유지한다.
 4. 검사 코드가 원본 `develop`에 들어간 뒤 `develop` → `release` PR에서 실행한다. 기존 PR이면 최신 커밋으로 검사가 실행됐는지 확인한다. GitHub Actions 실행 요약의 세 지표와 시간을 CloudWatch와 비교한다.
 5. **처음 성공한 검사 이름을 확인한 후** 원본 `release` Ruleset에 GitHub Actions의 `release-backup`을 필수 상태 검사로 추가한다. 기존 빌드 검사는 유지한다. 일반 개발 PR에서는 AWS에 접속하지 않으므로 `develop`에 이 필수 검사를 추가하지 않는다. 실제 배포 없이 격리한 시험 환경에서 실패·건너뜀 시 병합 및 SSM 실행이 차단되는지 확인한다. 운영 백업이나 수집기를 중단해 시험하지 않는다.
-6. 담당자가 Create a merge commit으로 병합하면 CD가 이미지 게시 후 **같은 배포 작업 안에서** 새로 검사한다. 실패 시 ECR 이미지는 남을 수 있지만 SSM 배포 명령은 보내지 않는다. 서버 교체와 Flyway 적용 결과는 [배포 절차](../README.md)에 따라 별도로 확인한다.
+6. 담당자가 Create a merge commit으로 병합하면 CD가 이미지 게시 후 **같은 배포 작업 안에서** 새로 검사한다. 실패 시 ECR 이미지는 남을 수 있지만 SSM 배포 명령은 보내지 않는다. 통과 후에는 서버에서 [마이그레이션 이력과 인덱스](../README.md#운영-db-마이그레이션-검증)를 검사하고 Actions가 해당 커밋의 결과를 확인한다.
 
 ## 권한과 실패 대응
 

@@ -111,6 +111,13 @@ activate() {
     return 1
 }
 
+# 새 백엔드만 검사한다. DB는 복귀 시에도 새 스키마를 유지하므로 이전 앱의 목록과 대조하지 않는다.
+verify_migrations() {
+    local scripts
+    scripts=$(dirname "${BASH_SOURCE[0]}") || return 1
+    python3 -I -B "$scripts/migrations/verify.py" "$1" "$app_project" "$data_project"
+}
+
 # 두 버전을 한 파일에 원자적으로 저장한다. 같은 SHA의 재실행 시 직전 버전을 잃지 않는다.
 record_success() {
     local file=$1 current=$2 previous=$3 tmp
@@ -152,7 +159,8 @@ rollout() {
         fi
     fi
     fetch_image "$repo:$sha" || return 1
-    if activate "$service" "$repo:$sha"; then
+    # 같은 SHA의 재배포도 검증한다. 이력 확인과 정상 버전 기록 사이에 잠금을 풀지 않는다.
+    if activate "$service" "$repo:$sha" && { [[ "$service" != backend ]] || verify_migrations "$sha"; }; then
         if [[ "$current" == "$sha" ]] || record_success "$file" "$sha" "$current"; then
             echo "$service 배포 검증 성공 $sha"
             return 0
