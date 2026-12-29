@@ -501,7 +501,7 @@ erDiagram
 | `owner_id` | 담당 원장 ID | UUID | FK → `account.id` | 필수 |  |
 | `match_no` | 매칭 번호 | INTEGER |  | 필수 | 6자리 난수 하나를 양쪽이 함께 씁니다. 강사 화면에는 AC-482131(학원), 원장 화면에는 TC-482131(강사), 운영자 화면에는 매칭 482131로 표시합니다. 사람 단위 번호가 아니어서 다른 매칭과 연결되지 않습니다.<br>제약: `UNIQUE (match_no)`<br>제약: `CHECK (match_no BETWEEN 100000 AND 999999)` |
 | `source` | 추천 출처 | TEXT |  | 필수 | SERVER(서버 자동 추천) / OPERATOR(운영자 직접 추천) |
-| `created_by` | 직접 추천한 운영자 | UUID | FK → `account.id` | 선택 | 운영자 직접 추천일 때만 채웁니다. |
+| `created_by` | 직접 추천한 운영자 | UUID | FK → `account.id` | 선택 | 최근 추천이 운영자 직접 추천일 때만 채웁니다. 이전 전송자는 회차별 진행 이력으로 보존합니다. |
 | `state` | 매칭 상태 | TEXT |  | 필수 | RESPONDING(면접 의사 확인 중) / INTERVIEWING(일정 조율부터 최종 결과 확정 전까지. 강사 확인 대기와 운영자 확인 중을 포함) / CLOSED(종료)<br>다시 추천되면 CLOSED에서 RESPONDING으로 돌아가며 close_reason과 closed_at을 비웁니다. |
 | `created_at` | 첫 추천 시각 | TIMESTAMPTZ |  | 필수 |  |
 | `close_reason` | 종료 사유 | TEXT |  | 선택 | NOT_MATCHED(거절 즉시 또는 무응답 기한에 종료) / CONDITION_CHANGED(조건이 바뀌어 더는 맞지 않음. 면접 단계에서는 바꾼 항목이 양쪽 모두 필수이고 서로 맞지 않을 때) / INTERVIEW_CANCELLED(면접 전 한쪽이 직접 취소) / INTERVIEW_NOT_HELD(면접 미진행) / HIRED(채용) / NOT_HIRED(미채용) / RESTRICTED(차단·제재·탈퇴)<br>누가 거절했는지는 match_round에만 남고 상대에게 보여 주지 않습니다.<br>INTERVIEW_CANCELLED와 INTERVIEW_NOT_HELD는 종료 뒤에 중요 조건이 바뀐 경우에만 다시 추천합니다. HIRED와 NOT_HIRED는 다시 추천하지 않습니다.<br>강사가 학원을 제외해 끝난 매칭도 상대가 구분할 수 없게 NOT_MATCHED(응답 대기 중이던 경우) 또는 INTERVIEW_CANCELLED(면접이 잡혀 있던 경우)를 씁니다. 실제 사유는 운영자만 보는 progress_event에 남깁니다.<br>제약: `CHECK ((state = 'CLOSED') = (close_reason IS NOT NULL))` |
@@ -549,7 +549,7 @@ erDiagram
 | `case_id` | 매칭 ID | UUID | FK → `match_case.id` | 선택 | 제약: `CHECK (num_nonnulls(case_id, job_request_id) = 1)` |
 | `job_request_id` | 구인 ID | UUID | FK → `job_request.id` | 선택 | 매칭 없이 공고에만 남기는 이력일 때 채웁니다.<br>제약: `CHECK (num_nonnulls(case_id, job_request_id) = 1)` |
 | `actor_id` | 기록자 ID | UUID | FK → `account.id` | 선택 |  |
-| `event_type` | 사건 종류 | TEXT |  | 필수 | 화면에서 확인한 값: RECOMMENDED(익명 추천 도착) / INTENT_RECORDED(첫 희망, 운영자 전용) / MATCHED(면접 조율 시작) / SLOTS_PROPOSED(후보 제시) / SLOTS_EXPIRED(후보 전체 만료 안내) / SLOT_SELECTED(강사 선택) / OTHER_SLOTS_REQUESTED(다른 후보 요청) / INTERVIEW_CONFIRMED(일정 확정) / INTERVIEW_RESCHEDULED(재조율) / INTERVIEW_CANCELLED(직접 취소) / INTERVIEW_PLACE_CHANGED(장소 변경) / MATCH_ENDED(일반 종료) / RECONFIRM_REQUEST(재응답 요청) / CONDITION_ENDED(조건 불일치 종료) / CONDITION_CHANGE_NOTICE(면접 유지) / INTERVIEW_CONDITION_CANCELLED(조건 충돌로 면접 취소) / CONDITION_VIEWED(추천 조건 확인) / REPORTED(신고 접수) / OPERATOR_NOTICE(운영 안내 전송) / INTERNAL_MEMO(내부 메모). 2026-12-17에 추가한 값: EXCLUDED_AUTO_CLOSED(강사의 학원 제외로 매칭 자동 종료. 열람 범위는 항상 OPERATOR_ONLY) / INTERVIEW_ATTENDANCE(회차별 진행 여부) / HIRING_REPORTED(결과 보고·변경) / RESULT_RECORD_REQUEST(결정 전 안내) / HIRING_CONFIRMED(강사 확인) / HIRING_AUTO_CONFIRMED(기한 무응답) / HIRING_DISPUTED(채용 이의 접수) / HIRING_DISPUTE_RESOLVED(운영자 최종 결정. OPERATOR_ONLY로 담당자, 시각, 근거와 결과 기록). 나머지는 구현하면서 추가합니다. |
+| `event_type` | 사건 종류 | TEXT |  | 필수 | 화면에서 확인한 값: RECOMMENDED(익명 추천 도착) / OPERATOR_RECOMMENDED(직접 추천 회차와 요청 번호, OPERATOR_ONLY) / INTENT_RECORDED(첫 희망, 운영자 전용) / MATCHED(면접 조율 시작) / SLOTS_PROPOSED(후보 제시) / SLOTS_EXPIRED(후보 전체 만료 안내) / SLOT_SELECTED(강사 선택) / OTHER_SLOTS_REQUESTED(다른 후보 요청) / INTERVIEW_CONFIRMED(일정 확정) / INTERVIEW_RESCHEDULED(재조율) / INTERVIEW_CANCELLED(직접 취소) / INTERVIEW_PLACE_CHANGED(장소 변경) / MATCH_ENDED(일반 종료) / RECONFIRM_REQUEST(재응답 요청) / CONDITION_ENDED(조건 불일치 종료) / CONDITION_CHANGE_NOTICE(면접 유지) / INTERVIEW_CONDITION_CANCELLED(조건 충돌로 면접 취소) / CONDITION_VIEWED(추천 조건 확인) / REPORTED(신고 접수) / OPERATOR_NOTICE(운영 안내 전송) / INTERNAL_MEMO(내부 메모). 2026-12-17에 추가한 값: EXCLUDED_AUTO_CLOSED(강사의 학원 제외로 매칭 자동 종료. 열람 범위는 항상 OPERATOR_ONLY) / INTERVIEW_ATTENDANCE(회차별 진행 여부) / HIRING_REPORTED(결과 보고·변경) / RESULT_RECORD_REQUEST(결정 전 안내) / HIRING_CONFIRMED(강사 확인) / HIRING_AUTO_CONFIRMED(기한 무응답) / HIRING_DISPUTED(채용 이의 접수) / HIRING_DISPUTE_RESOLVED(운영자 최종 결정. OPERATOR_ONLY로 담당자, 시각, 근거와 결과 기록). 나머지는 구현하면서 추가합니다. |
 | `visibility` | 열람 범위 | TEXT |  | 필수 | PARTIES(당사자에게 보임) / OPERATOR_ONLY(운영자만) |
 | `occurred_at` | 발생 시각 | TIMESTAMPTZ |  | 필수 |  |
 | `details` | 사건별 내용 | JSONB |  | 필수 | 운영 안내·메모는 `requestId`, `message`, `recipients`를 저장한다. 메모의 수신자는 빈 배열이다. |
@@ -802,6 +802,7 @@ ERDCloud의 기본 관계/SQL 내보내기만으로 겹치는 복합 FK와 UNIQU
 부분 고유 인덱스
 match_round (case_id) WHERE closed_at IS NULL — 매칭당 열린 회차 1개
 progress_event (actor_id, (details->>'requestId')) WHERE event_type IN ('OPERATOR_NOTICE', 'INTERNAL_MEMO') — 운영자별 요청당 기록 1건
+progress_event (actor_id, (details->>'requestId')) WHERE event_type = 'OPERATOR_RECOMMENDED' — 운영자별 요청당 추천 1건
 disclosure_consent (case_id, side) WHERE ended_at IS NULL
 account_block (blocker_id, blocked_id) WHERE ended_at IS NULL
 terms_acceptance (account_id, terms_type, terms_version) WHERE withdrawn_at IS NULL
@@ -860,6 +861,7 @@ region (parent_id) — 상위 지역의 아래 단계 목록
 
 | 날짜 | 내용 |
 | --- | --- |
+| 2026-12-29 | [직접 추천 중복 방지 인덱스](../src/main/resources/db/migration/matching/V20261229102400__index_operator_recommendations.sql). 운영자 전용 진행 이력에 요청·임시 후보·회차 번호를 기록합니다. |
 | 2026-12-28 | [알림 이메일 인증 목적 추가](../src/main/resources/db/migration/account/V20261228093000__verify_notification_email.sql). 해당 목적에서 회원과 로그인 수단을 필수로 검사합니다. 테이블·컬럼 추가는 없습니다. |
 | 2026-12-27 | `notification_delivery`의 선점 기한, 이메일 발송 상태와 자동 재시도 기준을 명시했습니다. 스키마 변경은 없습니다. |
 | 2026-12-18 | 회원 테이블 4개(`account`, `auth_identity`, `auth_challenge`, `terms_acceptance`) 구현에 맞춰 설명과 제약을 추가(테이블·칸·관계 추가 없음). CHECK 5개 추가(역할, 이용 상태, 로그인 공급자, 인증 목적의 값 목록과 "이메일 로그인만 비밀번호 해시를 가짐"). 약관 종류와 첫 버전, 이메일 저장 형식, 비밀번호·토큰의 해시 방식, 링크 유효 시간(이메일 인증 24시간, 비밀번호 재설정 30분), 가입 직후의 회원 상태와 개인정보 버전을 적음. 서명 키 교체 주기 확정(6개월, 유출 의심 시 즉시) |

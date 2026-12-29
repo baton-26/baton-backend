@@ -181,12 +181,12 @@ class JpaMatchRepository implements MatchRepository {
     /** 신규 매칭 번호가 겹쳐도 트랜잭션을 실패시키지 않고 재시도할 수 있게 한다. */
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
-    public boolean save(Recommendation next, boolean first) {
+    public boolean save(Recommendation next, boolean first, UUID operator) {
         var match = next.match();
         if (first) {
-            if (!insert(match)) return false;
+            if (!insert(match, operator)) return false;
         } else {
-            mapper.reopen(em.find(MatchCaseJpaEntity.class, match.id()), next);
+            mapper.reopen(em.find(MatchCaseJpaEntity.class, match.id()), next, operator);
         }
         em.persist(mapper.round(next));
         event(match.id(), next.round().id(), "RECOMMENDED", "PARTIES", next.round().window().sentAt());
@@ -194,14 +194,15 @@ class JpaMatchRepository implements MatchRepository {
     }
 
     /** 공고·강사 고유 제약과 익명 번호 고유 제약을 모두 DB에서 확인한다. */
-    private boolean insert(MatchCase match) {
+    private boolean insert(MatchCase match, UUID operator) {
         return em.createNativeQuery("""
                 insert into match_case (id, job_request_id, owner_id, instructor_id, match_no,
-                    source, state, created_at, updated_at)
-                values (:id, :job, :owner, :teacher, :number, 'SERVER', 'RESPONDING', :now, :now)
+                    source, created_by, state, created_at, updated_at)
+                values (:id, :job, :owner, :teacher, :number, :source, :operator, 'RESPONDING', :now, :now)
                 on conflict do nothing
                 """).setParameter("id", match.id()).setParameter("job", match.jobId())
                 .setParameter("owner", match.owner()).setParameter("teacher", match.instructor())
+                .setParameter("source", operator == null ? "SERVER" : "OPERATOR").setParameter("operator", operator)
                 .setParameter("number", match.number()).setParameter("now", match.createdAt()).executeUpdate() == 1;
     }
 

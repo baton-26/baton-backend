@@ -26,7 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class OperatorMatchQuery {
 
-    private static final Duration DELAY = Duration.ofHours(24);
+    private static final Duration DELAY = WorkType.SCHEDULE_DELAYED.threshold();
     private final OperatorMatchViews matches;
     private final InterviewViews interviews;
     private final OperatorJobs jobs;

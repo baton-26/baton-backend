@@ -56,8 +56,8 @@ class InterviewConditions {
 
     /** 면접은 신규 추천이 불가능해도 유지될 수 있으므로 추천 순위를 계산하지 않는다. */
     private AnonymousSnapshot conditions(Candidate candidate) {
-        return new AnonymousSnapshot(RankedCandidate.offer(candidate.job()),
-                RankedCandidate.preference(candidate.instructor()), List.of());
+        return new AnonymousSnapshot(Candidate.offer(candidate.job()),
+                Candidate.preference(candidate.instructor()), List.of());
     }
 
     /** 강사의 희망 지역 목록은 이력에 복사하지 않는다. */

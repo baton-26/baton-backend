@@ -1,5 +1,6 @@
 package baton.batonback.safety.infrastructure.persistence;
 
+import baton.batonback.safety.api.OpenReports;
 import baton.batonback.safety.domain.AbuseReport;
 import baton.batonback.safety.domain.ReportRepository;
 import baton.batonback.safety.domain.Review;
@@ -22,7 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Repository
 @RequiredArgsConstructor
 @Transactional(propagation = Propagation.MANDATORY)
-class JpaReports implements ReportRepository, Reviews {
+class JpaReports implements ReportRepository, Reviews, OpenReports {
 
     /** 모든 잠금과 INSERT가 하나의 트랜잭션을 사용한다. */
     private final EntityManager em;
@@ -170,5 +171,17 @@ class JpaReports implements ReportRepository, Reviews {
         row.reportedSnapshot = report.snapshot();
         row.createdAt = report.createdAt();
         em.persist(row);
+    }
+
+    /** 접수와 검토 단계의 신고 번호와 접수 시각을 조회한다. */
+    @Override
+    public List<Report> openReports(UUID after, int limit) {
+        String cursor = after == null ? "" : " and r.id > :after";
+        var query = em.createQuery("""
+                select r.id, concat('RPT-', r.reportNo), r.createdAt from ReportJpaEntity r
+                where r.status in ('NEW', 'REVIEWING')
+                """ + cursor + " order by r.id", Report.class).setMaxResults(limit);
+        if (after != null) query.setParameter("after", after);
+        return query.getResultList();
     }
 }

@@ -2,6 +2,11 @@ package baton.batonback.matching.application.query;
 
 import baton.batonback.instructor.api.RecommendationInstructors.Profile;
 import baton.batonback.job.api.RecommendationJobs.Opening;
+import baton.batonback.matching.domain.matchcase.AnonymousSnapshot.Offer;
+import baton.batonback.matching.domain.matchcase.AnonymousSnapshot.Period;
+import baton.batonback.matching.domain.matchcase.AnonymousSnapshot.Preference;
+import baton.batonback.matching.domain.matchcase.AnonymousSnapshot.Slot;
+import baton.batonback.matching.domain.matchcase.AnonymousSnapshot.Teaching;
 import baton.batonback.matching.domain.policy.ConditionMatch;
 import baton.batonback.matching.domain.policy.ConditionMatcher;
 import baton.batonback.matching.domain.policy.InstructorCriteria;
@@ -40,6 +45,23 @@ public record Candidate(UUID owner, Opening job, Profile instructor, ConditionMa
     private static Set<String> negotiable(Map<String, String> values) {
         return values.entrySet().stream().filter(entry -> "NEGOTIABLE".equals(entry.getValue()))
                 .map(Map.Entry::getKey).collect(Collectors.toUnmodifiableSet());
+    }
+
+    /** 공고에서 비교 가능한 값만 복사한다. */
+    public static Offer offer(Opening j) {
+        return new Offer(j.subjects(), j.grades(), j.workType(), j.region(),
+                j.slots().stream().map(s -> new Slot(s.weekday(), s.startMin(), s.endMin())).toList(),
+                new Period(j.term(), j.start(), j.flexibleStart(), j.end()), j.payUnit(), j.payMin(),
+                j.payMax(), j.career(), j.duties(), j.adjustments());
+    }
+
+    /** 강사의 희망 조건과 시간표를 비교 형식으로 바꾼다. */
+    public static Preference preference(Profile p) {
+        return new Preference(p.teaching().stream().map(t -> new Teaching(t.subject(), t.grade())).toList(),
+                p.regions(), p.workTypes(), p.slots().stream()
+                .map(s -> new Slot(s.weekday(), s.startMin(), s.endMin())).toList(),
+                new Period(p.term(), p.start(), p.flexibleStart(), p.end()), p.minimumPay(), p.career(),
+                p.duties(), p.adjustments());
     }
 
     /** 후보와 연결된 두 계정과 조건을 함께 기록하지 않는다. */
