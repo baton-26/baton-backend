@@ -1,6 +1,6 @@
 # 강사가 면접 후보 시간 선택하기
 
-[전체 목차](../README.md) · [현재 ERD · v3](https://www.erdcloud.com/d/Mpda2qQJioX3scryQ)
+[전체 목차](../README.md) · [현재 ERD · v3](https://www.erdcloud.com/d/DFQ3AJp5va8Kkfv8E)
 
 강사가 학원이 제시한 후보 하나에 동의합니다. 이 단계는 원장 최종 확인 전이며 면접 확정이 아닙니다.
 

@@ -198,7 +198,8 @@
       "pay": "NEGOTIABLE",
       "duties": "REQUIRED"
     }
-  }
+  },
+  "conditionChanges": []
 }
 ```
 

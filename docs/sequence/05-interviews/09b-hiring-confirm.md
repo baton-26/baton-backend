@@ -1,6 +1,6 @@
 # 강사의 채용 확인과 운영자의 이의 처리
 
-[전체 목차](../README.md) · [현재 ERD · v3](https://www.erdcloud.com/d/Mpda2qQJioX3scryQ)
+[전체 목차](../README.md) · [현재 ERD · v3](https://www.erdcloud.com/d/DFQ3AJp5va8Kkfv8E)
 
 [채용 기록](09-hiring-result.md)을 강사가 확인합니다. 이의가 접수되면 양측의 정보 공개를 즉시 중단하고 운영자가 사실을 확인해 결론을 냅니다.
 

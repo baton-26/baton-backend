@@ -1,6 +1,6 @@
 # 공개된 연락처와 면접 장소 열람하기
 
-[전체 목차](../README.md) · [현재 ERD · v3](https://www.erdcloud.com/d/Mpda2qQJioX3scryQ)
+[전체 목차](../README.md) · [현재 ERD · v3](https://www.erdcloud.com/d/DFQ3AJp5va8Kkfv8E)
 
 연락처 화면을 열 때마다 현재 열람 자격을 확인합니다. 과거에 한 번 동의했다는 사실만으로 계속 보여주지 않습니다.
 

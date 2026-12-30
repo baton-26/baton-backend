@@ -1,6 +1,6 @@
 # 면접 진행 여부 기록하기
 
-[전체 목차](../README.md) · [현재 ERD · v3](https://www.erdcloud.com/d/Mpda2qQJioX3scryQ)
+[전체 목차](../README.md) · [현재 ERD · v3](https://www.erdcloud.com/d/DFQ3AJp5va8Kkfv8E)
 
 확정한 면접을 실제로 진행했는지 원장이 기록합니다. 운영자가 대신 기록할 수 있습니다. 전화·화상 면접도 진행한 것으로 봅니다. 운영자는 [매칭 화면](../../operator-api.md#매칭과-면접)의 지난 면접에서 대리 기록이 가능한 건을 고릅니다. 최신 매칭 UUID, 일정 회차와 확정 후보 UUID를 함께 보내고, 409 응답이면 최신 일정을 다시 불러옵니다.
 

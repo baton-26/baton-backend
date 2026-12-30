@@ -9,7 +9,7 @@
 
 [그림 크게 보기](./images/02-job-conditions-update.svg)
 
-> 그림의 조건 버전은 수정 충돌 검사용 `rowVersion`에 해당합니다. 영향 건수와 결과는 미리보기에서 받고, 저장 시에는 최신 공고를 받습니다.
+> [공고 미리보기](../../condition-api.md)와 저장은 같은 `rowVersion`과 전체 `details`를 사용합니다. 중요 조건을 바꿀 때에는 미리보기의 `impact.confirmation`을 저장 본문의 `confirmation`에 넣습니다. 안내만 수정하면 생략할 수 있습니다.
 
 1. 원장은 급여·요일별 반복 시간·근무 기간·수강 대상 등 구인 조건을 수정합니다. 화면에서 읽었던 공고의 `rowVersion`과 전체 양식으로 [미리보기](../../condition-api.md)를 요청합니다. 모집 중·중지 공고의 중요 조건을 바꿀 때에는 저장 전에 변경 전·후, 다시 묻게 될 강사 수와 새 응답 기한, 취소되는 면접과 유지되는 면접을 확인받습니다.
 2. 백엔드는 소유 권한과 수정 가능한 상태를 확인합니다. 다른 요청이 먼저 수정했거나, 모집 중인 공고의 필수 조건을 없애는 변경이거나, 자유 입력에 연락처·학원명이 들어 있으면 그대로 저장하지 않습니다. 확인 화면을 본 뒤 저장하는 사이에 취소·유지되는 면접이 달라졌으면 저장하지 않고 다시 확인받습니다.
@@ -34,22 +34,30 @@
 ```mermaid
 sequenceDiagram
     autonumber
-    actor academyOwner as 원장
-    participant webApp as 웹 화면
-    participant backend as 바톤 백엔드
-    participant postgres as PostgreSQL
-    academyOwner->>webApp: 구인 조건 수정 후 변경 내용 확인하고 저장
-    webApp->>backend: 양식과 공고 버전, 미리보기 확인값 전달
-    backend->>postgres: 구인 소유자와 현재 상태 및 버전 조회
-    postgres-->>backend: 현재 구인 정보
-    backend->>backend: 권한과 버전 및 입력값과 중요 조건 변경 여부 검사
-    backend->>backend: 취소·유지되는 면접이 확인 화면과 같은지 검사
-    backend->>postgres: 구인과 과목 및 수강 대상과 시간표 수정
-    backend->>postgres: 중요 조건이면 버전 증가와 변경 시각 및 변경 전후 이력 저장
-    backend->>postgres: 진행 중인 추천의 회차 교체와 면접 처리 및 알림 저장
-    postgres-->>backend: 같은 트랜잭션의 저장 결과
-    backend-->>webApp: 변경된 공고와 버전 반환
-    webApp-->>academyOwner: 수정 완료와 내 응답 유지 안내
+    actor owner as 원장
+    participant web as 웹 화면
+    participant api as 바톤 백엔드
+    participant db as PostgreSQL
+    owner->>web: 모집 중이거나 중지한 공고 수정
+    web->>api: rowVersion과 전체 details로 미리보기 요청
+    api->>db: 공고와 진행 중인 추천·면접 조회
+    db-->>api: 현재 조건과 대상 목록
+    api-->>web: 변경 영향과 impact.confirmation
+    opt 중요 조건을 변경함
+        web-->>owner: 재응답 대상과 면접 취소·유지 건수 표시
+        owner->>web: 변경 내용 확인
+    end
+    web->>api: 같은 rowVersion과 details로 저장 (필요 시 confirmation)
+    api->>api: 소유권과 상태, 버전, 변경 영향 재검사
+    alt 저장 가능
+        api->>db: 공고 저장과 추천·면접 반영을 함께 처리
+        db-->>api: 저장 결과
+        api-->>web: 갱신된 공고와 버전
+        web-->>owner: 수정 완료
+    else 버전이나 확인한 결과가 달라짐
+        api-->>web: 409 충돌
+        web-->>owner: 최신 공고로 다시 확인 안내
+    end
 ```
 
 </details>
