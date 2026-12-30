@@ -29,6 +29,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -163,5 +164,39 @@ abstract class OidcLoginApiSupport extends AuthenticatedApiSupport {
         mvc.perform(callback(attempt, claims(attempt, "cancelled"), provider.key))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("AUTH_SOCIAL_INVALID"));
         assertThat(provider.exchanges.get()).isEqualTo(before);
+    }
+
+    /** 브라우저에서 검증을 마친 취소만 안내하고 같은 요청을 다시 쓰면 실패로 돌려보낸다. */
+    @Test
+    void browserCancellationConsumesStateAndReturnsOnlyTheOutcome() throws Exception {
+        var attempt = begin();
+        int before = provider.exchanges.get();
+        var cancel = get(root + "/callback").cookie(attempt.browser())
+                .header("Sec-Fetch-Mode", "navigate")
+                .param("state", attempt.state()).param("error", "access_denied")
+                .param("error_description", "private details").param("returnTo", "https://outside.invalid/");
+        mvc.perform(cancel).andExpect(status().isSeeOther())
+                .andExpect(header().string("Location", "/auth#action=social-error&reason=cancelled"))
+                .andExpect(header().string("Referrer-Policy", "no-referrer"))
+                .andExpect(header().doesNotExist("Set-Cookie")).andExpect(content().string(""));
+        mvc.perform(cancel).andExpect(status().isSeeOther())
+                .andExpect(header().string("Location", "/auth#action=social-error&reason=failed"))
+                .andExpect(header().doesNotExist("Set-Cookie")).andExpect(content().string(""));
+        assertThat(provider.exchanges.get()).isEqualTo(before);
+    }
+
+    /** 제공자 응답을 검증할 수 없어도 인가 코드와 세부 사유를 브라우저에 돌려주지 않는다. */
+    @Test
+    void invalidBrowserProofReturnsToAuthWithoutCredentials() throws Exception {
+        var attempt = begin();
+        var invalid = claims(attempt, UUID.randomUUID().toString()).claim("nonce", "different");
+        var result = mvc.perform(callback(attempt, invalid, provider.key)
+                        .header("Sec-Fetch-Mode", "navigate").accept(MediaType.TEXT_HTML))
+                .andExpect(status().isSeeOther())
+                .andExpect(header().string("Location", "/auth#action=social-error&reason=failed"))
+                .andExpect(header().string("Referrer-Policy", "no-referrer"))
+                .andExpect(header().doesNotExist("Set-Cookie")).andExpect(content().string(""))
+                .andReturn().getResponse();
+        assertThat(result.getHeader("Cache-Control")).contains("no-store");
     }
 }

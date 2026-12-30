@@ -17,12 +17,14 @@ import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -34,6 +36,14 @@ class SocialLoginApiTests extends SocialApiSupport {
     @Autowired private StringRedisTemplate redis;
     @MockitoSpyBean private SocialFlowStore flows;
 
+    /** 실패하면 쿠키를 변경하거나 오류 원문을 전달하지 않고 고정된 화면으로만 이동한다. */
+    private void expectBrowserFailure(MockHttpServletRequestBuilder request) throws Exception {
+        mvc.perform(request).andExpect(status().isSeeOther())
+                .andExpect(header().string("Location", "/auth#action=social-error&reason=failed"))
+                .andExpect(header().string("Referrer-Policy", "no-referrer"))
+                .andExpect(header().doesNotExist("Set-Cookie")).andExpect(content().string(""));
+    }
+
     /** 로그인하지 않은 상태에서도 CSRF 확인을 거치며 허용한 경로만 열린다. */
     @Test
     void startIsProtectedAndCallbacksAreExplicit() throws Exception {
@@ -41,7 +51,10 @@ class SocialLoginApiTests extends SocialApiSupport {
                 .andExpect(status().isForbidden());
         mvc.perform(webPost(ROOT + "google/start", "{\"returnTo\":\"https://outside.invalid\"}"))
                 .andExpect(status().isBadRequest());
-        mvc.perform(webPost(ROOT + "naver/start", "{}")).andExpect(status().isNotFound());
+        mvc.perform(webPost(ROOT + "naver/start", "{}").header("Sec-Fetch-Mode", "navigate"))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("AUTH_SOCIAL_UNAVAILABLE"))
+                .andExpect(header().doesNotExist("Location"));
+        expectBrowserFailure(get(ROOT + "naver/callback").header("Sec-Fetch-Mode", "navigate"));
         mvc.perform(get(ROOT + "google/other")).andExpect(status().isUnauthorized());
         mvc.perform(get(ROOT + "email/callback")).andExpect(status().isUnauthorized());
     }
@@ -68,6 +81,40 @@ class SocialLoginApiTests extends SocialApiSupport {
         assertThat(redis.getExpire(key)).isBetween(590L, 600L);
         mvc.perform(get("/api/v1/auth/me").cookie(ticket)).andExpect(status().isUnauthorized());
         mvc.perform(callback(first)).andExpect(status().isBadRequest());
+    }
+
+    /** 다른 탭의 낡은 복귀나 중복된 값은 취소로 믿지 않고 새 탭의 로그인 시도를 보존한다. */
+    @Test
+    void invalidBrowserCallbackLeavesTheCurrentAttemptIntact() throws Exception {
+        var old = begin(identity("old", null, false), false);
+        var current = begin(identity("current", null, false), false);
+        expectBrowserFailure(get(ROOT + "google/callback").cookie(current.browser()).accept(MediaType.TEXT_HTML)
+                .param("state", old.state()).param("error", "access_denied"));
+        expectBrowserFailure(callback(current).param("state", old.state())
+                .accept("text/html,application/xhtml+xml,*/*;q=0.8"));
+        mvc.perform(callback(current).header("Sec-Fetch-Mode", "navigate"))
+                .andExpect(status().isSeeOther()).andExpect(header().string("Location", "/auth#action=social-signup"));
+    }
+
+    /** 인증 코드와 취소 사유가 함께 오면 정상 취소도 로그인도 아니다. */
+    @Test
+    void conflictingBrowserResultDoesNotSignInOrClaimCancellation() throws Exception {
+        var attempt = begin(identity("conflict", null, false), false);
+        expectBrowserFailure(callback(attempt).param("error", "access_denied").accept(MediaType.TEXT_HTML));
+    }
+
+    /** 화면 이동이 아닌 API 요청에서는 기존 오류 코드와 상태를 그대로 받는다. */
+    @Test
+    void programmaticCallbacksKeepProblemDetails() throws Exception {
+        for (var accept : new String[]{"application/json", "*/*", "text/html;q=0,application/problem+json"}) {
+            mvc.perform(get(ROOT + "google/callback").accept(accept))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("AUTH_SOCIAL_INVALID"))
+                    .andExpect(header().doesNotExist("Location"));
+        }
+        mvc.perform(get(ROOT + "google/callback").header("Sec-Fetch-Mode", "cors")
+                        .accept(MediaType.TEXT_HTML, MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("AUTH_SOCIAL_INVALID"))
+                .andExpect(header().doesNotExist("Location"));
     }
 
     /** 올바른 state여도 동의 취소나 다른 제공자의 신원을 받으면 로그인하지 않는다. */
@@ -112,10 +159,12 @@ class SocialLoginApiTests extends SocialApiSupport {
         String key = "baton:social:request:" + TokenSecrets.digest("GOOGLE." + expired.state()
                 + "." + expired.browser().getValue());
         redis.expire(key, Duration.ZERO);
+        expectBrowserFailure(callback(expired).accept(MediaType.TEXT_HTML));
         mvc.perform(callback(expired)).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("AUTH_SOCIAL_INVALID"));
         var attempt = begin(identity("redis", null, false), true);
         doThrow(new DataAccessResourceFailureException("접속 실패")).when(flows).consumeRequest(any());
+        expectBrowserFailure(callback(attempt).accept(MediaType.TEXT_HTML));
         mvc.perform(callback(attempt)).andExpect(status().isServiceUnavailable())
                 .andExpect(header().doesNotExist("Set-Cookie"));
     }
@@ -138,6 +187,7 @@ class SocialLoginApiTests extends SocialApiSupport {
                 .andExpect(jsonPath("$.id").value(id.toString()));
         assertThat(redis.opsForValue().get(failures)).isEqualTo("4");
         db.update("update account set status='SUSPENDED' where id=?", id);
+        expectBrowserFailure(callback(begin(principal, false)).accept(MediaType.TEXT_HTML));
         mvc.perform(callback(begin(principal, false))).andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("ACCOUNT_SUSPENDED")).andExpect(header().doesNotExist("Set-Cookie"));
         db.update("update account set status='WITHDRAWN', withdrawn_at=now() where id=?", id);
