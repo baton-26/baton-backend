@@ -1,6 +1,6 @@
 # 바톤 기능별 시퀀스 다이어그램
 
-작성일: 2026-12-02 · 수정일: 2026-12-28(알림 주소 확인 및 소셜 탈퇴 반영) · PostgreSQL / Spring Security / JWT + Redis 로그인 기록
+작성일: 2026-12-02 · 수정일: 2026-12-30(소셜 인증 취소·실패 시 화면 복귀 반영) · PostgreSQL / Spring Security / JWT + Redis 로그인 기록
 
 한 문서에 한 기능 또는 한 단계만 담았습니다. 각 문서에는 다이어그램과 짧은 흐름 설명이 있습니다. 그림은 SVG 또는 GitHub에서 바로 볼 수 있는 Mermaid로 제공합니다.
 
@@ -60,7 +60,7 @@
 - [02. 이메일 인증 완료](./01-auth/02-email-verification.md)
 - [02-2. 인증 메일 재발송](./01-auth/02b-email-verification-resend.md)
 - [03. 이메일 로그인](./01-auth/03-email-login.md)
-- [04. 소셜 로그인](./01-auth/04-social-login.md)
+- [04. 소셜 로그인](./01-auth/04-social-login.md) · 로그인·가입 분기와 인증 취소·실패 시 화면 복귀
 - [04-2. 소셜 신규 가입 완료](./01-auth/04b-social-signup.md) · 임시 정보 10분, 역할·약관 확인, 중복 가입 방지와 자동 로그인 ([웹 API](../social-login-api.md))
 - [04-3. 소셜 회원의 알림 이메일 인증](./01-auth/04c-notification-email.md)
 - [05. 로그인 후 보호된 기능 요청](./01-auth/05-session-request.md)

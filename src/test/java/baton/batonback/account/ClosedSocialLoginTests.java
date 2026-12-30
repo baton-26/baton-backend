@@ -2,6 +2,7 @@ package baton.batonback.account;
 
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
 
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -30,6 +31,10 @@ class ClosedSocialLoginTests extends SocialApiSupport {
                 subject, id);
         mvc.perform(callback(begin(identity("unknown", address(id), true), false)))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ACCOUNT_SIGNUP_DISABLED"))
+                .andExpect(header().doesNotExist("Set-Cookie"));
+        mvc.perform(callback(begin(identity("new", null, false), false)).accept(MediaType.TEXT_HTML))
+                .andExpect(status().isSeeOther())
+                .andExpect(header().string("Location", "/auth#action=social-error&reason=failed"))
                 .andExpect(header().doesNotExist("Set-Cookie"));
         mvc.perform(callback(begin(identity(subject, null, false), false)))
                 .andExpect(status().isSeeOther()).andExpect(header().string("Location", "/auth#action=social-login"));

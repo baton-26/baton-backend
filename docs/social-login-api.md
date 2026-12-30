@@ -7,29 +7,29 @@
 ## 구글 로그인 설정과 검증
 
 1. Google Cloud 웹 클라이언트의 승인된 리디렉션 URI를 `https://www.baton26.kr/api/v1/auth/social/google/callback`으로 등록한다. 시작 요청도 같은 HTTPS 사이트에서 보낸다. 브라우저가 정한 복귀 주소는 받지 않는다.
-2. 서버에 `BATON_GOOGLE_CLIENT_ID`와 `BATON_GOOGLE_CLIENT_SECRET`을 주입한 뒤 `BATON_GOOGLE_ENABLED=true`로 켠다. 켠 상태에서 필수값이 비면 서버 기동을 중단한다. 꺼진 상태에서는 시작과 콜백 모두 `404 AUTH_SOCIAL_UNAVAILABLE`이다. [운영 적용 절차](../infra/scripts/README.md#구글-로그인-운영)는 신규 가입 허용 설정과 분리한다.
+2. 서버에 `BATON_GOOGLE_CLIENT_ID`와 `BATON_GOOGLE_CLIENT_SECRET`을 주입한 뒤 `BATON_GOOGLE_ENABLED=true`로 켠다. 켠 상태에서 필수값이 비면 서버 기동을 중단한다. 꺼진 상태에서 시작 요청은 `404 AUTH_SOCIAL_UNAVAILABLE`이다. [운영 적용 절차](../infra/scripts/README.md#구글-로그인-운영)는 신규 가입 허용 설정과 분리한다.
 3. 구글에는 `openid email`만 요청한다. 서버에서 인가 코드를 교환하고 PKCE S256, ID 토큰의 서명·발급자·대상·유효시간·nonce를 확인한다. [구글 OpenID Connect 명세](https://developers.google.com/identity/openid-connect/openid-connect)에 따라 `GOOGLE`과 `sub`로 회원을 찾는다. 이름과 사진은 요청하지 않는다.
 4. 가입 시 이메일 주소와 `email_verified=true`를 함께 받은 경우에만 알림용 주소를 인증 처리한다. 주소가 없어도 가입할 수 있다. 같은 이메일의 기존 회원을 연결하거나, 재로그인 중에 기존 알림 주소를 바꾸지 않는다.
 
 **로컬 검증** · `./gradlew test --tests '*GoogleLogin*'`으로 구글 응답만 모의하고 PostgreSQL과 Redis는 테스트 컨테이너에서 실행한다. 실제 키가 필요 없다. 로컬에서 서버가 키를 읽어 시작 요청에 성공해도 등록된 콜백은 운영 사이트로 향하므로 로컬 쿠키로는 인증이 끝나지 않는다.
 
-**실제 계정 검증** · 승인된 시험 계정으로 아래 시작·콜백 절차를 따른다. 신규 가입이 열린 경우 역할과 약관을 제출한 뒤 로그아웃한다. 같은 구글 계정으로 다시 로그인하고 `GET /api/v1/auth/me`에서 같은 회원인지 확인한다. 가입이 닫혔다면 신규 회원은 `403 ACCOUNT_SIGNUP_DISABLED`, 기존 회원은 정상 로그인해야 한다. 인가 주소나 코드, 키, 쿠키와 토큰은 기록하지 않는다.
+**실제 계정 검증** · 승인된 시험 계정으로 아래 시작·콜백 절차를 따른다. 신규 가입이 열린 경우 역할과 약관을 제출한 뒤 로그아웃한다. 같은 구글 계정으로 다시 로그인하고 `GET /api/v1/auth/me`에서 같은 회원인지 확인한다. 가입이 닫혔다면 미가입자는 `reason=failed`로 복귀하고 기존 회원은 정상 로그인해야 한다. 인가 주소나 코드, 키, 쿠키와 토큰은 기록하지 않는다.
 
 ## 카카오 로그인 설정과 검증
 
 1. [카카오 로그인 설정](https://developers.kakao.com/docs/ko/kakaologin/prerequisite)에서 카카오 로그인과 OpenID Connect를 켠다. REST API 키에 `https://www.baton26.kr/api/v1/auth/social/kakao/callback`을 리다이렉트 URI로 등록한다. 이메일을 받을 때는 카카오계정 이메일(`account_email`)을 선택 동의로 설정한다.
-2. 백엔드에 `BATON_KAKAO_CLIENT_ID`(REST API 키)와 `BATON_KAKAO_CLIENT_SECRET`(카카오 로그인용 클라이언트 시크릿)을 주입하고 `BATON_KAKAO_ENABLED=true`로 켠다. 켠 상태에서 한 값이라도 비면 기동을 중단한다. 꺼져 있으면 시작·콜백 모두 `404 AUTH_SOCIAL_UNAVAILABLE`이다. [운영 적용 절차](../infra/scripts/README.md#카카오-로그인-운영)를 따른다.
+2. 백엔드에 `BATON_KAKAO_CLIENT_ID`(REST API 키)와 `BATON_KAKAO_CLIENT_SECRET`(카카오 로그인용 클라이언트 시크릿)을 주입하고 `BATON_KAKAO_ENABLED=true`로 켠다. 켠 상태에서 한 값이라도 비면 기동을 중단한다. 꺼져 있으면 시작 요청은 `404 AUTH_SOCIAL_UNAVAILABLE`이다. [운영 적용 절차](../infra/scripts/README.md#카카오-로그인-운영)를 따른다.
 3. 웹은 `POST /api/v1/auth/social/kakao/start`가 반환한 인가 주소로 이동한다. 서버는 `openid`만 요청하고 PKCE S256과 일회용 `state`를 사용한다. 코드 교환 시 클라이언트 시크릿을 POST 본문에 전달한다. ID 토큰의 서명·발급자·대상·유효 시간·nonce를 검증한 뒤 `KAKAO`와 `sub`로 회원을 찾는다.
 4. 토큰 응답에 `account_email` 권한이 있거나 ID 토큰에 이메일이 있으면 [카카오 사용자 정보 API](https://developers.kakao.com/docs/ko/kakaologin/rest-api)에서 인증 여부를 확인한다. ID 토큰과 사용자 정보의 `sub`가 다르면 인증을 거절한다. 가입 시 같은 사용자 정보 응답에 이메일과 `email_verified=true`가 함께 있을 때만 알림 주소를 저장한다. 이메일 미제공·미인증 상태로도 가입할 수 있다. 다른 제공자의 계정과 통합하거나 재로그인 때 주소를 덮어쓰지 않는다.
 
 **로컬 검증** · `./gradlew test --tests '*KakaoLogin*'`으로 모의 카카오 서버와 실제 PostgreSQL·Redis 테스트 컨테이너를 사용한다. 외부 키가 필요 없다. 로컬 시작 요청만으로 운영 도메인의 콜백을 검증할 수는 없다.
 
-**실제 계정 검증** · 웹 연동 후 같은 HTTPS 사이트에서 승인된 시험 계정으로 취소, 이메일 선택 동의 생략, 역할·약관 제출, 로그아웃과 재로그인을 확인한다. `GET /api/v1/auth/me`의 회원 번호가 이전과 같아야 한다. 가입이 닫혀 있을 때는 미가입자에게만 `403 ACCOUNT_SIGNUP_DISABLED`가 돌아오는지 확인한다. 키와 인가 주소, 코드, 토큰, 쿠키는 기록하지 않는다.
+**실제 계정 검증** · 웹 연동 후 같은 HTTPS 사이트에서 승인된 시험 계정으로 취소, 이메일 선택 동의 생략, 역할·약관 제출, 로그아웃과 재로그인을 확인한다. `GET /api/v1/auth/me`의 회원 번호가 이전과 같아야 한다. 가입이 닫혀 있을 때 미가입자는 `reason=failed`로 복귀하고 기존 회원은 로그인하는지 확인한다. 키와 인가 주소, 코드, 토큰, 쿠키는 기록하지 않는다.
 
 ## 네이버 로그인 설정과 검증
 
 1. [네이버 로그인 개발 가이드](https://developers.naver.com/docs/login/devguide/devguide.md)에 따라 웹 앱을 등록하고 복귀 주소를 `https://www.baton26.kr/api/v1/auth/social/naver/callback`으로 고정한다. [네이버 OIDC 설정](https://nid.naver.com/.well-known/openid-configuration)을 사용한다.
-2. 백엔드에 `BATON_NAVER_CLIENT_ID`와 `BATON_NAVER_CLIENT_SECRET`을 주입하고 `BATON_NAVER_ENABLED=true`로 켠다. 켠 상태에서 하나라도 비면 기동이 중단된다. 꺼져 있을 때 시작·콜백은 `404 AUTH_SOCIAL_UNAVAILABLE`이다. [운영 절차](../infra/scripts/README.md#네이버-로그인-운영)를 따른다.
+2. 백엔드에 `BATON_NAVER_CLIENT_ID`와 `BATON_NAVER_CLIENT_SECRET`을 주입하고 `BATON_NAVER_ENABLED=true`로 켠다. 켠 상태에서 하나라도 비면 기동이 중단된다. 꺼져 있을 때 시작 요청은 `404 AUTH_SOCIAL_UNAVAILABLE`이다. [운영 절차](../infra/scripts/README.md#네이버-로그인-운영)를 따른다.
 3. `POST /api/v1/auth/social/naver/start`가 반환한 주소로 이동한다. 권한은 `openid`만 요청한다. 서버는 PKCE S256과 일회용 state를 적용하고 클라이언트 인증 정보를 코드 교환 POST 본문으로만 전송한다. ID 토큰의 서명·발급자·대상·유효 시간·nonce를 검증하고 `NAVER`와 `sub`로 회원을 식별한다. 프로필과 이메일은 가져오지 않는다.
 
 **로컬 검증** · `./gradlew test --tests '*NaverLogin*'`으로 외부 키 없이 모의 네이버 서버와 PostgreSQL·Redis에서 확인한다.
@@ -53,6 +53,21 @@
 | 기존 회원 | `303` → `/auth#action=social-login` | `GET /api/v1/auth/me`로 현재 역할을 읽어 이동한다. |
 | 탈퇴 확인 대기 | `303` → `/auth#action=social-withdrawal` | 본인에게 탈퇴 영향을 안내하고 최종 확인을 받는다. |
 | 신규 회원 | `303` → `/auth#action=social-signup` | 원장·강사 선택, 필수·선택 약관을 표시한다. 동일 이메일로 다른 수단을 쓰면 별도 계정이 만들어진다고 안내한다. |
+| 사용자가 동의 취소 | `303` → `/auth#action=social-error&reason=cancelled` | “소셜 인증을 취소했습니다.”라고 안내한다. |
+| 그 밖의 인증 실패 | `303` → `/auth#action=social-error&reason=failed` | “소셜 인증을 완료하지 못했습니다. 다시 시도해 주세요.”라고 안내한다. |
+
+**취소와 실패 구분**
+
+- 서버가 제공자·브라우저·일회용 `state`를 확인하고, 인가 코드 없이 `error=access_denied`만 받은 경우에만 취소로 처리한다. 같은 요청을 다시 보내면 실패다.
+- 요청 만료·불일치, 중복된 검증값, 제공자 비활성화, 가입 중단, 이용 제한, Redis 장애 등은 모두 `failed`로 안내한다. 이동 주소에 회원 상태, 오류 원문, `state`, 인가 코드를 붙이지 않는다. 실패한 콜백은 로그인 쿠키나 다른 탭의 임시 쿠키를 바꾸지 않는다.
+- [브라우저 이동](https://www.w3.org/TR/fetch-metadata/#sec-fetch-mode-header)은 `Sec-Fetch-Mode: navigate`로 구분한다. 이 헤더가 없을 때만 `Accept`에 `text/html`이 명시되고 품질값이 0보다 큰지 확인한다. `*/*`만으로는 이동하지 않는다. 헤더는 응답 형식에만 쓰며 인증 검증은 동일하다. API로 콜백을 호출하면 기존 [오류 코드](#오류-처리)를 받는다.
+
+**프론트엔드 연동**
+
+- 웹에서 이메일 인증 링크를 검사하기 전에 `action=social-error`를 처리하도록 먼저 배포한다. 주소 조각과 현재 탭의 임시 복귀 정보를 지우고, 인증을 시작한 화면에서 다시 시도할 수 있게 한다. 알 수 없는 사유도 일반 실패로 안내한다.
+- 오류 복귀만으로 로그인 성공을 판단하거나 가입·탈퇴를 요청하지 않는다. 다시 시도할 때는 사용자가 직접 인증을 새로 시작한다.
+
+**성공 처리**
 
 - 화면의 주소 조각은 안내용이다. 화면에서 읽고 제거한다. URL에 바톤 토큰, 외부 토큰이나 가입용 비밀값을 붙이지 않는다.
 - 기존 회원은 제공자와 고유 회원 번호로 찾는다. 이용 제한이 있으면 신규 가입으로 보내지 않는다. 기존 이메일 로그인과 같은 바톤 접근·재발급 쿠키를 설정하고 임시 쿠키를 만료시킨다.
@@ -107,7 +122,7 @@
 두 POST 모두 웹 로그인 쿠키와 CSRF 헤더를 사용한다. 일반 로그인과 같은 제공자별 복귀 주소를 쓰며 탈퇴 여부를 쿼리 문자열로 지정할 수 없다.
 
 1. `POST /api/v1/accounts/me/withdraw/social/start`에 `{}`를 보낸다. 서버가 본인의 로그인 수단을 선택하고 기기와 연결한 10분짜리 요청을 만든다. 200 응답의 `authorizationUrl`로 이동한다.
-2. 제공자에서 돌아오면 서버가 일회용 state와 브라우저를 대조한다. 성공하면 `303 /auth#action=social-withdrawal`과 60초짜리 HttpOnly 쿠키를 받는다. 이때 로그인 전환, 가입, 회원 탈퇴는 일어나지 않는다. 취소하면 최종 POST를 보내지 않는다.
+2. 제공자에서 돌아오면 서버가 일회용 state와 브라우저를 대조한다. 성공하면 `303 /auth#action=social-withdrawal`과 60초짜리 HttpOnly 쿠키를 받는다. 이때 로그인 전환, 가입, 회원 탈퇴는 일어나지 않는다. 취소·실패 시에는 [소셜 인증 오류 화면](#2-제공자에서-돌아올-때)으로 돌아간다. 기존 로그인을 유지하고 최종 POST를 보내지 않는다.
 3. 화면에 탈퇴 영향을 안내하고 본인이 최종 확인했을 때만 `POST /api/v1/accounts/me/withdraw/social/confirm`에 `{"confirmed":true}`를 보낸다. 복귀 후 60초 이내, 제공자의 인가 코드가 유효한 동안 같은 기기에서 한 번만 진행할 수 있다. 같은 기기의 토큰 갱신은 허용하며 재로그인하면 다시 시작한다.
 4. 서버가 코드를 교환하고 서명과 nonce, 제공자, 회원 식별자, 현재 기기와 자격을 확인한다. 다른 소셜 계정이면 탈퇴하지 않는다. 성공 시 모든 기기 접근을 차단하고 현재 브라우저의 로그인·임시 쿠키를 만료시킨다.
 5. 바톤 탈퇴가 완료되면 200과 `{"provider":"KAKAO","disconnected":true}`를 반환한다. `disconnected=false`도 **바톤 탈퇴 완료**다. 이 경우 “바톤 탈퇴가 완료됐습니다. 소셜 계정의 연결된 서비스에서 바톤 연결을 직접 확인해 주세요.”라고 안내한다. 탈퇴를 자동으로 재시도하지 않는다.
@@ -122,7 +137,7 @@
 
 ## 오류 처리
 
-실패 시 API 공통 Problem Details로 응답한다. 제공자의 원문, 인증 코드와 세부 검증 사유는 공개하지 않는다.
+브라우저의 [콜백 화면 이동](#2-제공자에서-돌아올-때)을 제외한 API 오류는 공통 Problem Details로 응답한다. 제공자의 원문, 인증 코드와 세부 검증 사유는 공개하지 않는다.
 
 | 상태 | 코드 | 처리 |
 | --- | --- | --- |
