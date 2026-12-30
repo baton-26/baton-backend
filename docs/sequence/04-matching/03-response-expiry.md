@@ -1,6 +1,6 @@
 # 응답 기한이 지난 추천 정리와 결과 표시
 
-[전체 목차](../README.md) · [현재 ERD · v3](https://www.erdcloud.com/d/Mpda2qQJioX3scryQ)
+[전체 목차](../README.md) · [현재 ERD · v3](https://www.erdcloud.com/d/DFQ3AJp5va8Kkfv8E)
 
 기본 1분마다 응답 기한이 가까운 회차와 지난 회차를 확인합니다. 아래 그림은 기한이 지난 경우의 흐름입니다. 거절한 회차는 [응답 시점](02-recommendation-response.md)에 이미 종료됩니다.
 

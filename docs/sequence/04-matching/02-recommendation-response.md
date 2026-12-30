@@ -1,6 +1,6 @@
 # 추천에 면접 희망 또는 거절로 응답하기
 
-[전체 목차](../README.md) · [현재 ERD · v3](https://www.erdcloud.com/d/Mpda2qQJioX3scryQ)
+[전체 목차](../README.md) · [현재 ERD · v3](https://www.erdcloud.com/d/DFQ3AJp5va8Kkfv8E)
 
 원장과 강사가 각자 받은 추천에 면접 희망 또는 거절을 고릅니다. 면접 희망은 채용 확정이나 연락처 공개를 뜻하지 않습니다. [응답 API](../../recommendation-api.md)에서 해당 회차의 본인 선택만 받습니다.
 

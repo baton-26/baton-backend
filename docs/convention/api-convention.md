@@ -1,8 +1,19 @@
 # API 규칙
 
-최종 수정: 2026-12-20 · 가입과 이메일 인증·재발송에 적용한 규칙과 이후 구현할 API의 기준이다.
+최종 수정 2026-12-30 · 백엔드 HTTP API에 공통으로 적용한다.
 
-`baton-back`의 HTTP API를 만들 때 따르는 규칙이다. 주소별 요청·응답 형식은 코드에서 만들어지는 Swagger 문서가 기준이고, 이 문서에는 모든 API에 공통인 약속만 적는다.
+## 기능별 API 목차
+
+아래 문서에서 요청 본문, 성공 응답, 기능별 오류를 확인한다. 경로가 짧게 적힌 표는 해당 문서의 기본 경로를 앞에 붙인다.
+
+| 화면 | 명세 |
+| --- | --- |
+| 회원 | [이메일 가입·인증·로그인·재발급·비밀번호 재설정](../account-api.md) · [소셜 로그인](../social-login-api.md) |
+| 학원과 강사 | [학원과 검수](../academy-api.md) · [강사 프로필과 구직 조건](../instructor-api.md) · [지역 선택](../region-api.md) |
+| 구인과 추천 | [공고 관리](../job-api.md) · [익명 게시판](../job-board-api.md) · [조건 변경](../condition-api.md) · [추천](../recommendation-api.md) |
+| 면접과 회원 보호 | [일정·연락처·정보 공개·채용 결과](../interview-api.md) · [차단·신고·제재·탈퇴](../safety-api.md) |
+| 알림 | [알림함](../notification-api.md) · [이메일 수신 설정](../notification-settings-api.md) |
+| 운영자 | [업무 현황](../operator-work-items-api.md) · [공고·매칭](../operator-api.md) · [알림 이메일 관리](../notification-email-admin-api.md) |
 
 연계 문서: [아키텍처](../architecture.md), [기능 요구사항](../functional-requirements.md), [시퀀스 다이어그램](../sequence/README.md)
 
@@ -34,14 +45,15 @@
 | 웹 | access 토큰과 refresh 토큰을 HttpOnly·Secure·SameSite=Lax 쿠키로 주고받는다 |
 | 앱 | `Authorization: Bearer <access 토큰>` 헤더 |
 
-- 로그인 없이 쓸 수 있는 API는 가입, 로그인, 가입 이메일 인증, 비밀번호 재설정, 토큰 재발급, 게시판 요약 조회다. 그 밖에는 모두 로그인이 필요하다.
+- 로그인 전에 가입, 가입 이메일 인증·재발송, 비밀번호 재설정, CSRF 값 조회, 이메일 로그인, 소셜 로그인 시작·콜백·가입 완료를 호출할 수 있다. [익명 게시판](../job-board-api.md)은 로그인 정보가 있으면 검증하고 역할별 공개 범위를 적용한다.
+- 재발급과 로그아웃은 [기기별 인증 정보](../account-api.md)를 별도로 검사한다. 보호된 API의 접근 토큰 검사에서 빠지는 경로에도 쿠키와 CSRF 규칙은 적용된다. 지역 선택과 내 정보 조회는 로그인이 필요하다.
 - [소셜 알림 주소](../social-login-api.md#4-알림-이메일-확인과-변경) 조회·발급·확인과 [소셜 탈퇴](../social-login-api.md#5-소셜-회원-탈퇴) 시작·최종 확인은 로그인한 본인만 가능하다. 탈퇴 콜백 GET은 기존 소셜 복귀 주소를 쓰며 탈퇴를 확정하지 않는다.
 - [신규 가입 설정](../../infra/scripts/README.md#신규-가입-열기와-닫기)은 이메일 가입과 [소셜 신규 가입](../social-login-api.md)에 적용한다. 이메일 가입을 닫으면 요청 본문의 기본 형식 검사 후 이메일 조회 전에 `403 ACCOUNT_SIGNUP_DISABLED`로 답한다. 기존 회원의 인증·재발송·로그인·재발급·로그아웃·비밀번호 재설정은 계속 허용한다. 이메일 가입 성공은 `201`, 로그인 이메일 중복은 `409 ACCOUNT_EMAIL_ALREADY_REGISTERED`다.
 - 소셜 신규 가입은 콜백과 `POST /api/v1/accounts/social` 양쪽에서 가입 허용 여부를 확인한다. 가입 완료는 `201`과 현재 회원 정보, 인증 쿠키로 응답한다. 서로 다른 임시 정보로 같은 제공자 계정에 중복 가입하면 `409 ACCOUNT_SOCIAL_ALREADY_REGISTERED`다. 로그인 방식이 다른 기존 회원과 이메일 주소가 같아도 별도 계정으로 가입할 수 있다.
 - 웹은 `POST /api/v1/auth/refresh`·`logout`에 쿠키와 CSRF 헤더를 보낸다. 앱은 `POST /api/v1/app/auth/refresh`에 `refreshToken`을 JSON으로, `POST /api/v1/app/auth/logout`에 Bearer를 보낸다. 로그아웃 성공은 204다. 재발급을 기기마다 한 번에 하나만 진행한다. 이미 쓴 직전 토큰은 10초 안에도 다시 발급해 주지 않는다.
 - 토큰 재발급은 브라우저나 앱이 요청한다. 서버가 화면을 미리 그리는 중(SSR)에는 요청하지 않는다.
 - 요청마다 검사하는 순서는 [보호된 기능 요청](../sequence/01-auth/05-session-request.md)을 따른다.
-- 쿠키로 로그인한 요청의 위조 방지(CSRF)는 Spring Security의 기본 CSRF 토큰 방식을 쓴다. 화면은 값을 바꾸는 요청마다 서버가 준 토큰을 헤더에 넣어 보낸다. 웹 로그인 전에도 `GET /api/v1/auth/csrf`의 쿠키와 응답의 `header`·`token` 값을 함께 보낸다. 웹 로그인은 `POST /api/v1/auth/login`, 앱은 `POST /api/v1/app/auth/login`으로 `email`, `password`를 보내며 웹에서만 `rememberMe`를 선택할 수 있다. 앱 응답의 `accessToken`은 Bearer 헤더로만 보낸다. `GET /api/v1/auth/me`로 현재 `id`, `role`을 확인한다.
+- 쿠키로 로그인한 요청의 위조 방지(CSRF)는 Spring Security의 기본 CSRF 토큰 방식을 쓴다. 웹 로그인, 소셜 로그인 시작·가입 완료, 접근·재발급 쿠키 중 하나라도 있는 변경 요청에는 서버가 준 CSRF 값을 헤더에 넣는다. 웹 로그인 전에도 `GET /api/v1/auth/csrf`의 쿠키와 응답의 `header`·`token` 값을 함께 보낸다. 웹 로그인은 `POST /api/v1/auth/login`, 앱은 `POST /api/v1/app/auth/login`으로 `email`, `password`를 보내며 웹에서만 `rememberMe`를 선택할 수 있다. 앱 응답의 `accessToken`은 Bearer 헤더로만 보낸다. `GET /api/v1/auth/me`로 현재 `id`, `role`을 확인한다.
 - `POST /api/v1/password-resets`는 이메일(`email`)의 가입 여부와 무관하게 202로 답한다. 인증 재발송과 별개로 1분 1회, 최근 24시간 5회까지다. 30분 이내 `POST /api/v1/password-resets/confirm`에 `challengeId`, `token`, `password`를 보내면 성공 시 204로 답한다. 다른 재설정 링크와 기존 로그인은 모두 무효가 된다.
 - 메일 링크는 `https://www.baton26.kr/auth#action=verify-email&challengeId=…&token=…` 형식이며 재설정은 `action=reset-password`, 소셜 회원의 알림 주소 확인은 `action=verify-notification-email`이다. 웹은 조각을 읽고 주소 표시줄에서 지운다. 사용자 확인 또는 새 비밀번호 입력 뒤 해당 완료 API를 호출한다. 서버 GET과 분석 로그에는 링크 원문을 남기지 않는다.
 - 로그인은 비밀번호를 5번 연속 틀리면 15분 동안 잠근다. 인증 메일 재발송은 로그인 이메일당 1분에 1번, 최근 24시간에 5번까지다. 그 밖의 요청 횟수 제한은 [아직 정하지 않았다](#10-아직-정하지-않은-것).
@@ -158,9 +170,11 @@ Spring이 기본으로 지원하는 표준 형식(Problem Details, `ProblemDetai
 - 운영자 API가 비공개 정보를 돌려주면 감사 기록에 남긴다.
 - 요청과 응답의 본문 전체를 로그에 남기지 않는다.
 
-**Swagger** (코드에서 API 문서를 만들어 보여 주는 도구)
+**Swagger 도입 시 적용할 기준**
 
-- springdoc-openapi를 쓴다. Spring Boot 4에는 v3 계열을 쓴다. 바톤의 Boot 버전에서 동작하는지는 도입할 때 확인한다.
+현재 빌드에는 Swagger가 없다. 요청과 응답은 위 기능별 문서와 컨트롤러 테스트에서 확인한다.
+
+- 도입할 때 springdoc-openapi와 프로젝트 Spring Boot 버전의 호환성을 확인한다.
 - API마다 요약, 필요한 역할, 낼 수 있는 오류 `code`를 적는다.
 - 예시 값에 실제 사람의 정보를 쓰지 않는다.
 - 운영 서버에서는 Swagger 화면을 끄거나 운영자만 보게 한다.

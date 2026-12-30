@@ -1,6 +1,6 @@
 # 면접 재조율 또는 취소하기
 
-[전체 목차](../README.md) · [현재 ERD · v3](https://www.erdcloud.com/d/Mpda2qQJioX3scryQ)
+[전체 목차](../README.md) · [현재 ERD · v3](https://www.erdcloud.com/d/DFQ3AJp5va8Kkfv8E)
 
 일정이 변경되면 기존 시간에 대한 확인과 공개 동의를 계속 사용하지 않습니다. 면접 전에는 원장과 강사 누구나 면접을 직접 취소할 수 있습니다. [일정 API](../../interview-api.md)는 화면에서 본 회차와 상태, 선택 후보를 확인합니다.
 

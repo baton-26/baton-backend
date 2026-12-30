@@ -1,6 +1,6 @@
 # 학원이 면접 후보 시간 제시하기
 
-[전체 목차](../README.md) · [현재 ERD · v3](https://www.erdcloud.com/d/Mpda2qQJioX3scryQ)
+[전체 목차](../README.md) · [현재 ERD · v3](https://www.erdcloud.com/d/DFQ3AJp5va8Kkfv8E)
 
 양측 면접 의사가 확인된 뒤 학원이 후보 시간 3개와 면접 장소를 정해 보냅니다. [면접 조회와 후보 제시 API](../../interview-api.md)에서 요청과 응답 예시를 볼 수 있습니다.
 

@@ -1,6 +1,6 @@
 # 면접 단계의 조건 변경: 면접 유지 또는 취소
 
-[전체 목차](../README.md) · [현재 ERD · v3](https://www.erdcloud.com/d/Mpda2qQJioX3scryQ)
+[전체 목차](../README.md) · [현재 ERD · v3](https://www.erdcloud.com/d/DFQ3AJp5va8Kkfv8E)
 
 양쪽이 면접을 희망해 일정을 조율하거나 면접이 확정된 단계에서 중요 조건이 바뀐 경우의 처리입니다. 상대에게 계속 진행할지 묻지 않습니다. 저장 전에 결과를 미리 보여 주고, 규칙에 따라 면접을 유지하거나 취소합니다.
 
@@ -9,7 +9,7 @@
 
 [그림 크게 보기](./images/05-continue-check.svg)
 
-> 그림의 확인한 목록은 API에서 `confirmation` 한 값으로 전달합니다. 취소·유지 결과는 미리보기에서 확인하고 저장 시에는 갱신된 공고 또는 프로필을 받습니다.
+> 취소·유지 목록은 미리보기에서 확인합니다. 저장할 때는 목록을 대표하는 `impact.confirmation` 값을 `confirmation`에 담아 변경안과 함께 보냅니다. 성공하면 갱신된 공고 또는 프로필을 받습니다.
 
 1. 대상은 `INTERVIEWING` 상태이고 면접을 아직 진행하지 않은 매칭입니다. 정보 공개 동의 여부와 관계없이 같은 규칙을 씁니다. 이미 진행했거나 면접 시간이 지난 건은 건드리지 않습니다.
 2. 조건을 바꾸려는 쪽이 저장하기 전에 서버가 결과를 미리 계산해 "면접 N건 취소, M건 유지"와 각 대상을 익명 번호로 보여 줍니다. 첫 추천보다 면접 유지 범위가 넓습니다. 바꾼 항목이 양쪽 모두 필수이고 서로 맞지 않을 때만 취소하고, 그 밖에는 유지합니다.
@@ -27,25 +27,25 @@
 ```mermaid
 sequenceDiagram
     autonumber
-    actor changer as 바꾸는 쪽
-    participant service as 매칭 서비스
+    actor changer as 원장 또는 강사
+    participant service as 바톤 백엔드
     participant database as PostgreSQL
     changer->>service: 바꿀 조건으로 영향 미리보기 요청
-    service->>database: 면접이 잡힌 매칭과 양쪽 조건 조회
+    service->>database: 진행 예정인 면접과 양측 조건 조회
     database-->>service: 대상 매칭과 필수 조건
-    service-->>changer: 취소되는 면접과 유지되는 면접 목록
-    changer->>service: 목록의 확인값과 함께 저장 요청
-    service->>database: 조건과 대상 매칭을 정해진 순서로 잠금 조회
-    database-->>service: 현재 대상과 필수 조건
-    service->>service: 확인한 목록과 다시 계산한 목록 비교
-    alt 목록이 같음
-        service->>database: 조건 저장과 버전 증가
-        service->>database: 취소 대상의 면접·매칭 종료와 동의 종료 저장
-        service->>database: 유지 대상의 변경 전후 이력과 상대 알림 저장
-        database-->>service: 트랜잭션 완료
-        service-->>changer: 저장된 공고 또는 프로필 반환
-    else 목록이 달라짐
-        service-->>changer: 저장하지 않고 다시 확인 요청
+    service-->>changer: 취소·유지 목록과 impact.confirmation
+    changer->>service: 같은 변경안과 confirmation으로 저장 요청
+    service->>database: 공고 또는 프로필과 대상 매칭 잠금
+    database-->>service: 최신 조건과 면접 상태
+    service->>service: 변경안과 다시 계산한 결과 검증
+    alt 확인한 내용과 일치
+        service->>database: 조건과 변경 이력 저장
+        service->>database: 취소 대상은 면접·매칭·공개 동의 종료 및 알림
+        service->>database: 유지 대상은 전후 이력과 상대 알림 저장
+        database-->>service: 같은 트랜잭션에서 처리 완료
+        service-->>changer: 저장된 공고 또는 프로필
+    else 변경안이나 결과가 달라짐
+        service-->>changer: 409 충돌, 최신 정보로 다시 미리보기
     end
 ```
 

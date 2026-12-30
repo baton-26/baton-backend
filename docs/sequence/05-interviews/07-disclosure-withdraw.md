@@ -1,6 +1,6 @@
 # 정보 공개 동의 철회하기
 
-[전체 목차](../README.md) · [현재 ERD · v3](https://www.erdcloud.com/d/Mpda2qQJioX3scryQ)
+[전체 목차](../README.md) · [현재 ERD · v3](https://www.erdcloud.com/d/DFQ3AJp5va8Kkfv8E)
 
 > **첫 버전 범위 밖입니다.** 출시 버전에는 동의 철회 버튼이 없습니다. 상대에게 정보를 더 보여 주고 싶지 않으면 [면접 직접 취소](04-reschedule-cancel.md)를 쓰며, 취소하면 양쪽 정보가 모두 가려집니다. `disclosure_consent.end_reason`의 `WITHDRAWN`은 남겨 두되 쓰지 않습니다. 아래는 나중에 철회 기능을 넣을 때 참고할 흐름입니다.
 
