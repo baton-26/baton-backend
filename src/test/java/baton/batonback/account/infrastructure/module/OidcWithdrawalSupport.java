@@ -177,6 +177,25 @@ abstract class OidcWithdrawalSupport extends OidcLoginApiSupport {
         verifyNoInteractions(disconnect);
     }
 
+    /** 브라우저에서 탈퇴 재인증을 취소해도 기존 로그인은 유지하고 확인 쿠키는 만들지 않는다. */
+    @Test
+    void browserWithdrawalCancellationKeepsTheCurrentLogin() throws Exception {
+        var id = socialMember();
+        var access = login(id);
+        var attempt = start(access);
+        int before = provider.exchanges.get();
+        mvc.perform(get(root + "/callback").cookie(access, attempt.browser()).accept(MediaType.TEXT_HTML)
+                        .param("state", attempt.state()).param("error", "access_denied"))
+                .andExpect(status().isSeeOther())
+                .andExpect(header().string("Location", "/auth#action=social-error&reason=cancelled"))
+                .andExpect(header().doesNotExist("Set-Cookie"));
+        mvc.perform(get("/api/v1/auth/me").cookie(access)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(id.toString()));
+        assertThat(provider.exchanges.get()).isEqualTo(before);
+        assertThat(auditCount(id)).isZero();
+        verifyNoInteractions(disconnect);
+    }
+
     /** 취소·잘못된 state·만료된 확인 요청은 코드 교환 전 거절한다. */
     @Test
     void rejectsCancelledAndExpiredWithdrawal() throws Exception {

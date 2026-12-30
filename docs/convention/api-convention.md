@@ -66,6 +66,8 @@
 
 Spring이 기본으로 지원하는 표준 형식(Problem Details, `ProblemDetail`)을 쓴다. 여기에 바톤의 오류 코드 `code`와 입력란별 오류 `errors`를 더한다.
 
+예외로, [소셜 인증 콜백](../social-login-api.md#2-제공자에서-돌아올-때)으로 브라우저가 이동하면 인증 취소·실패 시 `303`으로 바톤 화면에 복귀한다. 같은 콜백을 API로 호출할 때와 로그인 시작·가입·탈퇴 API의 오류 형식은 유지한다.
+
 ```json
 {
   "type": "about:blank",
