@@ -5,10 +5,14 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /** 모집 중 공고에서 익명 조건과 추천 자격 판단에 필요한 값만 반환한다. */
 public interface RecommendationJobs {
+
+    /** 재추천 자격을 더 이상 확인할 필요가 없는 최종 종료 공고만 반환한다. */
+    Set<UUID> closedJobs(List<UUID> ids);
 
     /** 게시판 공개 여부와 무관하게 마감 전 공고를 ID 순서로 읽는다. */
     List<UUID> openAfter(UUID cursor, Instant now, int limit);

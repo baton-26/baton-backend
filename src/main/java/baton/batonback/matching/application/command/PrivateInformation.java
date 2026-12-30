@@ -14,6 +14,7 @@ import baton.batonback.matching.domain.matchcase.Disclosures;
 import baton.batonback.platform.CurrentUser;
 import baton.batonback.shared.BusinessException;
 import baton.batonback.shared.CommonErrorCode;
+import java.time.Clock;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -32,6 +33,7 @@ public class PrivateInformation {
     private final InterviewLock lock;
     private final Disclosures disclosures;
     private final AuditTrail audit;
+    private final Clock clock;
 
     /** 허용 감사까지 커밋한 후에만 값을 내보낸다. DB 오류는 거부로 바꾸지 않는다. */
     public Information read(CurrentUser user, UUID id) {
@@ -55,15 +57,15 @@ public class PrivateInformation {
         var parties = views.parties(id).filter(p -> user.id().equals(viewer.owner() ? p.owner() : p.instructor()))
                 .orElseThrow(PrivateInformation::hidden);
         var academy = jobs.academyOf(parties.job());
-        int version = schools.lockVersion(parties.owner(), academy);
         var versions = accounts.lockVersions(parties.owner(), parties.instructor());
+        int version = schools.lockVersion(parties.owner(), academy);
         var locked = lock.acquire(user, id);
         var match = locked.current().match();
         if (!match.owner().equals(parties.owner()) || !match.instructor().equals(parties.instructor())
                 || !academy.equals(locked.academy())) throw hidden();
 
         var disclosure = locked.current().forReading(locked.schedule(), versions.owner(), versions.instructor(),
-                version, disclosures.active(id));
+                version, disclosures.active(id), clock.instant());
         var side = viewer.owner() ? Side.OWNER : Side.INSTRUCTOR;
         if (!disclosure.status(side).bothConsented()) throw hidden();
         if (viewer.owner()) {

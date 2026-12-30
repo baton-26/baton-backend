@@ -64,7 +64,7 @@
 
 | 응답 | 화면 처리 |
 | --- | --- |
-| `401 AUTH_INVALID_CREDENTIALS` | 이메일과 비밀번호를 다시 확인한다. |
+| `401 AUTH_INVALID_CREDENTIALS` | 탈퇴·미가입·비밀번호 오류 모두 “이메일 또는 비밀번호를 확인해 주세요.”로 안내한다. |
 | `403 AUTH_EMAIL_UNVERIFIED` | 이메일 인증과 재발송을 안내한다. |
 | `429 AUTH_LOGIN_LIMITED` | 연속 5회 실패 시 15분간 로그인을 제한한다. |
 | `401 AUTH_ACCESS_EXPIRED` | 재발급에 성공하면 원래 요청을 한 번 다시 시도한다. |

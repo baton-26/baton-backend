@@ -1,5 +1,6 @@
 package baton.batonback.matching;
 
+import baton.batonback.shared.ErrorCode;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -99,22 +100,27 @@ abstract class RecommendationSupport extends AuthenticatedApiSupport {
 
     /** 두 요청이 서로 다른 트랜잭션을 열도록 시작점만 동기화한다. */
     protected List<Boolean> race(Runnable first, Runnable second) throws Exception {
+        return race(first, second, baton.batonback.shared.CommonErrorCode.STATE_CONFLICT);
+    }
+
+    /** 인증 수단 삭제 등 두 번째 요청이 받을 수 있는 결과를 해당 시나리오에서만 지정한다. */
+    protected List<Boolean> race(Runnable first, Runnable second, ErrorCode... expected) throws Exception {
         var gate = new CyclicBarrier(2);
         try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
-            var left = pool.submit(() -> runAtGate(gate, first));
-            var right = pool.submit(() -> runAtGate(gate, second));
+            var left = pool.submit(() -> runAtGate(gate, first, expected));
+            var right = pool.submit(() -> runAtGate(gate, second, expected));
             return List.of(left.get(15, TimeUnit.SECONDS), right.get(15, TimeUnit.SECONDS));
         }
     }
 
-    /** 먼저 처리된 요청으로 인한 상태 충돌만 예상한 실패로 인정한다. */
-    private boolean runAtGate(CyclicBarrier gate, Runnable action) throws Exception {
+    /** 먼저 처리된 요청으로 인해 명시한 오류만 예상한 실패로 인정한다. */
+    private boolean runAtGate(CyclicBarrier gate, Runnable action, ErrorCode[] expected) throws Exception {
         gate.await(5, TimeUnit.SECONDS);
         try {
             action.run();
             return true;
         } catch (baton.batonback.shared.BusinessException conflict) {
-            assertThat(conflict.errorCode()).isEqualTo(baton.batonback.shared.CommonErrorCode.STATE_CONFLICT);
+            assertThat(conflict.errorCode()).isIn(List.of(expected));
             return false;
         }
     }

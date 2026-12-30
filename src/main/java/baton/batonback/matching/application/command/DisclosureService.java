@@ -33,7 +33,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class DisclosureService {
 
     private static final String NOTICE = "면접을 위해 아래 내 정보를 상대에게 공개합니다. 양쪽 모두 동의한 뒤에만 볼 수 있습니다. "
-            + "연락처를 직접 확인해 주세요. 일정이 바뀌면 다시 동의하며 장소만 바뀌면 기존 동의가 유지됩니다.";
+            + "연락처를 직접 확인해 주세요. 일정이 바뀌면 다시 동의하며 장소만 바뀌면 기존 동의가 유지됩니다. "
+            + "채용 확정 후 최대 7일간 열람할 수 있으며 차단·정지·탈퇴 시에는 즉시 중단됩니다.";
 
     private final InterviewViews views;
     private final RecommendationJobs jobs;
@@ -141,8 +142,8 @@ public class DisclosureService {
         var row = views.active(viewer, id, null, 1).stream().findFirst()
                 .orElseThrow(() -> new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND));
         var academy = jobs.academyOf(row.job());
-        var schoolVersion = schools.lockVersion(row.owner(), academy);
         var versions = accounts.lockVersions(row.owner(), row.instructor());
+        var schoolVersion = schools.lockVersion(row.owner(), academy);
         var locked = lock.acquire(user, id);
         var match = locked.current().match();
         if (!academy.equals(locked.academy()) || !row.owner().equals(match.owner())

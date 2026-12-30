@@ -2,7 +2,10 @@ package baton.batonback.account;
 
 import baton.batonback.account.api.AccountContact;
 import baton.batonback.account.application.command.TokenSecrets;
+import baton.batonback.account.application.command.AccountWithdrawal;
+import baton.batonback.account.application.port.AccessTokens;
 import baton.batonback.account.application.port.LoginStore;
+import baton.batonback.platform.CurrentUser;
 import baton.batonback.account.domain.account.SocialIdentity;
 import baton.batonback.account.domain.terms.TermsAcceptanceRepository;
 import com.jayway.jsonpath.JsonPath;
@@ -43,9 +46,27 @@ class SocialSignUpApiTests extends SocialApiSupport {
                 {"type":"PRIVACY_POLICY","version":"0.1"}]}
             """;
     @Autowired private AccountContact contacts;
+    @Autowired private AccountWithdrawal withdrawals;
+    @Autowired private AccessTokens tokens;
     @Autowired private StringRedisTemplate redis;
     @MockitoSpyBean private LoginStore logins;
     @MockitoSpyBean private TermsAcceptanceRepository terms;
+
+    /** 동일 제공자 식별자로 재가입하여도 탈퇴한 회원과 약관 이력을 다시 연결하지 않는다. */
+    @Test
+    void socialRejoinUsesNewMember() throws Exception {
+        var verified = identity(UUID.randomUUID().toString(), null, false);
+        var original = complete(ticket(verified, false), INPUT);
+        var old = accountId(original);
+        var claims = tokens.parse(original.getCookie(ACCESS).getValue());
+        withdrawals.withdrawSocial(new CurrentUser(old, "OWNER"), claims, verified);
+        assertThat(identities(verified.subject())).isZero();
+        assertThat(db.queryForObject("select count(*) from terms_acceptance where account_id=?", Integer.class, old))
+                .isZero();
+        var next = complete(ticket(verified, false), INPUT);
+        assertThat(accountId(next)).isNotEqualTo(old);
+        assertThat(identities(verified.subject())).isOne();
+    }
 
     /** 소셜 제공자 신원 확인은 마쳤지만 회원 생성 전인 브라우저를 만든다. */
     private Cookie ticket(SocialIdentity identity, boolean remember) throws Exception {

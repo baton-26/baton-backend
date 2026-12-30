@@ -8,6 +8,7 @@ import baton.batonback.matching.domain.matchcase.AnonymousSnapshot;
 import baton.batonback.matching.domain.matchcase.InterviewSchedule.Slot;
 import baton.batonback.matching.domain.matchcase.InterviewSchedule.Time;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -24,20 +25,27 @@ import tools.jackson.databind.json.JsonMapper;
 @RequiredArgsConstructor
 class JpaInterviewViews implements InterviewViews {
 
+    // 이전 매칭의 종료 시각은 재추천 시 고정한다. 자동 확정이 늦으면 원래 응답 기한을 사용한다.
+    private static final String END = """
+            coalesce(r.archivedAt, m.closedAt,
+                case when m.hiringOutcome='HIRED' and m.hiringDisputedAt is null
+                     and m.hiringDisputeReviewedAt is null then m.hiringConfirmDueAt else null end)
+            """;
     private final EntityManager em;
     private final JsonMapper json;
 
     /** 현재 면접 행이 교체된 뒤에도 당시 양측이 희망한 회차를 정확히 지목할 수 있다. */
     @Override
-    public List<ReportTarget> reportTargets(Viewer viewer, Cursor after, int limit) {
+    public List<ReportTarget> reportTargets(Viewer viewer, Cursor after, int limit, Instant cutoff) {
         String cursor = after == null ? "" : " and (r.closedAt, r.id) < (:time, :round)";
         var query = em.createQuery("""
                 select m.id, r.id, m.matchNo, r.closedAt
                 from MatchRoundJpaEntity r join MatchCaseJpaEntity m on m.id = r.caseId
                 where %s = :viewer and r.outcome = 'MATCHED' and r.closedAt is not null
                   and r.ownerIntent = 'WANT' and r.instructorIntent = 'WANT'
-                """.formatted(party(viewer)) + cursor + " order by r.closedAt desc, r.id desc", ReportTarget.class)
-                .setParameter("viewer", viewer.id()).setMaxResults(limit);
+                  and (%s is null or %s > :cutoff)
+                """.formatted(party(viewer), END, END) + cursor + " order by r.closedAt desc, r.id desc", ReportTarget.class)
+                .setParameter("viewer", viewer.id()).setParameter("cutoff", cutoff).setMaxResults(limit);
         if (after != null) query.setParameter("time", after.matchedAt()).setParameter("round", after.roundId());
         return query.getResultList();
     }
@@ -46,10 +54,11 @@ class JpaInterviewViews implements InterviewViews {
     @Override
     public Optional<Versions> versions(UUID caseId, UUID roundId) {
         return Optional.ofNullable(em.createQuery("""
-                select r.jobVersion,r.instructorVersion from MatchRoundJpaEntity r
+                select r.jobVersion,r.instructorVersion,%s from MatchRoundJpaEntity r
+                join MatchCaseJpaEntity m on m.id=r.caseId
                 where r.caseId=:caseId and r.id=:roundId
-                """, Versions.class).setParameter("caseId", caseId).setParameter("roundId", roundId)
-                .getSingleResultOrNull());
+                """.formatted(END), Versions.class).setParameter("caseId", caseId).setParameter("roundId", roundId)
+                .setLockMode(LockModeType.PESSIMISTIC_READ).getSingleResultOrNull());
     }
 
     /** 역할에 맞는 당사자만 이전 페이지의 기준점을 가져올 수 있다. */
@@ -92,7 +101,10 @@ class JpaInterviewViews implements InterviewViews {
                 """, Object[].class).setParameter("ids", rounds).getResultList();
         Map<UUID, AnonymousSnapshot> result = new HashMap<>();
         for (var row : rows) {
-            result.put((UUID) row[0], json.readValue((String) row[1], AnonymousSnapshot.class));
+            String snapshot = (String) row[1];
+            if (!json.readTree(snapshot).path("erased").asBoolean(false)) {
+                result.put((UUID) row[0], json.readValue(snapshot, AnonymousSnapshot.class));
+            }
         }
         return result;
     }
@@ -144,7 +156,7 @@ class JpaInterviewViews implements InterviewViews {
         List<?> rows = em.createNativeQuery("""
                 select e.details ->> 'change' from progress_event e join match_case m on m.id=e.case_id
                 where e.case_id=:id and e.event_type='CONDITION_CHANGE_NOTICE' and e.visibility='PARTIES'
-                  and e.details ->> 'roundId'=:round and %s=:viewer
+                  and e.details ->> 'roundId'=:round and e.details ->> 'change' is not null and %s=:viewer
                 order by e.occurred_at, e.id
                 """.formatted(party), String.class).setParameter("id", id)
                 .setParameter("round", roundId.toString()).setParameter("viewer", viewer.id()).getResultList();

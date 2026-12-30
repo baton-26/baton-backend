@@ -12,7 +12,7 @@ import java.util.UUID;
 public record Disclosure(UUID caseId, int scheduleVersion, UUID slotId, int ownerVersion, int instructorVersion,
         int academyVersion, List<Consent> active) {
 
-    private static final String NOTICE = "v1";
+    private static final String NOTICE = "v2";
 
     /** 동의한 쪽과 그때 보여 준 항목은 서버가 정한다. */
     public enum Side {

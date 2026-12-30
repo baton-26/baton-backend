@@ -18,6 +18,14 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 class RedisLoginStore implements LoginStore {
 
+    // 이전 릴리즈에서 발급한 기기도 포함한다. 한 번에 전체 키 공간을 잠그지 않는다.
+    private static final DefaultRedisScript<String> REMOVE_DEVICES = new DefaultRedisScript<>("""
+            local page = redis.call('SCAN', ARGV[1], 'MATCH', ARGV[2], 'COUNT', 100)
+            for _,key in ipairs(page[2]) do
+                if redis.call('HGET',key,'id') == ARGV[3] then redis.call('DEL',key) end
+            end
+            return page[1]
+            """, String.class);
     private static final String LOGIN = "baton:login:";
     private static final String FAILURE = "baton:fail:";
     private static final DefaultRedisScript<Long> COUNT_FAILURE = new DefaultRedisScript<>("""
@@ -65,6 +73,15 @@ class RedisLoginStore implements LoginStore {
     @Override
     public void end(UUID sid) {
         redis.delete(LOGIN + sid);
+    }
+
+    /** 커밋 이후에는 해당 회원에게 새 기기를 발급할 수 없다. 기존 기기의 소유자를 확인하고 지운다. */
+    @Override
+    public void endAll(UUID member) {
+        String cursor = "0";
+        do {
+            cursor = redis.execute(REMOVE_DEVICES, List.of(), cursor, LOGIN + "*", member.toString());
+        } while (cursor != null && !"0".equals(cursor));
     }
 
     /** {@inheritDoc} */

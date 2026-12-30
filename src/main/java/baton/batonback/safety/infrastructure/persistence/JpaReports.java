@@ -47,15 +47,14 @@ class JpaReports implements ReportRepository, Reviews, OpenReports {
                 row.targetAccountId, row.targetJobId, row.reportedSnapshot, row.createdAt);
     }
 
-    /** 마지막 순번을 문자열로 비교하면 9999 다음의 값이 잘못되므로 숫자 인덱스를 사용한다. */
+    /** 신규 접수와 순번 증가가 같이 커밋된다. 최신 신고가 파기되어도 발급 번호는 되돌아가지 않는다. */
     @Override
     public String nextNumber(int year) {
-        em.createNativeQuery("select pg_advisory_xact_lock(hashtext('report.year'), :year)")
-                .setParameter("year", year).getSingleResult();
         var sequence = em.createNativeQuery("""
-                select coalesce(max(cast(substring(report_no from 6) as bigint)),0)+1
-                from abuse_report where left(report_no,4)=:year
-                """, Long.class).setParameter("year", Integer.toString(year)).getSingleResult();
+                insert into report_number_counter (report_year, last_number) values (:year, 1)
+                on conflict (report_year) do update set last_number=report_number_counter.last_number+1
+                returning last_number
+                """, Long.class).setParameter("year", year).getSingleResult();
         return String.format(Locale.ROOT, "%04d-%04d", year, sequence);
     }
 

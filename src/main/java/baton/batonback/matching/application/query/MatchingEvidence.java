@@ -1,11 +1,15 @@
 package baton.batonback.matching.application.query;
 
 import baton.batonback.matching.application.query.RecommendationViews.Viewer;
+import baton.batonback.matching.domain.matchcase.MatchPrivacy;
+import baton.batonback.matching.domain.matchcase.ReportError;
 import baton.batonback.platform.CurrentUser;
 import baton.batonback.safety.api.ReportEvidence;
 import baton.batonback.shared.BusinessException;
 import baton.batonback.shared.CommonErrorCode;
+import java.time.Clock;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -16,6 +20,7 @@ import tools.jackson.databind.json.JsonMapper;
 @RequiredArgsConstructor
 class MatchingEvidence implements ReportEvidence {
 
+    private final Clock clock;
     private final InterviewViews views;
     private final JsonMapper json;
 
@@ -24,7 +29,7 @@ class MatchingEvidence implements ReportEvidence {
             List<String> subjects, List<String> grades, RecommendationResult.Job job,
             RecommendationResult.Teacher instructor) {}
 
-    /** 회차와 당사자 정보를 대조하고 추천 조회와 같은 공개 항목 변환을 거친다. */
+    /** 당사자와 회차를 먼저 대조하고 허용된 기한 안에 남아 있는 익명 정보만 복사한다. */
     @Override
     public Evidence capture(CurrentUser user, UUID caseId, UUID roundId) {
         var viewer = Viewer.from(user);
@@ -32,7 +37,17 @@ class MatchingEvidence implements ReportEvidence {
                 .orElseThrow(() -> new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND));
         var versions = views.versions(caseId, roundId)
                 .orElseThrow(() -> new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND));
-        var snapshot = views.snapshots(List.of(roundId)).get(roundId);
+        var now = clock.instant();
+        if (versions.endedAt() != null && !now.isBefore(versions.endedAt().plus(MatchPrivacy.REPORT))) {
+            throw new BusinessException(ReportError.REPORT_PERIOD_ENDED);
+        }
+        // 정리 작업이 아직 실행되지 않았더라도 만료된 조건은 다시 복사하지 않는다.
+        var snapshot = MatchPrivacy.keepConditions(versions.endedAt(), now)
+                ? views.snapshots(List.of(roundId)).get(roundId) : null;
+        if (snapshot == null) {
+            return new Evidence(viewer.owner() ? parties.instructor() : parties.owner(), parties.job(),
+                    json.writeValueAsString(Map.of("roundId", roundId, "erased", true)));
+        }
         var offer = snapshot.offer();
         var visible = new Snapshot(roundId, versions.job(), versions.instructor(), offer.region(),
                 offer.subjects(), offer.grades(), RecommendationResult.job(snapshot), RecommendationResult.instructor(snapshot));

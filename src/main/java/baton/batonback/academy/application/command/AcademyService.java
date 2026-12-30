@@ -9,6 +9,7 @@ import baton.batonback.academy.domain.AcademyRepository;
 import baton.batonback.academy.domain.ReviewStatus;
 import baton.batonback.academy.domain.Verification;
 import baton.batonback.academy.domain.VerificationType;
+import baton.batonback.account.api.RecommendationAccounts;
 import baton.batonback.platform.CurrentUser;
 import baton.batonback.region.api.Regions;
 import baton.batonback.shared.BusinessException;
@@ -31,6 +32,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class AcademyService {
 
     private final AcademyRepository repository;
+    private final RecommendationAccounts accounts;
     private final AcademyLists lists;
     private final Regions regions;
     private final ApplicationEventPublisher events;
@@ -54,6 +56,8 @@ public class AcademyService {
     /** 인증 신청 전에는 빈 초안도 저장할 수 있다. */
     public Academy create(CurrentUser user, AcademyDetails details) {
         UUID owner = user.require("OWNER");
+        // 신규 행에는 아직 낙관적 잠금 버전이 없다. 탈퇴 원장의 새 학원이 뒤늦게 남지 않도록 한다.
+        if (!accounts.lockActiveOwner(owner)) throw new BusinessException(CommonErrorCode.AUTH_FORBIDDEN);
         validate(details);
         var academy = new Academy(UUID.randomUUID(), owner, details, ReviewStatus.NOT_SUBMITTED, 1, 1, 0);
         repository.add(academy, clock.instant());
