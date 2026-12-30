@@ -50,7 +50,7 @@ class JpaRecommendationViews implements RecommendationViews {
     public Optional<RecommendationRank> cursor(Viewer viewer, UUID roundId) {
         var row = (Object[]) em.createNativeQuery("""
                 select r.match_grade, r.snapshot ->> 'gaps' from match_round r join match_case m on m.id=r.case_id
-                where r.id=:round and %s = :viewer
+                where r.id=:round and r.snapshot ->> 'gaps' is not null and %s = :viewer
                 """.formatted(party(viewer)), Object[].class).setParameter("round", roundId)
                 .setParameter("viewer", viewer.id()).getSingleResultOrNull();
         return row == null ? Optional.empty() : Optional.of(rank(roundId, (String) row[0], (String) row[1]));

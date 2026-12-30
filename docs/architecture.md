@@ -46,7 +46,7 @@ Gradle 모듈 하나로 된 Spring Boot 프로그램 하나다. 그 안을 기�
 | `notification` | 알림함, 외부 발송 | `notification`, `notification_delivery` | `account`, `audit` |
 | `academy` | 학원, 인증 검수 | `academy`, `verification_case` | `account`, `region`, `audit`, `notification` |
 | `instructor` | 강사 프로필과 희망 조건, 제외할 학원 | `instructor_profile`, `instructor_region`, `instructor_slot`, `instructor_subject_grade`, `instructor_excluded_academy` | `account`, `region` |
-| `safety` | 차단, 신고, 제재 | `account_block`, `account_sanction`, `abuse_report` | `account`, `audit`, `notification` |
+| `safety` | 차단, 신고, 제재 | `account_block`, `account_sanction`, `abuse_report`, `report_number_counter` | `account`, `audit`, `notification` |
 | `job` | 구인 공고, 게시판 | `job_request`, `job_subject`, `job_grade`, `job_slot`, `job_event` | `academy`, `region`, `notification`, `audit` |
 | `matching` | 추천, 면접 의사, 면접, 정보 공개, 결과 | `match_case`, `match_round`, `progress_event`, `interview`, `interview_slot`, `disclosure_consent` | `job`, `instructor`, `academy`, `account`, `safety`, `notification`, `audit`, `region` |
 
@@ -100,7 +100,7 @@ matching/
 
 어느 테이블이 어디에 속하는지는 그 기능을 구현할 때 확정한다. 위는 예시다.
 
-확정한 것: `account`와 `auth_identity`(회원 묶음), `auth_challenge`는 도메인 객체 + JPA 엔티티 + 매퍼로 둔다. `terms_acceptance`는 쌓기만 하는 기록으로 둔다. `region`은 읽기 전용 기준 데이터다.
+확정한 것: `account`와 `auth_identity`(회원 묶음), `auth_challenge`는 도메인 객체 + JPA 엔티티 + 매퍼로 둔다. `terms_acceptance`는 동의 시 추가하고 회원 탈퇴 시 파기한다. `region`은 읽기 전용 기준 데이터다.
 
 [소셜 로그인](social-login-api.md)은 `account`의 `SocialClient`를 통해 제공자와 코드를 교환한다. 외부 요청을 마친 뒤 짧은 DB 트랜잭션에서 로그인 수단과 회원을 잠근다. `LoginService`가 이메일·소셜 로그인 모두에서 자격과 제재를 재확인하고 바톤 토큰을 발급한다. 임시 인증·가입 정보와 기기별 로그인 기록은 각각 별도의 Redis 키를 사용한다.
 
@@ -126,7 +126,9 @@ matching/
 
 정지 시 계정 행을 먼저 잠그고 `AccountRestricted`를 동기 처리한다. 학원 모듈은 소유 학원 ID만 구인 모듈로 전한다. 원장 공고 또는 강사 프로필을 먼저 중지한 뒤 매칭 ID 순으로 잠그고 면접, 동의, 알림, 채용 확인을 정리한다. 모집 시작·재개는 원장 계정 공유 잠금으로, 구직 시작은 프로필 잠금 후 회원 재검사로 제한과 순서를 맞춘다. 로그인과 재발급은 로그인 수단 뒤 회원을 잠근다. 정지 종료는 마지막 유효 정지가 끝난 뒤에만 허용한다.
 
-[탈퇴](sequence/07-safety/04-account-withdrawal.md)는 같은 동기 이벤트를 사용하되 모집 중지 공고까지 종료한다. 회원 상태 변경·매칭 정리·감사를 함께 저장하고, 탈퇴 기기의 Redis 기록 삭제는 커밋 후 수행한다. 다른 기기에 남은 기록의 효력은 PostgreSQL의 탈퇴 상태 검사로 차단한다.
+[탈퇴](sequence/07-safety/04-account-withdrawal.md)는 모집 중지 공고까지 종료한다. 기존 종료 절차가 끝나면 `MemberErasure`에 각 모듈이 동기적으로 응답한다. 원장·강사의 개인정보와 업무 사본, 로그인 수단을 지우고 감사와 함께 커밋한다. 웹·앱 모든 기기의 Redis 로그인 기록은 커밋 뒤에 정리한다. 정리가 실패해도 탈퇴 상태와 로그인 수단 삭제로 재발급과 접근을 차단한다.
+
+[보관 기한](privacy-retention.md)은 요청 시각에 우선 확인한다. `PrivacyScheduler`는 추천 실행 여부와 무관하게 기존 탈퇴 건, 연락처·조건, 매칭 결과, 신고 자료를 각각 독립 트랜잭션으로 정리한다. `MatchRetention`은 신고와 공고의 보존 필요 여부를 각 모듈의 공개 API로 확인한다. 신고 번호 발급은 신고 자료가 만료된 뒤에도 연도별 마지막 순번을 사용한다.
 
 매칭은 `MatchCase` 하나의 애그리거트다. 추천 회차, 면접, 면접 후보 일정, 정보 공개 동의를 `MatchCase`를 통해서만 바꾼다. 불러올 때는 현재 상태에 필요한 것만 읽고 지난 회차 전체를 읽지 않는다.
 
@@ -230,7 +232,7 @@ package baton.batonback.matching;
 - Hibernate는 한 번에 저장할 때 새 줄 추가(INSERT)를 기존 줄 수정(UPDATE)보다 먼저 보낸다. "열린 회차는 매칭당 하나" 같은 조건부 고유 제약이 있는 곳(회차 교체, 공개 동의, 면접 후보 교체)에서는 기존 줄을 닫는 수정을 먼저 DB에 보낸 뒤 새 줄을 추가한다.
 - 정기 작업은 한 번에 하나만 실행한다.
 - 정기 작업이 늦게 돌아도 결과가 같아야 한다. 응답 기한이나 모집 마감은 요청을 처리하는 코드에서도 직접 검사한다.
-- 미리보기와 동의 제출, 동의 상태 확인, 상대 원문 열람과 장소 변경은 승인 학원 → 양측 계정(ID 순)의 정보 버전을 공유 잠금으로 고정한 뒤 강사 프로필 → 매칭을 잠근다. 원본 정보 저장과 동의 종료의 잠금 순서와 맞춘다. 현재 일정의 후보, 양측 확인과 정보 버전을 다시 대조한다.
+- 미리보기와 동의 제출, 동의 상태 확인, 상대 원문 열람과 장소 변경은 양측 계정(ID 순) → 승인 학원의 정보 버전을 공유 잠금으로 고정한 뒤 강사 프로필 → 매칭을 잠근다. 원본 정보 저장과 동의 종료의 잠금 순서와 맞춘다. 현재 일정의 후보, 양측 확인과 정보 버전을 다시 대조한다.
 - [중요 조건 변경](condition-api.md)은 공고 또는 강사 프로필을 잠근 뒤 영향 대상을 매칭 ID 순으로 잠근다. 최초 추천 저장은 공고 공유 잠금 → 강사 프로필 → 기존 매칭 순서다. 공고 조건 저장과 신규 추천이 엇갈려 오래된 추천이 추가되는 일을 막고, 같은 공고의 서로 다른 추천은 함께 처리한다.
 - 여러 매칭을 처리할 때는 ID 순으로 잠근다. 공고도 갱신하는 채용 기록은 공고를 먼저 잠근다. 강사 프로필 줄은 `match_case`보다 먼저 잠근다. 매칭 안에서는 `match_case` → 회차·면접 → 동의 순으로 처리한다. 기한 작업과 운영자 결정도 같은 매칭 잠금 아래에서 처리 가능 상태를 재확인한다.
 - 정지 확인에서 회원 상태를 `ACTIVE`로 고칠 때는 낙관적 잠금 충돌을 오류로 처리하지 않는다. 아직 `SUSPENDED`일 때만 고치고, 다른 요청이 먼저 고쳤으면 그대로 진행한다.

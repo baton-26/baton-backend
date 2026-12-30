@@ -15,6 +15,14 @@ class JpaInstructorAccounts implements InstructorAccounts {
 
     private final EntityManager em;
 
+    /** 프로필이 아직 없어도 그 사이 탈퇴가 확정될 수 없게 회원부터 잠근다. */
+    @Override
+    public boolean lockActive(UUID id) {
+        return em.createNativeQuery("""
+                select id from account where id=:id and role='INSTRUCTOR' and status='ACTIVE' for share
+                """, UUID.class).setParameter("id", id).getSingleResultOrNull() != null;
+    }
+
     /** {@inheritDoc} */
     @Override
     public boolean active(UUID id) {

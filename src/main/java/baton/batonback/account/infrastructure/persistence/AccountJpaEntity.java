@@ -124,6 +124,23 @@ public class AccountJpaEntity {
         updatedAt = at;
     }
 
+    /** 다른 업무의 참조용 회원 번호는 보존하고 연락처와 발송 자격을 없앤다. */
+    void erase(Instant at) {
+        if (status != AccountStatus.WITHDRAWN) throw new IllegalStateException("탈퇴한 회원만 파기할 수 있습니다.");
+        if (erasedAt != null) return;
+        name = null;
+        phone = null;
+        phoneVerifiedAt = null;
+        email = null;
+        emailVerifiedAt = null;
+        notifyNewMatch = false;
+        notifyInterviewChange = false;
+        notifyEmail = false;
+        infoVersion++;
+        updatedAt = at;
+        erasedAt = at;
+    }
+
     /** 정보 변경 결과를 옮기고 번호가 달라진 경우에만 이전 인증 시각을 지운다. */
     void updateContact(InstructorContact contact, Instant now) {
         if (!java.util.Objects.equals(phone, contact.phone())) phoneVerifiedAt = null;

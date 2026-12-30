@@ -6,6 +6,7 @@ import baton.batonback.matching.application.query.InterviewResult.Summary;
 import baton.batonback.matching.application.query.InterviewViews.ReportTarget;
 import baton.batonback.matching.application.query.InterviewViews.Row;
 import baton.batonback.matching.application.query.RecommendationViews.Viewer;
+import baton.batonback.matching.domain.matchcase.MatchPrivacy;
 import baton.batonback.platform.CurrentUser;
 import baton.batonback.shared.BusinessException;
 import baton.batonback.shared.CommonErrorCode;
@@ -31,11 +32,11 @@ public class InterviewQuery {
     private final OwnedAcademies academies;
     private final Clock clock;
 
-    /** 종료·취소된 면접도 신고 가능하므로 현재 일정과 별개로 성사한 본인 회차만 반환한다. */
+    /** 현재 일정과 별개로 본인 회차 중 신고 기한이 남은 건만 반환한다. */
     public Slice<ReportTarget> reportTargets(CurrentUser user, UUID cursor, int size) {
         var viewer = Viewer.from(user);
         int limit = Slice.limit(size);
-        var rows = views.reportTargets(viewer, cursorOf(viewer, cursor), limit);
+        var rows = views.reportTargets(viewer, cursorOf(viewer, cursor), limit, clock.instant().minus(MatchPrivacy.REPORT));
         return Slice.from(rows, size, ReportTarget::roundId);
     }
 

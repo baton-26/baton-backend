@@ -41,7 +41,7 @@ class JpaAcademyLists implements AcademyLists, PendingVerifications {
         var query = em.createQuery("""
                 select v.id, v.verificationType, v.roundNo, v.submittedAt, v.status, v.rowVersion
                 from VerificationJpaEntity v
-                where v.kind = 'ACADEMY' and v.status = :status
+                where v.kind = 'ACADEMY' and v.erasedAt is null and v.status = :status
                 """ + after + " order by v.submittedAt, v.id", Ticket.class).setParameter("status", status);
         if (cursor != null) {
             query.setParameter("cursor", cursor);
@@ -59,7 +59,7 @@ class JpaAcademyLists implements AcademyLists, PendingVerifications {
         var query = em.createQuery("""
                 select v.id, v.verificationType, v.roundNo, v.submittedAt, v.status, v.reason
                 from VerificationJpaEntity v
-                where v.academyId = :academy
+                where v.academyId = :academy and v.erasedAt is null
                 """ + before + " order by v.submittedAt desc, v.id desc", Outcome.class)
                 .setParameter("academy", academy);
         if (cursor != null) {
@@ -74,7 +74,7 @@ class JpaAcademyLists implements AcademyLists, PendingVerifications {
         String cursor = after == null ? "" : " and v.id > :after";
         var query = em.createQuery("""
                 select v.id, v.submittedAt from VerificationJpaEntity v
-                where v.kind = 'ACADEMY' and v.status = PENDING
+                where v.kind = 'ACADEMY' and v.erasedAt is null and v.status = PENDING
                 """ + cursor + " order by v.id", Verification.class).setMaxResults(limit);
         if (after != null) query.setParameter("after", after);
         return query.getResultList();

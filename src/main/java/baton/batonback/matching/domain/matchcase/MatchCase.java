@@ -111,9 +111,12 @@ public record MatchCase(UUID id, UUID jobId, UUID owner, UUID instructor, int nu
             return schedule.recordAttendance(attendance, now);
         }
 
-        /** 읽기만 채용 확정 뒤에도 허용한다. 종료한 면접에서 동의를 새로 받을 수는 없다. */
+        /** 확정 후 7일 동안만 기존 동의로 읽을 수 있다. 종료된 면접에서 재동의는 허용하지 않는다. */
         public Disclosure forReading(InterviewSchedule schedule, int ownerVersion, int instructorVersion,
-                int academyVersion, List<Disclosure.Consent> active) {
+                int academyVersion, List<Disclosure.Consent> active, Instant now) {
+            if (MatchPrivacy.contactExpired(hiring, now)) {
+                throw new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND);
+            }
             // 이의 심사가 채용으로 끝나도 당시 동의로는 다시 열람하지 못한다.
             if (hiring.disputedAt() != null) throw new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND);
             boolean hired = match.state == State.CLOSED && "HIRED".equals(closeReason)

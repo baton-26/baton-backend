@@ -57,7 +57,9 @@ public class JobService {
 
     /** 학원 인증을 신청하기 전이라도 본인 소유라면 임시 저장을 허용한다. */
     public Detail create(CurrentUser user, UUID academyId, JobDetails details) {
-        var rules = academies.forWrite(user.require("OWNER"), academyId);
+        var owner = user.require("OWNER");
+        academies.requireRecruiter(owner);
+        var rules = academies.forWrite(owner, academyId);
         var draft = JobRequest.create(academyId, details, now(), rules.containsName(), this::validRegion);
         return Detail.saved(jobs.add(draft));
     }
@@ -75,8 +77,9 @@ public class JobService {
     public Detail change(CurrentUser user, UUID id, long version, JobEvent.Type event) {
         var owner = user.require("OWNER");
         var current = jobs.get(id, academies.idsOf(owner));
-        var rules = academies.forWrite(owner, current.academyId());
+        // 탈퇴도 회원을 잠근 뒤 학원을 정리한다. 반대 순서로 잡으면 모집 재개와 서로 기다린다.
         if (event == JobEvent.Type.OPENED || event == JobEvent.Type.RESUMED) academies.requireRecruiter(owner);
+        var rules = academies.forWrite(owner, current.academyId());
         var next = current.change(event, version, now(), rules.approved(), rules.containsName(), this::validRegion);
         if (current.equals(next)) {
             return Detail.saved(current);
@@ -141,6 +144,7 @@ public class JobService {
     /** 공고를 먼저 잠그고 영향 검증과 저장을 한 번에 처리한다. */
     public Detail revise(CurrentUser user, UUID id, long version, JobDetails details, String confirmation) {
         var owner = user.require("OWNER");
+        academies.requireRecruiter(owner);
         var current = jobs.lockOwned(id, academies.idsOf(owner));
         var rules = academies.forWrite(owner, current.academyId());
         var at = now();

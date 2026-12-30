@@ -35,6 +35,7 @@ class ReportJpaEntity {
     String reporterReply;
     String internalNote;
     Instant resolvedAt;
+    Instant erasedAt;
     String reason;
     @JdbcTypeCode(SqlTypes.JSON) String reportedSnapshot;
     @Version long rowVersion;

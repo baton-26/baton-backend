@@ -35,6 +35,7 @@ public class MatchRoundJpaEntity {
     Grade matchGrade;
     String outcome;
     Instant closedAt;
+    Instant archivedAt;
 
     /** 생성은 매퍼와 JPA가 담당한다. */
     protected MatchRoundJpaEntity() {}

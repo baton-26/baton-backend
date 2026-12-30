@@ -45,6 +45,7 @@ public class VerificationJpaEntity {
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "submitted_snapshot", columnDefinition = "jsonb")
     String submittedSnapshot;
+    Instant erasedAt;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "status")

@@ -71,7 +71,7 @@ class JpaAcademyRepository implements AcademyRepository {
     @Override
     public Optional<Verification> latest(UUID academyId) {
         var row = em.createQuery("""
-                select v from VerificationJpaEntity v where v.academyId = :id
+                select v from VerificationJpaEntity v where v.academyId = :id and v.erasedAt is null
                 order by v.submittedAt desc, v.id desc
                 """, VerificationJpaEntity.class).setParameter("id", academyId).setMaxResults(1)
                 .getSingleResultOrNull();
@@ -88,7 +88,7 @@ class JpaAcademyRepository implements AcademyRepository {
     @Override
     public Verification review(UUID id) {
         var row = em.find(VerificationJpaEntity.class, id);
-        if (row == null || !"ACADEMY".equals(row.kind)) {
+        if (row == null || row.erasedAt != null || !"ACADEMY".equals(row.kind)) {
             throw new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND);
         }
         return mapper.read(row);

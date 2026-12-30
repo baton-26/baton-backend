@@ -1,8 +1,8 @@
 # 바톤 ERD v3
 
-2026-12-30 검증 · PostgreSQL 업무 테이블 **29개** · 컬럼 **309개** · 외래 키 제약 **62개**
+2026-12-31 · PostgreSQL 업무 테이블 **30개** · 컬럼 **314개** · 외래 키 제약 **62개**
 
-전체 구조는 [ERDCloud 바톤 MVP v3 · 309개 컬럼](https://www.erdcloud.com/d/DFQ3AJp5va8Kkfv8E)에서 보고, 개별 테이블은 [테이블 목록](#2-한눈에-보기)에서 찾을 수 있습니다. 집계 기준은 [Flyway SQL](../src/main/resources/db/migration) 30개를 빈 PostgreSQL에 적용한 업무 스키마입니다. 로그인 기기 기록은 Redis에서 관리합니다.
+[Flyway SQL](../src/main/resources/db/migration) 33개를 기준으로 합니다. [ERDCloud 바톤 MVP v3](https://www.erdcloud.com/d/DFQ3AJp5va8Kkfv8E)는 개인정보 파기 변경 전 도면입니다. 최신 항목은 [테이블 목록](#2-한눈에-보기)과 [보관 기준](privacy-retention.md)을 봅니다. 로그인 기기 기록은 Redis에서 관리합니다.
 
 [이전 도면(304개 컬럼)](https://www.erdcloud.com/d/Mpda2qQJioX3scryQ)은 변경 전 구조를 확인할 때만 사용합니다.
 
@@ -28,7 +28,7 @@
 |  | [`auth_challenge`](#auth_challenge-일회성-인증) | 일회성 인증 | 11 |
 |  | [`terms_acceptance`](#terms_acceptance-약관-동의-이력) | 약관 동의 이력 | 6 |
 |  | [`academy`](#academy-학원) | 학원 | 18 |
-|  | [`verification_case`](#verification_case-항목별-검수) | 항목별 검수 | 21 |
+|  | [`verification_case`](#verification_case-항목별-검수) | 항목별 검수 | 22 |
 | 구인 조건 | [`job_request`](#job_request-구인-공고) | 구인 공고 | 28 |
 |  | [`job_subject`](#job_subject-구인-과목) | 구인 과목 | 2 |
 |  | [`job_grade`](#job_grade-구인-수강-대상) | 구인 수강 대상 | 2 |
@@ -41,14 +41,15 @@
 |  | [`instructor_subject_grade`](#instructor_subject_grade-강사-과목별-담당-대상) | 강사 과목별 담당 대상 | 3 |
 |  | [`instructor_excluded_academy`](#instructor_excluded_academy-제외할-학원) | 제외할 학원 | 8 |
 | 매칭·추천 회차·결과 | [`match_case`](#match_case-매칭) | 매칭 | 19 |
-|  | [`match_round`](#match_round-추천-회차) | 추천 회차 | 17 |
+|  | [`match_round`](#match_round-추천-회차) | 추천 회차 | 18 |
 |  | [`progress_event`](#progress_event-상담진행-이력) | 상담·진행 이력 | 8 |
 | 면접·정보 공개 | [`interview`](#interview-첫-면접) | 첫 면접 | 12 |
 |  | [`interview_slot`](#interview_slot-면접-후보-일정) | 면접 후보 일정 | 7 |
 |  | [`disclosure_consent`](#disclosure_consent-정보-공개-동의) | 정보 공개 동의 | 11 |
 | 보호·알림 | [`account_block`](#account_block-회원-간-차단) | 회원 간 차단 | 5 |
 |  | [`account_sanction`](#account_sanction-회원-제재) | 회원 제재 | 11 |
-|  | [`abuse_report`](#abuse_report-신고) | 신고 | 22 |
+|  | [`abuse_report`](#abuse_report-신고) | 신고 | 23 |
+|  | [`report_number_counter`](#report_number_counter-신고-번호-순번) | 신고 번호 순번 | 2 |
 |  | [`audit_event`](#audit_event-접근운영-감사) | 접근·운영 감사 | 8 |
 |  | [`notification`](#notification-알림) | 알림 | 10 |
 |  | [`notification_delivery`](#notification_delivery-알림-발송) | 알림 발송 | 12 |
@@ -94,7 +95,7 @@
 | 최종 채용 | `HIRED` | `CLOSED` | 동의·무응답 확정 또는 운영자 결정. 채용 확정 시각을 기록합니다 |
 | 최종 미채용 | `NOT_HIRED` | `CLOSED` | 원장 기록 또는 운영자 결정. 양측 동의를 종료합니다 |
 
-최종 결과와 `close_reason`을 일치시키고 `closed_at`을 기록합니다. 이의 처리 시 최초 보고자와 이의 시각은 보존하고, 별도로 운영자 처리 시각과 진행 이력을 남깁니다. 운영자 확인 뒤에도 과거 동의와 종료한 모집은 되살리지 않습니다.
+최종 결과와 `close_reason`을 일치시키고 `closed_at`을 기록합니다. 이의 처리 시 최초 보고자와 이의 시각은 보존하고, 별도로 운영자 처리 시각과 진행 이력을 남깁니다. 운영자 확인 뒤에도 과거 동의와 종료한 모집은 되살리지 않습니다. 양측 동의가 유효해도 채용 확정 시각부터 7일이 지나면 연락처를 공개하지 않습니다.
 
 ### 제외할 학원
 
@@ -173,7 +174,7 @@ erDiagram
 | `created_at` | 가입 시각 | TIMESTAMPTZ |  | 필수 |  |
 | `updated_at` | 변경 시각 | TIMESTAMPTZ |  | 필수 |  |
 | `withdrawn_at` | 탈퇴 시각 | TIMESTAMPTZ |  | 선택 |  |
-| `erased_at` | 개인정보 삭제 시각 | TIMESTAMPTZ |  | 선택 |  |
+| `erased_at` | 회원 원문 파기 시각 | TIMESTAMPTZ |  | 선택 | 인증 수단과 업무 사본까지 정리한 시각입니다. 별도로 진행하는 신고의 만료 시각은 신고에서 관리합니다. |
 
 #### auth_identity (로그인 수단)
 
@@ -264,7 +265,8 @@ erDiagram
 | `root_case_id` | 첫 제출 건 ID | UUID | FK → `verification_case.id` | 필수 | 같은 검수의 1차 제출 건을 가리킵니다. 1차 제출이면 자기 자신의 ID입니다.<br>제약: `UNIQUE (root_case_id, round_no)` |
 | `round_no` | 제출 회차 | INTEGER |  | 필수 | 1차부터 시작합니다.<br>제약: `UNIQUE (root_case_id, round_no)`<br>제약: `CHECK (round_no >= 1)` |
 | `subject_version` | 신청 정보 버전 | INTEGER |  | 필수 | 학원 검수에서는 신청 당시의 academy.verification_version입니다. 승인 뒤 학원의 현재 값과 다르면 재검수 대상입니다. |
-| `submitted_snapshot` | 신청 당시 입력값 사본 | JSONB |  | 필수 | 신청할 때 입력되어 있던 검수 대상 정보를 서버가 그대로 보존한 사본입니다(학원 검수: 학원명, 소재 지역·상세 주소, 사업자등록번호, 대표자 이름, 개업일자). 이후 학원 정보가 바뀌어도 이 값은 바뀌지 않습니다. 운영자 화면에서 1차 신청과 재신청의 값을 비교해 보여 줄 때 씁니다.<br>신청자 본인과 운영자만 볼 수 있습니다. |
+| `submitted_snapshot` | 신청 당시 입력값 사본 | JSONB |  | 필수 | 신청할 때 입력되어 있던 검수 대상 정보를 서버가 그대로 보존한 사본입니다(학원 검수: 학원명, 소재 지역·상세 주소, 사업자등록번호, 대표자 이름, 개업일자). 이후 학원 정보가 바뀌어도 이 값은 바뀌지 않습니다. 운영자 화면에서 1차 신청과 재신청의 값을 비교해 보여 줄 때 씁니다.<br>신청자 본인과 운영자만 볼 수 있습니다. 원장 탈퇴 시 빈 객체로 바꿉니다. |
+| `erased_at` | 검수 사본 파기 시각 | TIMESTAMPTZ |  | 선택 | 파기한 회차는 목록과 상세, 검수 대기열에서 제외합니다. |
 | `status` | 심사 상태 | TEXT |  | 필수 | PENDING(검수 대기) / APPROVED(승인) / SUPPLEMENT_REQUESTED(보완 요청) / REJECTED(반려) |
 | `check_basic_info` | 학원 기본정보 확인 | BOOLEAN |  | 필수 (기본값 false) | 검수 체크리스트 1. 학원명과 소재 지역이 신청 내용과 일치하는지 확인했는지입니다. 내부 검수용이며 이용자에게 보이는 인증 상태와 구분합니다. |
 | `check_business` | 사업자 정보 확인 | BOOLEAN |  | 필수 (기본값 false) | 검수 체크리스트 2. 사업자등록번호·대표자 이름·개업일자가 국세청 정보와 일치하는지 확인했는지입니다. |
@@ -538,10 +540,11 @@ erDiagram
 | `instructor_intent_at` | 강사 응답 시각 | TIMESTAMPTZ |  | 선택 |  |
 | `job_version` | 보낼 때 구인 조건 버전 | INTEGER |  | 필수 |  |
 | `instructor_version` | 보낼 때 강사 조건 버전 | INTEGER |  | 필수 |  |
-| `snapshot` | 익명 조건 사본 | JSONB |  | 필수 | 보낼 때의 양쪽 조건과 어긋난 항목, 각자의 필수·협의 가능 설정입니다. 학원명·연락처·상세 주소·강사 이름은 넣지 않습니다. 이전 회차 사본과 비교해 변경 전·후를 보여 줍니다. |
+| `snapshot` | 익명 조건 사본 | JSONB |  | 필수 | 보낼 때의 양쪽 조건과 어긋난 항목, 각자의 필수·협의 가능 설정입니다. 학원명·연락처·상세 주소·강사 이름은 넣지 않습니다. 이전 회차 사본과 비교해 변경 전·후를 보여 줍니다. 파기 후에는 `{"erased":true}`만 남깁니다. |
 | `match_grade` | 추천 표시 | TEXT |  | 필수 | EXACT(조건 일치) / PAY_NEAR(급여 근접) / CHECK_NEEDED(확인 필요) |
 | `outcome` | 회차 결과 | TEXT |  | 선택 | MATCHED(양쪽 희망) / NOT_MATCHED(한쪽 거절 또는 기한 내 무응답) / CONDITION_ENDED(조건 변경으로 종료. 거절이 아니므로 재추천 대기를 두지 않음) / REPLACED(새 회차로 대체)<br>거절 즉시 또는 무응답 기한에 NOT_MATCHED로 회차와 매칭을 종료하고 자리를 비웁니다. 같은 조합은 종료 시각부터 기본 14일 대기하며, 이후 중요 조건이 바뀌면 즉시 자격을 재검사할 수 있습니다.<br>제약: `CHECK ((outcome IS NULL) = (closed_at IS NULL))` |
 | `closed_at` | 회차 종료 시각 | TIMESTAMPTZ |  | 선택 | NOT_MATCHED는 매칭과 같은 거절 시각 또는 무응답 기한입니다.<br>제약: `UNIQUE (case_id) WHERE closed_at IS NULL` |
+| `archived_at` | 이전 매칭의 종료 시각 | TIMESTAMPTZ |  | 선택 | 같은 두 사람이 재추천되기 직전에 원래 매칭의 종료 시각을 고정합니다. 현재 묶음은 `match_case.closed_at`을 사용합니다. |
 
 #### progress_event (상담·진행 이력)
 
@@ -707,7 +710,7 @@ erDiagram
 | `target_case_id` | 대상 매칭 ID | UUID | FK → `match_case.id` | 필수 | 매칭에서만 접수합니다. 대상 하나와 함께 저장합니다. |
 | `status` | 처리 상태 | TEXT |  | 필수 | NEW(신규 접수·미조치) / REVIEWING(검토 중) / RESOLVED(처리 완료) |
 | `reason` | 신고 사유 | TEXT |  | 필수 |  |
-| `reported_snapshot` | 신고 당시 표시 내용 | JSONB |  | 필수 | 신고자가 신고할 때 화면에서 실제로 본 내용을 서버가 그대로 보존한 사본입니다(대상 종류, 추천 회차 또는 조건 버전, 당시 표시된 익명 항목). 당시 비공개였던 정보는 넣지 않습니다. 이후 공고나 프로필이 바뀌어도 이 값은 바뀌지 않습니다.<br>첫 버전에서는 신고에 파일을 첨부하지 않습니다. |
+| `reported_snapshot` | 신고 당시 표시 내용 | JSONB |  | 필수 | 보관 중인 익명 조건만 복사합니다. 없으면 회차 번호와 파기 표시만 기록하며 신고 종결 후 30일에 원문을 지웁니다. |
 | `handled_by` | 처리 담당자 | UUID | FK → `account.id` | 선택 |  |
 | `action_level` | 조치 수준 | TEXT |  | 선택 | [처리 결정 6종](safety-api.md) 중 선택합니다. 경고·정지처럼 계정에 적용하는 제재는 account_sanction에 따로 기록합니다. |
 | `resolution` | 처리 근거 | TEXT |  | 선택 | 운영자가 판단한 근거입니다. |
@@ -716,6 +719,16 @@ erDiagram
 | `row_version` | 잠금 버전 | BIGINT |  | 필수 (기본값 0) | 같은 줄을 둘이 동시에 고칠 때 나중에 저장한 쪽이 앞선 저장을 모르고 덮어쓰지 않게 막는 값입니다(낙관적 잠금). 저장할 때마다 1씩 올리고, 읽었을 때의 값과 다르면 저장을 거절합니다. 이 테이블은 운영자 여러 명이 함께 처리합니다.<br>업무에서 쓰는 버전(info_version, condition_version, verification_version 등)과는 다른 값이며 화면에 보여 주지 않습니다. |
 | `created_at` | 접수 시각 | TIMESTAMPTZ |  | 필수 |  |
 | `resolved_at` | 처리 완료 시각 | TIMESTAMPTZ |  | 선택 |  |
+| `erased_at` | 신고 원문 파기 시각 | TIMESTAMPTZ |  | 선택 | 종결한 건의 사본, 사유, 답변과 메모를 지운 시각입니다. |
+
+#### report_number_counter (신고 번호 순번)
+
+신고 기록이 삭제되어도 이미 발급한 번호를 재사용하지 않도록 연도마다 한 줄만 관리합니다. 번호 발급과 신고 접수는 한 트랜잭션입니다.
+
+| 칸 | 뜻 | 타입 | 키 | 필수 | 설명 |
+| --- | --- | --- | --- | --- | --- |
+| `report_year` | 접수 연도 | INTEGER | PK | 필수 | 기존 신고 번호의 연도를 따릅니다. |
+| `last_number` | 마지막 발급 순번 | BIGINT | | 필수 | 양수만 허용합니다. 기존 자료의 연도별 최댓값으로 시작합니다. |
 
 #### audit_event (접근·운영 감사)
 
@@ -883,6 +896,7 @@ region (parent_id) — 상위 지역의 아래 단계 목록
 
 | 날짜 | 내용 |
 | --- | --- |
+| 2026-12-31 | [회원 탈퇴와 보관 기한](privacy-retention.md)에 따른 회차 종료 시각, 검수·신고 파기 시각과 연도별 신고 번호 순번을 추가했습니다. |
 | 2026-12-30 | 구현 기준으로 집계와 검수·신고·제재 해제 항목, 복합 참조, 알림 코드를 정리했습니다. DB 변경은 없습니다. |
 | 2026-12-29 | [직접 추천 중복 방지 인덱스](../src/main/resources/db/migration/matching/V20261229102400__index_operator_recommendations.sql). 운영자 전용 진행 이력에 요청·임시 후보·회차 번호를 기록합니다. |
 | 2026-12-28 | [알림 이메일 인증 목적 추가](../src/main/resources/db/migration/account/V20261228093000__verify_notification_email.sql). 해당 목적에서 회원과 로그인 수단을 필수로 검사합니다. 테이블·컬럼 추가는 없습니다. |

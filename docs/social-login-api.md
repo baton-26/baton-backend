@@ -127,6 +127,8 @@
 4. 서버가 코드를 교환하고 서명과 nonce, 제공자, 회원 식별자, 현재 기기와 자격을 확인한다. 다른 소셜 계정이면 탈퇴하지 않는다. 성공 시 모든 기기 접근을 차단하고 현재 브라우저의 로그인·임시 쿠키를 만료시킨다.
 5. 바톤 탈퇴가 완료되면 200과 `{"provider":"KAKAO","disconnected":true}`를 반환한다. `disconnected=false`도 **바톤 탈퇴 완료**다. 이 경우 “바톤 탈퇴가 완료됐습니다. 소셜 계정의 연결된 서비스에서 바톤 연결을 직접 확인해 주세요.”라고 안내한다. 탈퇴를 자동으로 재시도하지 않는다.
 
+가입이 열려 있다면 같은 제공자의 같은 계정으로 다시 인증해도 신규 가입 절차를 거친다. 이전 회원 ID와 매칭, 약관은 복구하지 않는다.
+
 | 제공자 | 본인 확인 화면 | 바톤 탈퇴 확정 후 |
 | --- | --- | --- |
 | 구글 | [계정 선택과 동의](https://developers.google.com/identity/openid-connect/openid-connect) 요청. 비밀번호 재입력을 보장하지 않는다 | [접근 토큰으로 권한 철회](https://developers.google.com/identity/protocols/oauth2/web-server#tokenrevoke) |
