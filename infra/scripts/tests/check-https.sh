@@ -1,9 +1,10 @@
 #!/bin/bash
 # 새 프로젝트와 임시 CA를 사용한다. 실제 DNS, SES, 회원 데이터에 접근하지 않는다.
 set -euo pipefail
-[[ $# == 2 || ( $# == 4 && $3 == --backend-blue-green && -n $4 ) ||
+[[ $# == 2 || ( $# == 4 && $3 =~ ^--(backend|frontend)-blue-green$ && -n $4 ) ||
     ( $# == 3 && $3 =~ ^--(blue-green|backend-blue-green|recovery|load-local|load-local-full|load-ec2|rebuild-seed|rebuild)$ ) ]] || {
     echo 'check-https.sh <기존 백엔드> <프론트> --backend-blue-green [후보 백엔드]' >&2
+    echo 'check-https.sh <백엔드> <기존 프론트> --frontend-blue-green <후보 프론트>' >&2
     echo "check-https.sh <backend-image> <frontend-image> [--blue-green|--backend-blue-green|--recovery|--load-local|--load-local-full|--load-ec2|--rebuild-seed|--rebuild]" >&2
     exit 2
 }
@@ -54,11 +55,16 @@ export BATON_JWT_PRIVATE_KEY
 paused_redis=
 session_sampler=
 holding_pid=
+browser_pid=
 # 외부 환경에 같은 이름이 있어도 이 실행에서 직접 붙인 태그만 정리한다.
 unset slot_images
 slot_images=()
 # 응답 지연 시험 중 중단돼도 같은 임시 Redis만 해제한 뒤 정리한다.
 cleanup() {
+    if [[ -n $browser_pid ]]; then
+        kill "$browser_pid" 2>/dev/null || true
+        wait "$browser_pid" || true
+    fi
     # 설정 렌더링 검사 도중 중단돼도 공개 포트 표시가 정리를 막지 않게 한다.
     if [[ $root =~ ^/(tmp|data)/baton-https[.][a-zA-Z0-9]{8}$ ]]; then rm -f "$root/enable-public-web"; fi
     if [[ -n $holding_pid ]]; then
@@ -110,9 +116,16 @@ test_pair first 1
 test_pair second 2
 chmod 755 "$root/nginx"
 activate_pair "$root/first.pem"
-if [[ ${3:-} == --blue-green || ${3:-} == --backend-blue-green ]]; then
+if [[ ${3:-} =~ ^--((frontend-|backend-)?blue-green)$ ]]; then
     source infra/scripts/tests/bluegreen.sh
-    prepare_slot_images "${4:-}"
+    if [[ $3 == --frontend-blue-green ]]; then
+        prepare_slot_images "" "$4"
+        state=$home/state
+        touch "$home/enable-signup"
+        source infra/scripts/tests/frontend-bluegreen.sh
+    else
+        prepare_slot_images "${4:-}"
+    fi
     # 관리형 단일 백엔드를 먼저 기동한다. 실제 배포처럼 프록시 이전보다 먼저 담당을 설정한다.
     (lock_deployment 5 && route_state jobs)
     if [[ $3 == --backend-blue-green ]]; then
@@ -134,6 +147,11 @@ fi
 backend_id=$(app ps -q backend)
 data_ids=$(data ps -q | sort)
 switch_site on
+if [[ ${3:-} == --backend-blue-green ]]; then
+    # 초기 HTTPS 전환이 프론트도 교체하므로 그 뒤에 백엔드 단독 시험의 내부 주소를 준비한다.
+    echo 'services: {frontend: {environment: {BATON_BOARD_API_ORIGIN: "http://nginx:8084"}}}' > "$root/board.yml"
+    app -f "$root/board.yml" up -d --wait --wait-timeout 90 --no-deps frontend
+fi
 proxy_id=$(app ps -q nginx)
 if [[ ${3:-} == --blue-green ]]; then
     check_bluegreen
@@ -279,6 +297,10 @@ signup_and_login INSTRUCTOR
 remember_test_accounts
 check_accounts
 echo '원장과 강사 가입, 테스트용 이메일 인증, CSRF 없는 로그인 거부와 세션 격리 확인'
+if [[ ${3:-} == --frontend-blue-green ]]; then
+    check_frontend_bluegreen
+    exit 0
+fi
 if [[ ${3:-} == --backend-blue-green ]]; then
     check_backend_bluegreen
     exit 0

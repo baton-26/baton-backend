@@ -5,6 +5,7 @@ x-frontend: &frontend
   extends: {file: ./compose.app.yml, service: frontend}
   profiles: [slots]
   environment:
+    BATON_BOARD_API_ORIGIN: http://nginx:8084
     GOOGLE_SITE_VERIFICATION: ${GOOGLE_SITE_VERIFICATION:?}
     NAVER_SITE_VERIFICATION: ${NAVER_SITE_VERIFICATION:-}
 

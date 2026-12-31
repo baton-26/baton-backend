@@ -17,11 +17,11 @@ command -v jq >/dev/null
 # 검증기가 누락된 묶음으로 배포 도구를 교체하지 않는다.
 command -v python3 >/dev/null
 [[ -s "$bundle/scripts/migrations/verify.py" ]]
-for file in routes.py compose.yml bridge.sh jobs.yml backend.sh; do
+for file in routes.py compose.yml bridge.sh jobs.yml rollout.sh; do
     [[ -s "$bundle/scripts/bluegreen/$file" && ! -L "$bundle/scripts/bluegreen/$file" ]]
 done
 bash -n "$bundle/scripts/bluegreen/bridge.sh"
-bash -n "$bundle/scripts/bluegreen/backend.sh"
+bash -n "$bundle/scripts/bluegreen/rollout.sh"
 python3 -I -B -c 'import runpy, sys; runpy.run_path(sys.argv[1])["nginx_config"]()' "$bundle/scripts/bluegreen/routes.py"
 python3 -I -B -c 'import runpy, sys; runpy.run_path(sys.argv[1])' "$bundle/scripts/migrations/verify.py"
 [[ "$(aws sts get-caller-identity --region ap-northeast-2 --query Account --output text)" == "$1" ]]
