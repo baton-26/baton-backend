@@ -186,7 +186,13 @@ class JpaMatchRepository implements MatchRepository {
         if (first) {
             if (!insert(match, operator)) return false;
         } else {
-            mapper.reopen(em.find(MatchCaseJpaEntity.class, match.id()), next, operator);
+            var previous = em.find(MatchCaseJpaEntity.class, match.id());
+            // 재추천으로 공용 매칭 행이 다시 열리기 전에 해당 묶음의 종료 시각을 고정한다.
+            em.createQuery("""
+                    update MatchRoundJpaEntity r set r.archivedAt=:end
+                    where r.caseId=:id and r.archivedAt is null
+                    """).setParameter("end", previous.closedAt).setParameter("id", match.id()).executeUpdate();
+            mapper.reopen(previous, next, operator);
         }
         em.persist(mapper.round(next));
         event(match.id(), next.round().id(), "RECOMMENDED", "PARTIES", next.round().window().sentAt());

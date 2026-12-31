@@ -110,7 +110,7 @@ flowchart TD
 | --- | --- | --- |
 | 백엔드 | Java 21, Spring Boot, Spring MVC, Spring Security | 정확한 버전은 `build.gradle` 기준 |
 | 구조 | 모듈러 모놀리식 (Gradle 싱글 모듈 + Spring Modulith) | 하나의 프로그램 안에서 기능별 모듈을 나누는 구조입니다. 모듈 사이의 경계는 Spring Modulith로, 계층 규칙은 ArchUnit으로 검사합니다. Gradle 멀티 모듈과 서비스 분리(MSA)는 필요해지면 검토합니다 |
-| 데이터베이스 | PostgreSQL 18 | 29개 테이블 ([ERD 설명](erd.md), 원본은 [ERDCloud](https://www.erdcloud.com/d/Mpda2qQJioX3scryQ)) |
+| 데이터베이스 | PostgreSQL 18 | 30개 테이블 ([ERD 설명](erd.md), 변경 전 도면은 [ERDCloud](https://www.erdcloud.com/d/DFQ3AJp5va8Kkfv8E)) |
 | 데이터 접근 | JPA | 변경은 도메인 객체를 거치고, 조회는 화면에 필요한 값만 바로 읽습니다. jOOQ와 QueryDSL은 쓰지 않습니다 |
 | DB 변경 관리 | Flyway | 테이블을 만들고 바꾸는 스크립트를 순서대로 관리하는 도구입니다 |
 | 로그인 | JWT + Redis 로그인 기록 | access 토큰(짧게 쓰는 로그인 증명, 10분), refresh 토큰(access 토큰을 다시 받는 데 쓰는 값), Redis 메모리에만 두는 기기별 로그인 기록을 함께 씁니다. 서명은 RS256입니다. Redis가 재시작되면 다시 로그인합니다 |
@@ -135,9 +135,9 @@ flowchart TD
 | --- | --- |
 | [기능 요구사항](functional-requirements.md) | 기능별로 무엇을 할 수 있어야 하는지 |
 | [시퀀스 다이어그램](sequence/README.md) | 기능별 처리 흐름과 설계 메모 54개 |
-| [ERD 설명](erd.md) | 테이블 29개의 구조와 칸별 설명, 설계 규칙. 원본은 [ERDCloud](https://www.erdcloud.com/d/Mpda2qQJioX3scryQ) |
+| [ERD 설명](erd.md) | 테이블 30개의 구조와 칸별 설명, 설계 규칙. 변경 전 도면은 [ERDCloud](https://www.erdcloud.com/d/DFQ3AJp5va8Kkfv8E) |
 | [아키텍처](architecture.md) | 백엔드의 모듈 구조와 코드 작성 규칙 |
-| [API 규칙](convention/api-convention.md) | 모든 API에 공통인 주소, 응답, 오류 형식 |
+| [기능별 API 목차와 규칙](convention/api-convention.md) | 화면별 요청·응답 명세와 공통 오류 형식 |
 | [인프라 설계와 운영 기준](infrastructure.md) | Docker와 AWS 구성, 배포·복구 절차와 검증 기준 |
 | [Figma](https://www.figma.com/design/3CGLC1vIoO2DMyAzZAW0oy/baton?node-id=0-1) | 화면 설계 (데스크톱 145개, 모바일 146개 화면) |
 | [협업 컨벤션](convention/collaboration-convention.md) | 이슈, 브랜치, PR 진행 방식 |

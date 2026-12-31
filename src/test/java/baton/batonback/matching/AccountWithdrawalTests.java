@@ -1,14 +1,19 @@
 package baton.batonback.matching;
 
+import baton.batonback.academy.domain.AcademyDetails;
 import baton.batonback.account.api.AccountMeasures;
 import baton.batonback.account.application.command.AccountWithdrawal;
+import baton.batonback.account.application.command.EmailSignUpCommand;
+import baton.batonback.account.application.command.EmailSignUpService;
 import baton.batonback.account.application.command.LoginService.Grant;
+import baton.batonback.account.application.command.PasswordResetService;
 import baton.batonback.account.application.port.AccessTokens;
 import baton.batonback.account.application.port.LoginStore;
 import baton.batonback.account.application.port.LoginStore.Mode;
 import baton.batonback.account.domain.AccountErrorCode;
 import baton.batonback.account.domain.account.AuthProvider;
 import baton.batonback.account.domain.account.SocialIdentity;
+import baton.batonback.account.domain.terms.TermsSelection;
 import baton.batonback.job.domain.JobEvent;
 import baton.batonback.job.domain.JobStatus;
 import baton.batonback.matching.application.command.HiringDecisions;
@@ -19,6 +24,7 @@ import baton.batonback.safety.domain.Review;
 import baton.batonback.shared.BusinessException;
 import baton.batonback.shared.CommonErrorCode;
 import jakarta.servlet.http.Cookie;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
@@ -27,6 +33,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.ResultActions;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -37,11 +44,14 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** 실제 회원 탈퇴 시 인증, 모집, 면접, 이력과 별도 저장소의 정리 시점을 확인한다. */
+@TestPropertySource(properties = "baton.signup.enabled=true")
 class AccountWithdrawalTests extends SanctionSupport {
 
     private static final String PATH = "/api/v1/accounts/me/withdraw";
     private static final String BODY = "{\"password\":\"" + PASSWORD + "\",\"confirmed\":true}";
     @Autowired private AccountWithdrawal withdrawal;
+    @Autowired private EmailSignUpService signUps;
+    @Autowired private PasswordResetService passwords;
     @Autowired private HiringDecisions finalDecisions;
     @Autowired private AccountMeasures measures;
     @Autowired private AccessTokens tokens;
@@ -105,6 +115,57 @@ class AccountWithdrawalTests extends SanctionSupport {
         assertThat(state(teacher)).isEqualTo("WITHDRAWN");
     }
 
+    /** 탈퇴자와 미가입자에게 같은 오류를 주고 같은 주소로 새 회원을 만들 수 있다. */
+    @Test
+    void forgetsCredentialsAndAllowsFreshSignUp() throws Exception {
+        agreed();
+        var email = address(teacher);
+        passwords.request(email);
+        assertThat(db.queryForObject("select count(*) from auth_challenge where account_id=?", Integer.class, teacher))
+                .isPositive();
+        leave(device(instructor()), BODY).andExpect(status().isNoContent());
+        for (var candidate : List.of(email, address(UUID.randomUUID()))) {
+            assertThatThrownBy(() -> service.login(candidate, PASSWORD, Mode.APP))
+                    .isInstanceOfSatisfying(BusinessException.class,
+                            e -> assertThat(e.errorCode()).isEqualTo(AccountErrorCode.AUTH_INVALID_CREDENTIALS));
+        }
+        assertThat(db.queryForObject("""
+                select email is null and phone is null and name is null and email_verified_at is null
+                    and not notify_email and erased_at is not null from account where id=?
+                """, Boolean.class, teacher)).isTrue();
+        for (var table : List.of("auth_challenge", "auth_identity", "terms_acceptance")) {
+            assertThat(db.queryForObject("select count(*) from " + table + " where account_id=?", Integer.class, teacher))
+                    .isZero();
+        }
+        assertThat(count("select count(*) from match_round where case_id=? and snapshot='{\"erased\":true}'")).isOne();
+        assertThat(db.queryForObject("select count(*) from instructor_region where instructor_id=?", Integer.class, teacher))
+                .isZero();
+        assertThat(db.queryForObject("select count(*) from notification where recipient_id=?", Integer.class, teacher))
+                .isZero();
+        var terms = List.of(new TermsSelection("SERVICE_TERMS", "0.1"), new TermsSelection("PRIVACY_POLICY", "0.1"));
+        var fresh = signUps.signUp(new EmailSignUpCommand(email, PASSWORD, "INSTRUCTOR", terms)).accountId();
+        assertThat(fresh).isNotEqualTo(teacher);
+        assertThat(db.queryForObject("select count(*) from match_case where instructor_id=?", Integer.class, fresh))
+                .isZero();
+        assertThat(state(teacher)).isEqualTo("WITHDRAWN");
+    }
+
+    /** 구버전 탈퇴자도 동일하게 파기하고 두 번째 실행에는 이벤트와 버전을 중복 기록하지 않는다. */
+    @Test
+    void backfillsOnlyWithdrawnAccounts() {
+        UUID legacy = member("INSTRUCTOR");
+        db.update("update account set status='WITHDRAWN', withdrawn_at=now() where id=?", legacy);
+        assertThatThrownBy(() -> service.login(address(legacy), PASSWORD, Mode.APP))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.errorCode()).isEqualTo(AccountErrorCode.AUTH_INVALID_CREDENTIALS));
+        withdrawal.erasePending();
+        withdrawal.erasePending();
+        assertThat(db.queryForObject("""
+                select erased_at is not null and email is null and info_version=2 from account where id=?
+                """, Boolean.class, legacy)).isTrue();
+        assertThat(device(instructor()).user().id()).isEqualTo(teacher);
+    }
+
     /** 최초 탈퇴만 저장되며 이미 발급된 다른 기기의 로그인도 사용할 수 없다. */
     @Test
     void withdrawsOnceAcrossDevices() throws Exception {
@@ -114,12 +175,12 @@ class AccountWithdrawalTests extends SanctionSupport {
         leave(first, BODY).andExpect(status().isNoContent());
         leave(first, BODY).andExpect(status().isUnauthorized());
         assertThat(logins.find(tokens.parse(first.access()).sid())).isNull();
-        assertThat(logins.find(tokens.parse(second.access()).sid())).isNotNull();
+        assertThat(logins.find(tokens.parse(second.access()).sid())).isNull();
         denied(first);
         denied(second);
         assertThatThrownBy(() -> device(instructor())).isInstanceOf(BusinessException.class);
         assertThat(db.queryForObject("""
-                select withdrawn_at is not null and erased_at is null and status='WITHDRAWN' from account where id=?
+                select withdrawn_at is not null and erased_at is not null and status='WITHDRAWN' from account where id=?
                 """, Boolean.class, teacher)).isTrue();
         assertThat(searchStatus()).isEqualTo("PAUSED");
         assertThat(count("select count(*) from disclosure_consent where case_id=? and end_reason='ACCOUNT_WITHDRAWN'"))
@@ -161,12 +222,28 @@ class AccountWithdrawalTests extends SanctionSupport {
     @Test
     void closesJobsAndKeepsReports() throws Exception {
         var warning = resolve(instructor(), Review.Action.WARNING);
+        var verification = UUID.randomUUID();
+        db.update("""
+                insert into verification_case(id,academy_id,kind,root_case_id,round_no,subject_version,
+                    submitted_snapshot,status,submitted_at,verification_type,internal_note)
+                values (?,?,'ACADEMY',?,1,1,'{"contact":"삭제 대상"}','PENDING',now(),'INITIAL','검수 메모')
+                """, verification, academy, verification);
         var paused = open();
         jobs.change(owner, paused, jobs.detail(owner, paused).rowVersion(), JobEvent.Type.PAUSED);
         var current = open();
         assertThat(batch.fill(current)).isOne();
         leave(device(owner), BODY).andExpect(status().isNoContent());
-        for (var key : java.util.List.of(job, current, paused)) {
+        assertThat(db.queryForObject("""
+                select name is null and name_key is null and contact is null and contact_key is null and address is null
+                from academy where id=?
+                """, Boolean.class, academy)).isTrue();
+        assertThat(db.queryForObject("""
+                select submitted_snapshot='{}' and internal_note is null and erased_at is not null
+                from verification_case where id=?
+                """, Boolean.class, verification)).isTrue();
+        assertThat(db.queryForObject("select count(*) from job_subject where job_request_id=?", Integer.class, job))
+                .isZero();
+        for (var key : List.of(job, current, paused)) {
             assertThat(jobs.detail(owner, key).status()).isEqualTo(JobStatus.CLOSED);
             assertThat(db.queryForObject("select count(*) from job_event where job_request_id=? and event_type='CLOSED'",
                     Integer.class, key)).isOne();
@@ -195,6 +272,20 @@ class AccountWithdrawalTests extends SanctionSupport {
         assertThat(active()).isEqualTo(2);
         assertThat(notices("INTERVIEW_CANCELLED")).isZero();
         assertThat(service.verify(grant.access(), true).id()).isEqualTo(teacher);
+    }
+
+    /** 인증을 통과한 뒤 탈퇴가 먼저 확정된 요청이 주소나 타 학원의 연락처를 다시 저장하지 못한다. */
+    @Test
+    void staleRequestsCannotReintroducePrivateData() throws Exception {
+        leave(device(owner), BODY).andExpect(status().isNoContent());
+        var details = new AcademyDetails(null, "은하미술학원", "4719010100",
+                null, "054-111-2222", null, null, null);
+        assertThatThrownBy(() -> academies.create(owner, details)).isInstanceOfSatisfying(BusinessException.class,
+                e -> assertThat(e.errorCode()).isEqualTo(CommonErrorCode.AUTH_FORBIDDEN));
+        leave(device(instructor()), BODY).andExpect(status().isNoContent());
+        assertThatThrownBy(() -> profiles.exclude(instructor(), "은하미술", "4719000000", null))
+                .isInstanceOfSatisfying(BusinessException.class,
+                        e -> assertThat(e.errorCode()).isEqualTo(CommonErrorCode.AUTH_FORBIDDEN));
     }
 
     /** 트랜잭션 종료 후 Redis 삭제만 실패하면 잔여 기록으로 재발급할 수 없어야 한다. */
@@ -231,7 +322,8 @@ class AccountWithdrawalTests extends SanctionSupport {
         review.start(operator, report, 0);
         var grant = device(instructor());
         Runnable request = () -> withdrawal.withdraw(instructor(), grant.access(), true, PASSWORD);
-        assertThat(race(request, request)).containsExactlyInAnyOrder(true, false);
+        assertThat(race(request, request, CommonErrorCode.AUTH_LOGIN_REQUIRED))
+                .containsExactlyInAnyOrder(true, false);
         review.resolve(operator, report, 1, decision(Review.Action.SUSPEND_30));
         assertThat(state(teacher)).isEqualTo("WITHDRAWN");
         assertThat(db.queryForObject("select count(*) from account_sanction where report_id=?", Integer.class, report))

@@ -1,6 +1,6 @@
 # 운영자가 직접 추천하기
 
-[전체 목차](../README.md) · [현재 ERD · v3](https://www.erdcloud.com/d/Mpda2qQJioX3scryQ)
+[전체 목차](../README.md) · [현재 ERD · v3](https://www.erdcloud.com/d/DFQ3AJp5va8Kkfv8E)
 
 운영자가 매칭 관리 화면에서 공고와 익명 프로필을 골라 양쪽에 추천을 보냅니다. 추천 대부분은 서버가 만들고, 이 흐름은 운영자가 보완할 때 씁니다. [운영자 API](../../operator-api.md)에서 요청과 응답 형식을 확인할 수 있습니다.
 

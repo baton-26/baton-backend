@@ -1,6 +1,6 @@
 # 채용 결과 기록하기
 
-[전체 목차](../README.md) · [현재 ERD · v3](https://www.erdcloud.com/d/Mpda2qQJioX3scryQ)
+[전체 목차](../README.md) · [현재 ERD · v3](https://www.erdcloud.com/d/DFQ3AJp5va8Kkfv8E)
 
 면접을 진행한 매칭의 채용 여부를 원장이 기록합니다. 면접 진행 여부와 채용 결과는 별개이며, 한 강사를 채용하지 않았다고 구인 전체를 미채용으로 보지 않습니다.
 

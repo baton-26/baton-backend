@@ -59,6 +59,7 @@ public class ProfileService {
     public InstructorProfile save(CurrentUser user, int version, Instant seenAt, Preferences conditions,
             String intro, String note, String confirmation) {
         UUID id = user.require("INSTRUCTOR");
+        requireActive(id);
         var previous = repository.lockOrCreate(id, now());
         previous.expect(version, seenAt);
         var at = now();
@@ -96,10 +97,16 @@ public class ProfileService {
         if (!district.equals(regions.district(district))) {
             throw invalidRegion();
         }
+        requireActive(id);
         repository.lockOrCreate(id, now());
         repository.exclude(id, entry);
         events.publishEvent(new AcademyExcluded(id, entry.id()));
         return entry;
+    }
+
+    /** 요청 인증 뒤 탈퇴가 먼저 커밋됐다면 프로필이나 제외 연락처를 다시 쓰지 않는다. */
+    private void requireActive(UUID id) {
+        if (!accounts.lockActive(id)) throw new BusinessException(CommonErrorCode.AUTH_FORBIDDEN);
     }
 
     /** 제외 해제는 이미 종료한 매칭을 복구하지 않는다. */

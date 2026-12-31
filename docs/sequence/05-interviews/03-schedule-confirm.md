@@ -1,6 +1,6 @@
 # 학원이 면접 일정 최종 확인하기
 
-[전체 목차](../README.md) · [현재 ERD · v3](https://www.erdcloud.com/d/Mpda2qQJioX3scryQ)
+[전체 목차](../README.md) · [현재 ERD · v3](https://www.erdcloud.com/d/DFQ3AJp5va8Kkfv8E)
 
 강사가 선택한 같은 시간을 원장이 최종 확인해 면접 일정을 확정합니다. 일정 확정만으로 개인정보를 공개하지 않습니다.
 

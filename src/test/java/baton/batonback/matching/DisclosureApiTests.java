@@ -86,7 +86,7 @@ class DisclosureApiTests extends DisclosureSupport {
         var instructor = preview(instructor());
         agree(owner.id(), instructor).andExpect(status().isConflict());
         var base = "{\"agree\":true,\"preview\":" + json.writeValueAsString(instructor) + "}";
-        for (var changed : java.util.List.of(base.replace("NAME", "EMAIL"), base.replace("v1", "v0"),
+        for (var changed : java.util.List.of(base.replace("NAME", "EMAIL"), base.replace("v2", "v0"),
                 base.replace(instructor.slotId().toString(), UUID.randomUUID().toString()),
                 base.replace("\"scheduleVersion\":1", "\"scheduleVersion\":2"))) {
             assertThat(changed).isNotEqualTo(base);

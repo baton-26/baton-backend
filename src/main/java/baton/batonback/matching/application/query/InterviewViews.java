@@ -37,10 +37,10 @@ public interface InterviewViews {
     record ReportTarget(UUID caseId, UUID roundId, int matchNo, Instant matchedAt) {}
 
     /** 면접이 끝나거나 같은 상대와 다시 매칭돼도 과거 성사 회차는 별개로 찾는다. */
-    List<ReportTarget> reportTargets(Viewer viewer, Cursor after, int limit);
+    List<ReportTarget> reportTargets(Viewer viewer, Cursor after, int limit, Instant cutoff);
 
     /** 신고한 회차의 양측 조건 버전이다. */
-    record Versions(int job, int instructor) {}
+    record Versions(int job, int instructor, Instant endedAt) {}
 
     /** 다른 매칭에 속한 회차를 증거로 사용하지 않는다. */
     Optional<Versions> versions(UUID caseId, UUID roundId);

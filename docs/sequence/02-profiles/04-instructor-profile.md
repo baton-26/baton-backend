@@ -9,7 +9,7 @@
 
 [그림 크게 보기](./images/04-instructor-profile.svg)
 
-> 그림의 버전 정보에는 `conditionVersion`과 `updatedAt`이 포함됩니다. 변경 영향이 있으면 미리보기에서 받은 `confirmation`도 전송합니다.
+> [프로필 미리보기](../../condition-api.md)와 저장에 같은 양식과 `conditionVersion`, `updatedAt`을 보냅니다. 진행 중인 추천·면접에 영향이 있으면 `impact.confirmation`을 저장 본문의 `confirmation`에 넣습니다.
 
 1. 강사는 과목별 담당 대상, 수업 경력, 희망 근무 지역, 요일별 가능 시간, 수업 형태, 희망 기간, 급여 단위와 희망 최소 급여, 시작 가능일, 가능한 수업 외 업무, 조건별 협의 여부를 입력합니다. 월요일 16~20시, 수요일 18~21시처럼 요일별 시간을 다르게 설정할 수 있습니다.
 2. [미리보기](../../condition-api.md)와 저장 모두 백엔드는 본인 프로필인지 확인하고 과목별 담당 대상의 조합, 급여 단위와 금액, 요일·시간 구간의 겹침과 선후 관계를 검사합니다. 수업 소개, 일정 추가 안내, 기타 과목명에 연락처나 학원명이 들어 있으면 저장하지 않고 해당 입력란의 오류로 돌려줍니다.
@@ -37,24 +37,29 @@
 ```mermaid
 sequenceDiagram
     autonumber
-    actor instructorUser as 강사
-    participant webApp as 웹 화면
-    participant backend as 바톤 백엔드
-    participant postgres as PostgreSQL
-    instructorUser->>webApp: 프로필과 요일별 시간 및 희망 조건 입력
-    webApp->>backend: 양식과 버전, 수정 시각, 미리보기 확인값 전달
-    backend->>postgres: 본인 계정과 프로필 및 현재 버전 조회
-    postgres-->>backend: 현재 프로필과 구직 상태
-    backend->>backend: 담당 대상과 급여 및 시간 검사와 연락처 포함 검사
+    actor teacher as 강사
+    participant web as 웹 화면
+    participant api as 바톤 백엔드
+    participant db as PostgreSQL
+    teacher->>web: 희망 조건 수정
+    web->>api: 미리보기 요청 (conditionVersion, updatedAt, 양식)
+    api->>db: 프로필과 진행 중인 추천·면접 조회
+    db-->>api: 현재 조건과 대상 목록
+    api-->>web: 변경 영향과 impact.confirmation
+    opt 진행 중인 건에 영향이 있음
+        web-->>teacher: 응답을 다시 받을 추천과 면접 영향 표시
+        teacher->>web: 변경 내용 확인
+    end
+    web->>api: 같은 양식과 버전으로 저장 (필요 시 confirmation)
+    api->>api: 입력값과 버전, 변경 영향 재검사
     alt 저장 가능
-        backend->>postgres: 프로필과 과목 및 지역과 시간표를 같은 트랜잭션으로 저장
-        backend->>postgres: 중요 조건이 바뀌었으면 같은 트랜잭션에서 진행 중인 추천에 반영
-        postgres-->>backend: 변경된 조건 버전과 저장 결과
-        backend-->>webApp: 저장된 프로필과 현재 구직 상태 반환
-        webApp-->>instructorUser: 저장 결과 표시
-    else 값 오류 또는 연락처와 학원명 포함
-        backend-->>webApp: 저장하지 않고 입력란별 오류 반환
-        webApp-->>instructorUser: 해당 입력란에 오류 표시
+        api->>db: 프로필 저장과 추천·면접 반영을 함께 처리
+        db-->>api: 저장 결과
+        api-->>web: 갱신된 프로필과 구직 상태
+        web-->>teacher: 저장 완료
+    else 버전이나 확인한 결과가 달라짐
+        api-->>web: 409 충돌
+        web-->>teacher: 최신 프로필로 다시 확인 안내
     end
 ```
 

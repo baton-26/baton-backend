@@ -26,6 +26,9 @@ public interface LoginStore {
     /** 해당 로그인 한 건만 삭제한다. */
     void end(UUID sid);
 
+    /** 회원 탈퇴 후 다른 기기에서 발급된 기록까지 제거한다. */
+    void endAll(UUID member);
+
     /** 토큰 원문을 저장하지 않는 기기 정보다. */
     record Device(UUID accountId, int version, Mode mode, long deadline) {}
 

@@ -1,8 +1,12 @@
 # 바톤 ERD v3
 
-설계 도면 기준일 2026-12-19 · 구현 설명 갱신 2026-12-27 · PostgreSQL · 원본 도면 기준 테이블 29개, 칸 304개, 외래 키 59개
+2026-12-31 · PostgreSQL 업무 테이블 **30개** · 컬럼 **314개** · 외래 키 제약 **62개**
 
-이 문서는 [ERDCloud의 바톤 MVP v3](https://www.erdcloud.com/d/Mpda2qQJioX3scryQ)의 설계 도면을 바탕으로 작성했습니다. 표의 집계는 원본 설계 기준이며, 단계별 구현 내용과 알림·이력 값은 백엔드 기준으로 덧붙였습니다. 실제 테이블은 [Flyway 마이그레이션](../src/main/resources/db/migration)에서 확인할 수 있습니다.
+[Flyway SQL](../src/main/resources/db/migration) 33개를 기준으로 합니다. [ERDCloud 바톤 MVP v3](https://www.erdcloud.com/d/DFQ3AJp5va8Kkfv8E)는 개인정보 파기 변경 전 도면입니다. 최신 항목은 [테이블 목록](#2-한눈에-보기)과 [보관 기준](privacy-retention.md)을 봅니다. 로그인 기기 기록은 Redis에서 관리합니다.
+
+[이전 도면(304개 컬럼)](https://www.erdcloud.com/d/Mpda2qQJioX3scryQ)은 변경 전 구조를 확인할 때만 사용합니다.
+
+도면에서 보이는 61개 참조 중 `auth_challenge.identity_id`는 단독으로도, `account_id`와 함께도 로그인 수단을 참조합니다. 같은 연결선에 DB 제약 두 개가 대응합니다. [복합 외래 키 4개](#5-여러-칸에-걸친-제약)는 각 컬럼 조합을 함께 확인합니다.
 
 서비스 소개는 [프로젝트 개요](project-overview.md), 기능 목록은 [기능 요구사항](functional-requirements.md), 처리 흐름은 [시퀀스 다이어그램](sequence/README.md)을 봅니다.
 
@@ -24,7 +28,7 @@
 |  | [`auth_challenge`](#auth_challenge-일회성-인증) | 일회성 인증 | 11 |
 |  | [`terms_acceptance`](#terms_acceptance-약관-동의-이력) | 약관 동의 이력 | 6 |
 |  | [`academy`](#academy-학원) | 학원 | 18 |
-|  | [`verification_case`](#verification_case-항목별-검수) | 항목별 검수 | 도면 20 · 구현 21 |
+|  | [`verification_case`](#verification_case-항목별-검수) | 항목별 검수 | 22 |
 | 구인 조건 | [`job_request`](#job_request-구인-공고) | 구인 공고 | 28 |
 |  | [`job_subject`](#job_subject-구인-과목) | 구인 과목 | 2 |
 |  | [`job_grade`](#job_grade-구인-수강-대상) | 구인 수강 대상 | 2 |
@@ -37,14 +41,15 @@
 |  | [`instructor_subject_grade`](#instructor_subject_grade-강사-과목별-담당-대상) | 강사 과목별 담당 대상 | 3 |
 |  | [`instructor_excluded_academy`](#instructor_excluded_academy-제외할-학원) | 제외할 학원 | 8 |
 | 매칭·추천 회차·결과 | [`match_case`](#match_case-매칭) | 매칭 | 19 |
-|  | [`match_round`](#match_round-추천-회차) | 추천 회차 | 17 |
+|  | [`match_round`](#match_round-추천-회차) | 추천 회차 | 18 |
 |  | [`progress_event`](#progress_event-상담진행-이력) | 상담·진행 이력 | 8 |
 | 면접·정보 공개 | [`interview`](#interview-첫-면접) | 첫 면접 | 12 |
 |  | [`interview_slot`](#interview_slot-면접-후보-일정) | 면접 후보 일정 | 7 |
 |  | [`disclosure_consent`](#disclosure_consent-정보-공개-동의) | 정보 공개 동의 | 11 |
 | 보호·알림 | [`account_block`](#account_block-회원-간-차단) | 회원 간 차단 | 5 |
-|  | [`account_sanction`](#account_sanction-회원-제재) | 회원 제재 | 9 |
-|  | [`abuse_report`](#abuse_report-신고) | 신고 | 20 |
+|  | [`account_sanction`](#account_sanction-회원-제재) | 회원 제재 | 11 |
+|  | [`abuse_report`](#abuse_report-신고) | 신고 | 23 |
+|  | [`report_number_counter`](#report_number_counter-신고-번호-순번) | 신고 번호 순번 | 2 |
 |  | [`audit_event`](#audit_event-접근운영-감사) | 접근·운영 감사 | 8 |
 |  | [`notification`](#notification-알림) | 알림 | 10 |
 |  | [`notification_delivery`](#notification_delivery-알림-발송) | 알림 발송 | 12 |
@@ -90,7 +95,7 @@
 | 최종 채용 | `HIRED` | `CLOSED` | 동의·무응답 확정 또는 운영자 결정. 채용 확정 시각을 기록합니다 |
 | 최종 미채용 | `NOT_HIRED` | `CLOSED` | 원장 기록 또는 운영자 결정. 양측 동의를 종료합니다 |
 
-최종 결과와 `close_reason`을 일치시키고 `closed_at`을 기록합니다. 이의 처리 시 최초 보고자와 이의 시각은 보존하고, 별도로 운영자 처리 시각과 진행 이력을 남깁니다. 운영자 확인 뒤에도 과거 동의와 종료한 모집은 되살리지 않습니다.
+최종 결과와 `close_reason`을 일치시키고 `closed_at`을 기록합니다. 이의 처리 시 최초 보고자와 이의 시각은 보존하고, 별도로 운영자 처리 시각과 진행 이력을 남깁니다. 운영자 확인 뒤에도 과거 동의와 종료한 모집은 되살리지 않습니다. 양측 동의가 유효해도 채용 확정 시각부터 7일이 지나면 연락처를 공개하지 않습니다.
 
 ### 제외할 학원
 
@@ -103,7 +108,7 @@
 ### 모집 상태
 
 - 모집 마감 시각이 지난 공고는 서버가 모집 중지(`PAUSED`)로 바꿉니다. 자동으로 종료하지 않으며, 원장이 마감을 늘린 뒤 재개합니다.
-- 인증된 학원이 다시 검수받는 동안에는 모집 중 공고의 상태를 바꾸지 않고 새 추천만 멈춥니다.
+- 인증된 학원이 다시 검수받는 동안에는 모집 중 공고를 유지하고 기존 추천 응답, 익명 일정 조회·취소를 허용합니다. 새 추천과 일정 조율·확정, [정보 공개](interview-api.md)는 재승인까지 보류합니다.
 
 ### 잠금
 
@@ -169,7 +174,7 @@ erDiagram
 | `created_at` | 가입 시각 | TIMESTAMPTZ |  | 필수 |  |
 | `updated_at` | 변경 시각 | TIMESTAMPTZ |  | 필수 |  |
 | `withdrawn_at` | 탈퇴 시각 | TIMESTAMPTZ |  | 선택 |  |
-| `erased_at` | 개인정보 삭제 시각 | TIMESTAMPTZ |  | 선택 |  |
+| `erased_at` | 회원 원문 파기 시각 | TIMESTAMPTZ |  | 선택 | 인증 수단과 업무 사본까지 정리한 시각입니다. 별도로 진행하는 신고의 만료 시각은 신고에서 관리합니다. |
 
 #### auth_identity (로그인 수단)
 
@@ -194,8 +199,8 @@ erDiagram
 | --- | --- | --- | --- | --- | --- |
 | `id` | 인증 요청 ID | UUID | PK | 필수 |  |
 | `account_id` | 요청 회원 ID | UUID | FK → `account.id` | 선택 |  |
-| `identity_id` | 대상 로그인 수단 | UUID | FK → `auth_identity.id` | 선택 |  |
-| `purpose` | 인증 목적 | TEXT |  | 필수 | EMAIL_VERIFY(가입 이메일 확인) / NOTIFICATION_EMAIL_VERIFY(소셜 회원의 알림 주소 확인) / PASSWORD_RESET(비밀번호 재설정) / PHONE_VERIFY(전화번호 확인) |
+| `identity_id` | 대상 로그인 수단 | UUID | FK → `auth_identity.id` | 선택 | `account_id`와 함께 같은 회원의 로그인 수단인지도 검사합니다. |
+| `purpose` | 인증 목적 | TEXT |  | 필수 | EMAIL_VERIFY(가입 이메일 확인) / NOTIFICATION_EMAIL_VERIFY(소셜 회원의 알림 주소 확인) / PASSWORD_RESET(비밀번호 재설정) / PHONE_VERIFY(전화번호 확인, 출시 이후) |
 | `target` | 인증 대상 | TEXT |  | 필수 | 알림 주소 확인은 변경할 이메일을 저장합니다. 확인 요청으로 주소를 다시 받지 않습니다. |
 | `secret_digest` | 일회성 비밀 해시 | BYTEA |  | 필수 | 링크에 넣는 토큰 원문의 SHA-256 해시입니다. 원문은 저장하지 않습니다. |
 | `failed_attempts` | 실패 횟수 | INTEGER |  | 필수 |  |
@@ -219,7 +224,7 @@ erDiagram
 
 #### academy (학원)
 
-학원 한 곳의 소유자·소재지·검수 상태와 비공개 원본입니다. 검수받는 정보를 바꾸면 verification_version을, 상대에게 공개되는 정보를 바꾸면 info_version을 올립니다. 원장 한 명이 학원을 여러 곳 등록할 수 있고 학원마다 따로 검수합니다. 인증된 학원이 검수받는 정보를 바꿔 다시 검수받는 동안에는 이미 모집 중인 공고의 상태를 바꾸지 않고 새 추천만 멈춥니다. 구인 공고 초안이 남아 있는 학원은 삭제할 수 없습니다. 초안을 먼저 지워야 합니다.
+학원 한 곳의 소유자·소재지·검수 상태와 비공개 원본입니다. 검수받는 정보를 바꾸면 verification_version을, 상대에게 공개되는 정보를 바꾸면 info_version을 올립니다. 원장 한 명이 학원을 여러 곳 등록할 수 있고 학원마다 따로 검수합니다. 재검수에 들어가면 기존 공개 동의를 종료합니다. [재검수 중 모집과 면접](#모집-상태)은 동작별로 권한이 달라집니다. 구인 공고 초안이 남아 있는 학원은 삭제할 수 없습니다. 초안을 먼저 지워야 합니다.
 
 | 칸 | 뜻 | 타입 | 키 | 필수 | 설명 |
 | --- | --- | --- | --- | --- | --- |
@@ -260,7 +265,8 @@ erDiagram
 | `root_case_id` | 첫 제출 건 ID | UUID | FK → `verification_case.id` | 필수 | 같은 검수의 1차 제출 건을 가리킵니다. 1차 제출이면 자기 자신의 ID입니다.<br>제약: `UNIQUE (root_case_id, round_no)` |
 | `round_no` | 제출 회차 | INTEGER |  | 필수 | 1차부터 시작합니다.<br>제약: `UNIQUE (root_case_id, round_no)`<br>제약: `CHECK (round_no >= 1)` |
 | `subject_version` | 신청 정보 버전 | INTEGER |  | 필수 | 학원 검수에서는 신청 당시의 academy.verification_version입니다. 승인 뒤 학원의 현재 값과 다르면 재검수 대상입니다. |
-| `submitted_snapshot` | 신청 당시 입력값 사본 | JSONB |  | 필수 | 신청할 때 입력되어 있던 검수 대상 정보를 서버가 그대로 보존한 사본입니다(학원 검수: 학원명, 소재 지역·상세 주소, 사업자등록번호, 대표자 이름, 개업일자). 이후 학원 정보가 바뀌어도 이 값은 바뀌지 않습니다. 운영자 화면에서 1차 신청과 재신청의 값을 비교해 보여 줄 때 씁니다.<br>신청자 본인과 운영자만 볼 수 있습니다. |
+| `submitted_snapshot` | 신청 당시 입력값 사본 | JSONB |  | 필수 | 신청할 때 입력되어 있던 검수 대상 정보를 서버가 그대로 보존한 사본입니다(학원 검수: 학원명, 소재 지역·상세 주소, 사업자등록번호, 대표자 이름, 개업일자). 이후 학원 정보가 바뀌어도 이 값은 바뀌지 않습니다. 운영자 화면에서 1차 신청과 재신청의 값을 비교해 보여 줄 때 씁니다.<br>신청자 본인과 운영자만 볼 수 있습니다. 원장 탈퇴 시 빈 객체로 바꿉니다. |
+| `erased_at` | 검수 사본 파기 시각 | TIMESTAMPTZ |  | 선택 | 파기한 회차는 목록과 상세, 검수 대기열에서 제외합니다. |
 | `status` | 심사 상태 | TEXT |  | 필수 | PENDING(검수 대기) / APPROVED(승인) / SUPPLEMENT_REQUESTED(보완 요청) / REJECTED(반려) |
 | `check_basic_info` | 학원 기본정보 확인 | BOOLEAN |  | 필수 (기본값 false) | 검수 체크리스트 1. 학원명과 소재 지역이 신청 내용과 일치하는지 확인했는지입니다. 내부 검수용이며 이용자에게 보이는 인증 상태와 구분합니다. |
 | `check_business` | 사업자 정보 확인 | BOOLEAN |  | 필수 (기본값 false) | 검수 체크리스트 2. 사업자등록번호·대표자 이름·개업일자가 국세청 정보와 일치하는지 확인했는지입니다. |
@@ -301,7 +307,7 @@ erDiagram
 | `public_no` | 공고 번호 | INTEGER |  | 필수 | 순번으로 발급하며 화면에는 BT-1048처럼 BT-를 붙여 표시합니다. 게시판에 공개하지 않은 공고 번호로 조회하면 없는 공고와 같은 응답을 줍니다.<br>제약: `UNIQUE (public_no)` |
 | `title` | 구인 제목 | TEXT |  | 선택 | 저장 전에 연락처·학원명 포함 여부를 검사합니다. |
 | `work_region_id` | 근무 지역 | TEXT | FK → `region.id` | 선택 |  |
-| `status` | 모집 상태 | TEXT |  | 필수 | DRAFT(초안) / OPEN(모집 중) / PAUSED(모집 중지) / CLOSED(모집 종료)<br>OPEN은 인증이 승인된 학원의 공고만 가능합니다. PAUSED는 다시 OPEN으로 돌아갈 수 있고 CLOSED는 최종입니다.<br>모집 마감 시각이 지나면 서버가 OPEN을 PAUSED로 바꿉니다. 마감 시각이 지난 채로는 다시 OPEN으로 바꿀 수 없고, 원장이 마감을 늘린 뒤 재개합니다.<br>인증된 학원이 다시 검수받는 동안에는 이 값을 바꾸지 않고 추천만 멈춥니다. |
+| `status` | 모집 상태 | TEXT |  | 필수 | DRAFT(초안) / OPEN(모집 중) / PAUSED(모집 중지) / CLOSED(모집 종료)<br>OPEN은 인증이 승인된 학원의 공고만 가능합니다. PAUSED는 다시 OPEN으로 돌아갈 수 있고 CLOSED는 최종입니다.<br>모집 마감 시각이 지나면 서버가 OPEN을 PAUSED로 바꿉니다. 마감 시각이 지난 채로는 다시 OPEN으로 바꿀 수 없고, 원장이 마감을 늘린 뒤 재개합니다.<br>재검수를 시작해도 기존 공고의 상태를 바꾸지 않습니다. 재승인 전까지 새 추천과 면접 일정 조율·확정, 정보 공개를 보류합니다. |
 | `board_visible` | 게시판 공개 여부 | BOOLEAN |  | 필수 (기본값 false) | 공고 둘러보기에 올릴지 원장이 정합니다. 켜져 있고 모집 중일 때만 게시판에 보입니다. |
 | `headcount` | 모집 인원 | INTEGER |  | 선택 |  |
 | `work_type` | 근무 형태 | TEXT |  | 선택 |  |
@@ -315,7 +321,7 @@ erDiagram
 | `end_on` | 근무 종료일 | DATE |  | 선택 |  |
 | `closes_at` | 모집 마감 시각 | TIMESTAMPTZ |  | 선택 | 이 시각이 지나면 서버가 공고를 모집 중지(PAUSED)로 바꿉니다. 중요 조건이 아니어서 바꿔도 condition_version을 올리지 않습니다. |
 | `min_career_months` | 최소 경력(개월) | INTEGER |  | 선택 |  |
-| `extra_duties` | 수업 외 업무 | TEXT[] |  | 선택 | 여러 개를 선택할 수 있는 업무 코드 목록입니다. |
+| `extra_duties` | 수업 외 업무 | TEXT[] |  | 필수 | 여러 개를 선택할 수 있습니다. 선택 항목이 없을 때의 DB 기본값은 빈 배열(`'{}'`)입니다. |
 | `duty_note` | 담당 수업·필수 조건 | TEXT |  | 선택 | 저장 전에 연락처·학원명 포함 여부를 검사합니다. |
 | `extra_note` | 추가 안내 | TEXT |  | 선택 | 저장 전에 연락처·학원명 포함 여부를 검사합니다. |
 | `adjustments` | 조건별 조정 범위 | JSONB |  | 필수 | 조건마다 REQUIRED(필수) 또는 NEGOTIABLE(협의 가능)을 저장합니다. 어긋난 조건은 한쪽이라도 협의 가능일 때만 추천합니다. |
@@ -521,7 +527,7 @@ erDiagram
 
 | 칸 | 뜻 | 타입 | 키 | 필수 | 설명 |
 | --- | --- | --- | --- | --- | --- |
-| `id` | 추천 회차 ID | UUID | PK | 필수 |  |
+| `id` | 추천 회차 ID | UUID | PK | 필수 | `UNIQUE (case_id, id)`로 신고한 회차와 매칭을 함께 검사합니다. |
 | `case_id` | 매칭 ID | UUID | FK → `match_case.id` | 필수 | 제약: `UNIQUE (case_id, round_no)`<br>제약: `UNIQUE (case_id) WHERE closed_at IS NULL` |
 | `round_no` | 회차 번호 | INTEGER |  | 필수 | 1부터 시작합니다.<br>제약: `UNIQUE (case_id, round_no)`<br>제약: `CHECK (round_no >= 1)` |
 | `kind` | 회차 종류 | TEXT |  | 필수 | RECOMMEND(첫 추천 또는 대기 뒤 재추천) / RECONFIRM(조건 변경 뒤 다시 묻기)<br>면접이 잡힌 뒤의 조건 변경은 회차를 만들지 않습니다. 바꾼 항목이 양쪽 모두 필수이고 서로 맞지 않으면 면접을 취소하고, 그렇지 않으면 면접을 유지하고 상대에게 변경 전·후를 알립니다. |
@@ -534,10 +540,11 @@ erDiagram
 | `instructor_intent_at` | 강사 응답 시각 | TIMESTAMPTZ |  | 선택 |  |
 | `job_version` | 보낼 때 구인 조건 버전 | INTEGER |  | 필수 |  |
 | `instructor_version` | 보낼 때 강사 조건 버전 | INTEGER |  | 필수 |  |
-| `snapshot` | 익명 조건 사본 | JSONB |  | 필수 | 보낼 때의 양쪽 조건과 어긋난 항목, 각자의 필수·협의 가능 설정입니다. 학원명·연락처·상세 주소·강사 이름은 넣지 않습니다. 이전 회차 사본과 비교해 변경 전·후를 보여 줍니다. |
+| `snapshot` | 익명 조건 사본 | JSONB |  | 필수 | 보낼 때의 양쪽 조건과 어긋난 항목, 각자의 필수·협의 가능 설정입니다. 학원명·연락처·상세 주소·강사 이름은 넣지 않습니다. 이전 회차 사본과 비교해 변경 전·후를 보여 줍니다. 파기 후에는 `{"erased":true}`만 남깁니다. |
 | `match_grade` | 추천 표시 | TEXT |  | 필수 | EXACT(조건 일치) / PAY_NEAR(급여 근접) / CHECK_NEEDED(확인 필요) |
 | `outcome` | 회차 결과 | TEXT |  | 선택 | MATCHED(양쪽 희망) / NOT_MATCHED(한쪽 거절 또는 기한 내 무응답) / CONDITION_ENDED(조건 변경으로 종료. 거절이 아니므로 재추천 대기를 두지 않음) / REPLACED(새 회차로 대체)<br>거절 즉시 또는 무응답 기한에 NOT_MATCHED로 회차와 매칭을 종료하고 자리를 비웁니다. 같은 조합은 종료 시각부터 기본 14일 대기하며, 이후 중요 조건이 바뀌면 즉시 자격을 재검사할 수 있습니다.<br>제약: `CHECK ((outcome IS NULL) = (closed_at IS NULL))` |
 | `closed_at` | 회차 종료 시각 | TIMESTAMPTZ |  | 선택 | NOT_MATCHED는 매칭과 같은 거절 시각 또는 무응답 기한입니다.<br>제약: `UNIQUE (case_id) WHERE closed_at IS NULL` |
+| `archived_at` | 이전 매칭의 종료 시각 | TIMESTAMPTZ |  | 선택 | 같은 두 사람이 재추천되기 직전에 원래 매칭의 종료 시각을 고정합니다. 현재 묶음은 `match_case.closed_at`을 사용합니다. |
 
 #### progress_event (상담·진행 이력)
 
@@ -560,7 +567,7 @@ erDiagram
 
 ```mermaid
 erDiagram
-    match_case |o--o| interview : "case_id"
+    match_case ||--o| interview : "case_id"
     interview_slot |o--o| interview : "selected_slot_id"
     account |o--o{ interview : "held_recorded_by"
     interview ||--o{ interview_slot : "case_id"
@@ -668,7 +675,7 @@ erDiagram
 
 #### account_sanction (회원 제재)
 
-한 회원에 적용한 경고·정지의 사유와 기간입니다. 조기 해제 기록과 현재 유효 여부를 확인합니다.
+한 회원에 적용한 경고·정지의 사유와 기간입니다. 신고에 따른 이용 정지를 조기 해제하면 해제 시각, 담당자, 근거를 함께 기록합니다. 조기 해제 기록과 현재 유효 여부를 확인합니다.
 
 | 칸 | 뜻 | 타입 | 키 | 필수 | 설명 |
 | --- | --- | --- | --- | --- | --- |
@@ -692,7 +699,7 @@ erDiagram
 | --- | --- | --- | --- | --- | --- |
 | `id` | 신고 ID | UUID | PK | 필수 |  |
 | `request_id` | 재시도 식별자 | UUID | 회원과 함께 고유 | 필수 | 같은 입력의 중복 접수를 방지합니다. |
-| `target_round_id` | 신고 회차 | UUID | FK → `match_round` | 필수 | 매칭과 회차를 함께 참조합니다. |
+| `target_round_id` | 신고 회차 | UUID | FK → `match_round.id` | 필수 | `target_case_id`와 함께 참조하므로 다른 매칭의 회차로 신고할 수 없습니다. |
 | `reporter_id` | 신고자 ID | UUID | FK → `account.id` | 필수 |  |
 | `report_no` | 신고 번호 | TEXT |  | 필수 | 연도와 그해 순번을 이은 값입니다(예: 2026-0101). 화면에는 RPT-를 붙여 RPT-2026-0101로 표시합니다.<br>제약: `UNIQUE (report_no)` |
 | `category` | 신고 대상 구분 | TEXT |  | 필수 | JOB_CONTENT(공고 내용) / PROFILE_CONTENT(프로필 내용) / OTHER(기타) |
@@ -703,7 +710,7 @@ erDiagram
 | `target_case_id` | 대상 매칭 ID | UUID | FK → `match_case.id` | 필수 | 매칭에서만 접수합니다. 대상 하나와 함께 저장합니다. |
 | `status` | 처리 상태 | TEXT |  | 필수 | NEW(신규 접수·미조치) / REVIEWING(검토 중) / RESOLVED(처리 완료) |
 | `reason` | 신고 사유 | TEXT |  | 필수 |  |
-| `reported_snapshot` | 신고 당시 표시 내용 | JSONB |  | 필수 | 신고자가 신고할 때 화면에서 실제로 본 내용을 서버가 그대로 보존한 사본입니다(대상 종류, 추천 회차 또는 조건 버전, 당시 표시된 익명 항목). 당시 비공개였던 정보는 넣지 않습니다. 이후 공고나 프로필이 바뀌어도 이 값은 바뀌지 않습니다.<br>첫 버전에서는 신고에 파일을 첨부하지 않습니다. |
+| `reported_snapshot` | 신고 당시 표시 내용 | JSONB |  | 필수 | 보관 중인 익명 조건만 복사합니다. 없으면 회차 번호와 파기 표시만 기록하며 신고 종결 후 30일에 원문을 지웁니다. |
 | `handled_by` | 처리 담당자 | UUID | FK → `account.id` | 선택 |  |
 | `action_level` | 조치 수준 | TEXT |  | 선택 | [처리 결정 6종](safety-api.md) 중 선택합니다. 경고·정지처럼 계정에 적용하는 제재는 account_sanction에 따로 기록합니다. |
 | `resolution` | 처리 근거 | TEXT |  | 선택 | 운영자가 판단한 근거입니다. |
@@ -712,6 +719,16 @@ erDiagram
 | `row_version` | 잠금 버전 | BIGINT |  | 필수 (기본값 0) | 같은 줄을 둘이 동시에 고칠 때 나중에 저장한 쪽이 앞선 저장을 모르고 덮어쓰지 않게 막는 값입니다(낙관적 잠금). 저장할 때마다 1씩 올리고, 읽었을 때의 값과 다르면 저장을 거절합니다. 이 테이블은 운영자 여러 명이 함께 처리합니다.<br>업무에서 쓰는 버전(info_version, condition_version, verification_version 등)과는 다른 값이며 화면에 보여 주지 않습니다. |
 | `created_at` | 접수 시각 | TIMESTAMPTZ |  | 필수 |  |
 | `resolved_at` | 처리 완료 시각 | TIMESTAMPTZ |  | 선택 |  |
+| `erased_at` | 신고 원문 파기 시각 | TIMESTAMPTZ |  | 선택 | 종결한 건의 사본, 사유, 답변과 메모를 지운 시각입니다. |
+
+#### report_number_counter (신고 번호 순번)
+
+신고 기록이 삭제되어도 이미 발급한 번호를 재사용하지 않도록 연도마다 한 줄만 관리합니다. 번호 발급과 신고 접수는 한 트랜잭션입니다.
+
+| 칸 | 뜻 | 타입 | 키 | 필수 | 설명 |
+| --- | --- | --- | --- | --- | --- |
+| `report_year` | 접수 연도 | INTEGER | PK | 필수 | 기존 신고 번호의 연도를 따릅니다. |
+| `last_number` | 마지막 발급 순번 | BIGINT | | 필수 | 양수만 허용합니다. 기존 자료의 연도별 최댓값으로 시작합니다. |
 
 #### audit_event (접근·운영 감사)
 
@@ -737,13 +754,25 @@ erDiagram
 | `id` | 알림 ID | UUID | PK | 필수 |  |
 | `recipient_id` | 수신자 ID | UUID | FK → `account.id` | 필수 | 제약: `UNIQUE (event_key, recipient_id)` |
 | `event_key` | 사건 중복방지 키 | TEXT |  | 필수 | 알림을 만든 사건의 ID와 알림 종류를 합친 값입니다(사건 ID 예: match_round.id, progress_event.id, verification_case.id, abuse_report.id). 같은 사건으로 같은 사람에게 알림이 두 번 만들어지지 않게 합니다.<br>제약: `UNIQUE (event_key, recipient_id)` |
-| `kind` | 알림 종류 | TEXT |  | 필수 | NEW_MATCH(추천 도착) / MATCHED(양측 희망으로 면접 조율 시작) / MATCH_ENDED(추천 종료) / RECONFIRM_REQUEST(조건 변경 뒤 다시 응답 요청) / CONDITION_ENDED(조건 불일치 종료) / INTERVIEW_CONDITION_CANCELLED(조건 변경에 따른 면접 취소) / RESPONSE_DUE_SOON(응답 기한 하루 전) / SLOT_SELECT_REQUEST(강사에게 면접 후보 시간 선택 요청) / SLOT_REPROPOSE_REQUEST(전체 만료 뒤 원장에게 새 후보 요청) / SLOT_SELECTED(강사의 시간 선택) / OTHER_SLOTS_REQUESTED(강사의 다른 일정 요청) / INTERVIEW_CONFIRMED(면접 일정 확정) / INTERVIEW_RESCHEDULED(재조율) / DISCLOSURE_READY(양측 동의 성립) / CONDITION_CHANGE_NOTICE(조건 변경 안내. 면접은 그대로 진행) / INTERVIEW_PLACE_CHANGED(면접 장소 변경. 강사에게만 보냄) / INTERVIEW_CANCELLED(면접 취소) / INTERVIEW_NOT_HELD(미진행 종료, 양측) / RESULT_RECORD_REQUEST(결정 전 3일 뒤 원장에게 한 번만 기록 요청) / NOT_HIRED(미채용 결과, 강사) / HIRING_CONFIRM_REQUEST(채용 기록 확인 요청. 원장이 채용을 기록하면 강사에게 보냄) / HIRING_CONFIRMED(강사 확인 시 원장, 무응답 확정 시 양측) / HIRING_DISPUTED(채용 이의 접수, 원장) / HIRING_DISPUTE_RESOLVED(운영자 최종 결과, 양측) / JOB_AUTO_PAUSED(모집 마감이 지나 모집 중지됨. 원장에게 보냄) / VERIFICATION_RESULT(학원 심사 결과) / PROFILE_CHECK(프로필 확인 필요). 나머지는 구현하면서 추가합니다.<br>자기가 한 일은 본인에게 알리지 않습니다. 상대가 한 일과 서버가 자동으로 처리한 일을 알립니다. |
+| `kind` | 알림 종류 | TEXT |  | 필수 | [알림 종류와 탭](#알림-종류와-탭)을 참고합니다. |
 | `case_id` | 관련 매칭 ID | UUID | FK → `match_case.id` | 선택 |  |
 | `job_request_id` | 관련 공고 ID | UUID | FK → `job_request.id` | 선택 | 매칭이 없는 공고 알림(모집 상태, 운영 안내 등)을 공고에 연결합니다. |
 | `verification_id` | 관련 검수 ID | UUID | FK → `verification_case.id` | 선택 |  |
 | `report_id` | 관련 신고 ID | UUID | FK → `abuse_report.id` | 선택 |  |
 | `created_at` | 생성 시각 | TIMESTAMPTZ |  | 필수 |  |
 | `read_at` | 읽은 시각 | TIMESTAMPTZ |  | 선택 |  |
+
+##### 알림 종류와 탭
+
+[알림함](notification-api.md)에 쓰는 [서버 분류](../src/main/java/baton/batonback/notification/domain/inbox/NotificationKind.java)입니다. `SERVICE_NOTICE`는 알 수 없는 종류를 표시할 때 쓰는 기본값입니다. [이메일 발송 여부](notification-settings-api.md)는 별도로 판단합니다.
+
+| 탭 | 구분 | 종류 |
+| --- | --- | --- |
+| 추천 | 추천과 모집 | `NEW_MATCH` 추천 도착<br>`RECONFIRM_REQUEST` 재응답 요청<br>`RESPONSE_DUE_SOON` 기한 하루 전<br>`MATCH_ENDED` 추천 종료<br>`CONDITION_ENDED` 조건 불일치 종료<br>`OPERATOR_NOTICE` 운영 안내<br>`JOB_AUTO_PAUSED` 마감으로 모집 중지 |
+| 면접 | 일정 조율 | `MATCHED` 양측 면접 희망<br>`SLOT_SELECT_REQUEST` 후보 시간 선택 요청<br>`SLOT_REPROPOSE_REQUEST` 후보 전체 만료 후 재제시 요청<br>`SLOT_SELECTED` 강사 선택<br>`OTHER_SLOTS_REQUESTED` 다른 일정 요청<br>`INTERVIEW_CONFIRMED` 확정<br>`INTERVIEW_RESCHEDULED` 재조율 |
+| 면접 | 변경과 동의 | `CONDITION_CHANGE_NOTICE` 조건 변경 후 면접 유지<br>`INTERVIEW_PLACE_CHANGED` 장소 변경<br>`INTERVIEW_CANCELLED` 취소<br>`INTERVIEW_CONDITION_CANCELLED` 조건 변경으로 취소<br>`DISCLOSURE_READY` 양측 공개 동의 완료<br>`INTERVIEW_NOT_HELD` 미진행 |
+| 면접 | 채용 결과 | `RESULT_RECORD_REQUEST` 결정 전 3일 뒤 원장에게 한 번 안내<br>`NOT_HIRED` 미채용<br>`HIRING_CONFIRM_REQUEST` 채용 기록 확인 요청<br>`HIRING_CONFIRMED` 채용 확정<br>`HIRING_DISPUTED` 이의 접수<br>`HIRING_DISPUTE_RESOLVED` 이의 검토 완료<br>`HIRING_REVIEW_REQUIRED` 결과 확인 필요<br>`HIRING_REVIEW_RESOLVED` 결과 검토 완료 |
+| 계정 | 학원과 회원 보호 | `VERIFICATION_RESULT` 검수 결과<br>`PROFILE_CHECK` 프로필 확인 요청<br>`REPORT_RESOLVED` 신고 처리 완료<br>`ACCOUNT_NOTICE` 이용 안내<br>`ACCOUNT_WARNING` 경고<br>`ACCOUNT_SUSPENDED` 정지<br>`SUSPENSION_REVOKED` 정지 해제<br>`SERVICE_NOTICE` 미등록 종류 표시용 기본값 |
 
 #### notification_delivery (알림 발송)
 
@@ -769,7 +798,7 @@ erDiagram
 칸 하나로 표현할 수 없는 제약입니다. ERDCloud의 관계선과 SQL 내보내기만으로는 이 제약을 다시 만들 수 없으므로 이 목록을 기준으로 합니다.
 
 ```text
-복합 외래 키 · 원본 정의
+복합 외래 키 4개 · PostgreSQL 기준
 관계선은 마지막 참조 컬럼으로 연결합니다. 아래 조합 전체가 외래 키입니다.
 auth_challenge (account_id, identity_id)
   → auth_identity (account_id, id)
@@ -777,14 +806,17 @@ interview (case_id, schedule_version, selected_slot_id)
   → interview_slot (case_id, schedule_version, id)
 disclosure_consent (case_id, slot_id)
   → interview_slot (case_id, id)
+abuse_report (target_case_id, target_round_id)
+  → match_round (case_id, id)
 
-전체 고유 제약
+전체 고유 제약 17개
 auth_identity UNIQUE (account_id) — MVP 회원당 로그인 수단 최대 1개
 auth_identity UNIQUE (provider, provider_subject)
 auth_identity UNIQUE (account_id, id)
 match_case UNIQUE (job_request_id, instructor_id) — 다시 추천되어도 같은 줄, 같은 매칭 번호
 match_case UNIQUE (match_no)
 match_round UNIQUE (case_id, round_no)
+match_round UNIQUE (case_id, id)
 job_request UNIQUE (public_no)
 verification_case UNIQUE (root_case_id, round_no)
 abuse_report UNIQUE (report_no)
@@ -812,6 +844,9 @@ job_slot EXCLUDE USING gist (job_request_id WITH =, weekday WITH =, int4range(st
 instructor_slot EXCLUDE USING gist (instructor_id WITH =, weekday WITH =, int4range(start_min, end_min) WITH &&)
 match_case CHECK (match_no BETWEEN 100000 AND 999999)
 abuse_report CHECK (num_nonnulls(target_account_id, target_academy_id, target_job_id) = 1)
+verification_case CHECK ((kind = 'ACADEMY' AND verification_type IS NOT NULL
+  AND verification_type IN ('INITIAL', 'REVERIFICATION', 'REAPPLICATION'))
+  OR (kind = 'INSTRUCTOR' AND verification_type IS NULL))
 progress_event CHECK (num_nonnulls(case_id, job_request_id) = 1)
 auth_identity CHECK (credential_version >= 1)
 academy CHECK (verification_version >= 1)
@@ -861,6 +896,8 @@ region (parent_id) — 상위 지역의 아래 단계 목록
 
 | 날짜 | 내용 |
 | --- | --- |
+| 2026-12-31 | [회원 탈퇴와 보관 기한](privacy-retention.md)에 따른 회차 종료 시각, 검수·신고 파기 시각과 연도별 신고 번호 순번을 추가했습니다. |
+| 2026-12-30 | 구현 기준으로 집계와 검수·신고·제재 해제 항목, 복합 참조, 알림 코드를 정리했습니다. DB 변경은 없습니다. |
 | 2026-12-29 | [직접 추천 중복 방지 인덱스](../src/main/resources/db/migration/matching/V20261229102400__index_operator_recommendations.sql). 운영자 전용 진행 이력에 요청·임시 후보·회차 번호를 기록합니다. |
 | 2026-12-28 | [알림 이메일 인증 목적 추가](../src/main/resources/db/migration/account/V20261228093000__verify_notification_email.sql). 해당 목적에서 회원과 로그인 수단을 필수로 검사합니다. 테이블·컬럼 추가는 없습니다. |
 | 2026-12-27 | `notification_delivery`의 선점 기한, 이메일 발송 상태와 자동 재시도 기준을 명시했습니다. 스키마 변경은 없습니다. |
@@ -875,11 +912,10 @@ region (parent_id) — 상위 지역의 아래 단계 목록
 
 ### 2026-12-23 회원 보호 구현
 
-상단 집계는 ERDCloud 도면 기준입니다. 실제 Flyway에서는 `abuse_report`의 요청 ID와 회차 ID, `account_sanction`의 해제 담당자와 근거를 추가했습니다. 신고 접수 및 제재의 외래 키, 같은 매칭과 회차의 복합 외래 키를 함께 검사합니다. 탈퇴 시 기존 `account.withdrawn_at`을 사용합니다. 정지·탈퇴로 강사가 확인할 수 없는 채용은 `UNDER_REVIEW`로 남기고 실제 이의 시각을 만들어 넣지 않습니다.
+[신고](../src/main/resources/db/migration/safety/V20261223224500__create_abuse_report.sql)와 [제재](../src/main/resources/db/migration/safety/V20261223225000__link_sanction_review.sql) 마이그레이션에서 `abuse_report`의 요청 ID와 회차 ID, `account_sanction`의 해제 담당자와 근거를 추가했습니다. 신고 접수 및 제재의 외래 키, 같은 매칭과 회차의 복합 외래 키를 함께 검사합니다. 탈퇴 시 기존 `account.withdrawn_at`을 사용합니다. 정지·탈퇴로 강사가 확인할 수 없는 채용은 `UNDER_REVIEW`로 남기고 실제 이의 시각을 만들어 넣지 않습니다.
 
 ## 8. 아직 정하지 않은 것
 
-- 강사 확인 대기 중 표시 문구와 최종 확정 후 결과 정정 가능 여부·기한은 면접 기능 구현 전에 확인합니다.
+- 강사 확인 대기 중 표시 문구와 최종 확정 후 결과 정정 가능 여부·기한.
 - 강사 검수에서 `verification_case.submitted_snapshot`에 담을 항목.
 - 데이터 보관·삭제 기간. 해당 기능을 구현하기 직전에 정합니다.
-- 알림 종류(`notification.kind`)의 전체 목록은 구현하면서 채웁니다.

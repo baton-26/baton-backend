@@ -1,6 +1,8 @@
 package baton.batonback.account.application.command;
 
 import baton.batonback.account.api.AccountRestricted;
+import baton.batonback.account.api.MemberErasure;
+import baton.batonback.account.api.PastWithdrawals;
 import baton.batonback.account.application.port.AccessTokens;
 import baton.batonback.account.application.port.AccountStates;
 import baton.batonback.account.application.port.LoginStore;
@@ -28,11 +30,11 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
-/** 본인 확인 후 계정 사용을 영구 중단하고, 기록 파기는 별도 절차에 맡긴다. */
+/** 본인 확인 후 계정 사용을 영구 중단하고, 같은 트랜잭션에서 개인 원문과 로그인 수단을 파기한다. */
 @Service
 @RequiredArgsConstructor
 @Slf4j
-public class AccountWithdrawal {
+public class AccountWithdrawal implements PastWithdrawals {
 
     private final AccountRepository accounts;
     private final AccountStates states;
@@ -43,8 +45,8 @@ public class AccountWithdrawal {
     private final AuditTrail audit;
     private final Clock clock;
 
-    /** 삭제할 기기의 번호만 커밋 이후까지 전달한다. */
-    record DeviceCleanup(UUID sid) {}
+    /** 로그인 원문 없이 커밋 후 정리할 회원과 현재 기기만 지정한다. */
+    record DeviceCleanup(UUID member, UUID sid) {}
 
     /** 이메일 회원은 현재 비밀번호로 본인을 확인한다. 재설정과 같은 순서로 잠근다. */
     @Transactional
@@ -89,9 +91,27 @@ public class AccountWithdrawal {
         states.save(next, clock.instant());
         events.publishEvent(new AccountRestricted(user.id(), next.role() == AccountRole.OWNER,
                 user.id(), AccountRestricted.Reason.WITHDRAWAL));
+        // 원문이 필요한 기존 면접 종료와 수신자 통지를 먼저 확정한다. 사본 파기 실패도 함께 롤백한다.
+        erase(user.id(), next.role(), claims.sid());
         audit.record(new AuditTrail.Event(user.id(), AuditTrail.Target.ACCOUNT, user.id(),
                 AuditTrail.Action.WITHDRAW, AuditTrail.Purpose.ACCOUNT_MANAGEMENT, AuditTrail.Result.SUCCESS));
-        events.publishEvent(new DeviceCleanup(claims.sid()));
+    }
+
+    /** 예전 탈퇴에는 재확인할 로그인 기기가 없으며 기존 종료 기록과 감사 기록을 중복 생성하지 않는다. */
+    @Override
+    @Transactional
+    public void erasePending() {
+        for (var id : states.pendingErasure()) {
+            erase(id, states.lock(id).role(), null);
+        }
+    }
+
+    /** 회원 모듈과 연결된 사본을 모두 처리해야 파기 시각을 기록한다. */
+    private void erase(UUID member, AccountRole role, UUID sid) {
+        var at = clock.instant();
+        events.publishEvent(new MemberErasure(member, role == AccountRole.OWNER, at));
+        states.erase(member, at);
+        events.publishEvent(new DeviceCleanup(member, sid));
     }
 
     /** 제공자 응답을 기다리는 중 로그아웃한 기기는 탈퇴를 완료할 수 없다. */
@@ -120,11 +140,12 @@ public class AccountWithdrawal {
         }
     }
 
-    /** DB에서 모든 기기가 차단된 후 현재 기기만 정리한다. 실패해도 원문이나 기기 ID를 로그에 싣지 않는다. */
+    /** DB에서 모든 기기가 차단된 후 Redis의 다른 기기까지 정리한다. 실패해도 원문이나 기기 ID를 로그에 싣지 않는다. */
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void cleanup(DeviceCleanup device) {
         try {
-            logins.end(device.sid());
+            if (device.sid() != null) logins.end(device.sid());
+            logins.endAll(device.member());
         } catch (DataAccessException unavailable) {
             log.warn("회원 탈퇴는 완료했지만 기기 로그인 기록을 정리하지 못했습니다. 기록은 만료 시 제거됩니다.");
         }

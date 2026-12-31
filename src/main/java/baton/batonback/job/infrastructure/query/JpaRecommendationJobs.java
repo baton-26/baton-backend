@@ -8,6 +8,7 @@ import jakarta.persistence.EntityManager;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
@@ -19,6 +20,14 @@ class JpaRecommendationJobs implements RecommendationJobs {
 
     private final EntityManager em;
     private final JobMapper mapper;
+
+    /** 일시 중지한 공고는 재개할 수 있어 제외한다. */
+    @Override
+    public Set<UUID> closedJobs(List<UUID> ids) {
+        if (ids.isEmpty()) return Set.of();
+        return Set.copyOf(em.createQuery("select j.id from JobRequestJpaEntity j where j.id in :ids and j.status=CLOSED",
+                UUID.class).setParameter("ids", ids).getResultList());
+    }
 
     /** {@inheritDoc} */
     @Override

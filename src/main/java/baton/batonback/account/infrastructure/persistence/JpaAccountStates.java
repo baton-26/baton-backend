@@ -7,6 +7,7 @@ import baton.batonback.shared.CommonErrorCode;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.LockModeType;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
@@ -43,5 +44,31 @@ class JpaAccountStates implements AccountStates {
     public void save(Standing next, Instant at) {
         em.find(AccountJpaEntity.class, next.id()).updateStatus(next.status(), at);
         em.flush();
+    }
+
+    /** 운영 전환 시 오래된 탈퇴 건도 작은 단위로 처리한다. */
+    @Override
+    public List<UUID> pendingErasure() {
+        List<?> rows = em.createNativeQuery("""
+                select id from account where status='WITHDRAWN' and erased_at is null
+                order by withdrawn_at, id limit 10 for update skip locked
+                """, UUID.class).getResultList();
+        return rows.stream().map(UUID.class::cast).toList();
+    }
+
+    /** 이전 인증 주소까지 계정과 로그인 수단 양쪽으로 찾아 외래 키의 역순으로 삭제한다. */
+    @Override
+    public void erase(UUID member, Instant at) {
+        var row = em.find(AccountJpaEntity.class, member);
+        row.erase(at);
+        em.flush();
+        em.createNativeQuery("""
+                delete from auth_challenge where account_id=:id or identity_id in
+                (select id from auth_identity where account_id=:id)
+                """).setParameter("id", member).executeUpdate();
+        em.createNativeQuery("delete from auth_identity where account_id=:id")
+                .setParameter("id", member).executeUpdate();
+        em.createNativeQuery("delete from terms_acceptance where account_id=:id")
+                .setParameter("id", member).executeUpdate();
     }
 }

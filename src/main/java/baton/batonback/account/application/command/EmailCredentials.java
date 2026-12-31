@@ -3,6 +3,7 @@ package baton.batonback.account.application.command;
 import baton.batonback.account.application.port.LoginStore;
 import baton.batonback.account.domain.AccountErrorCode;
 import baton.batonback.account.domain.account.Account;
+import baton.batonback.account.domain.account.AccountStatus;
 import baton.batonback.account.domain.account.AccountRepository;
 import baton.batonback.account.domain.account.EmailAddress;
 import baton.batonback.account.domain.account.PasswordPolicy;
@@ -40,8 +41,10 @@ class EmailCredentials {
         logins.checkUnlocked(email.value());
         var account = accounts.lockByLoginEmail(email).orElse(null);
         logins.checkUnlocked(email.value());
-        String hash = account == null ? dummyHash : account.identity().passwordHash().value();
-        if (!encoder.matches(password, hash) || account == null) {
+        // 파기 전인 과거 탈퇴 계정도 미가입과 동일한 비용·실패 횟수·오류로 처리한다.
+        boolean unknown = account == null || account.status() == AccountStatus.WITHDRAWN;
+        String hash = unknown ? dummyHash : account.identity().passwordHash().value();
+        if (!encoder.matches(password, hash) || unknown) {
             logins.fail(email.value());
             throw new BusinessException(AccountErrorCode.AUTH_INVALID_CREDENTIALS);
         }

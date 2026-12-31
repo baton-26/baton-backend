@@ -1,6 +1,6 @@
 # 조건 변경 뒤 상대에게 다시 묻기
 
-[전체 목차](../README.md) · [현재 ERD · v3](https://www.erdcloud.com/d/Mpda2qQJioX3scryQ)
+[전체 목차](../README.md) · [현재 ERD · v3](https://www.erdcloud.com/d/DFQ3AJp5va8Kkfv8E)
 
 응답 기간 중 중요 조건이 바뀌면 현재 열려 있는 추천을 다시 대조합니다. 이미 끝난 조합은 재추천 규칙을 따릅니다.
 

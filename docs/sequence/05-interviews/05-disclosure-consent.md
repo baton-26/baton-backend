@@ -1,6 +1,6 @@
 # 양측이 정보 공개에 각각 동의하기
 
-[전체 목차](../README.md) · [현재 ERD · v3](https://www.erdcloud.com/d/Mpda2qQJioX3scryQ)
+[전체 목차](../README.md) · [현재 ERD · v3](https://www.erdcloud.com/d/DFQ3AJp5va8Kkfv8E)
 
 확정한 면접의 상대에게 정해진 묶음의 정보를 공개하는 데 원장과 강사가 각각 동의합니다. 항목을 고르는 기능은 없습니다. 가입 약관과 별개의 동의이며 운영자가 대신할 수 없습니다.
 
