@@ -7,6 +7,7 @@ cd "$(dirname "$0")/../.."
 files=(docker/compose.app.yml docker/compose.data.yml docker/init-local.sql nginx/nginx.conf
        scripts/prepare.sh scripts/runtime.sh scripts/deploy.sh scripts/migrations/verify.py
        scripts/bluegreen/bridge.sh scripts/bluegreen/routes.py scripts/bluegreen/compose.yml
+       scripts/bluegreen/jobs.yml scripts/bluegreen/backend.sh
        scripts/https/compose.yml scripts/https/nginx.conf scripts/https/site.sh
        scripts/https/certificate.sh scripts/https/probe.sh scripts/https/search.yml scripts/https/public.yml)
 git diff --quiet HEAD -- infra/scripts infra/nginx infra/docker || {

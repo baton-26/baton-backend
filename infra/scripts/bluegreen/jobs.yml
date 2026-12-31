@@ -1,0 +1,27 @@
+# 배포 잠금 안에서 만든 담당 디렉터리만 읽게 한다. 파일 교체가 즉시 보이도록 디렉터리를 연결한다.
+x-jobs: &jobs
+  - type: bind
+    source: ${BATON_JOBS_DIR:?}
+    target: /run/baton-jobs
+    read_only: true
+    bind:
+      create_host_path: false
+
+x-candidate: &candidate
+  extends: {file: ./compose.app.yml, service: backend}
+  profiles: [slots]
+  volumes: *jobs
+
+services:
+  backend:
+    volumes: *jobs
+    environment:
+      BATON_SCHEDULER_SLOT: backend
+  backend-blue:
+    <<: *candidate
+    environment:
+      BATON_SCHEDULER_SLOT: backend-blue
+  backend-green:
+    <<: *candidate
+    environment:
+      BATON_SCHEDULER_SLOT: backend-green

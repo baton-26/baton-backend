@@ -1,4 +1,6 @@
 """Nginx와 Docker를 호출하지 않고 상태 전이와 중단 시 안전 조건을 검증한다."""
+from contextlib import redirect_stdout
+import io
 import json
 import tempfile
 import unittest
@@ -16,6 +18,8 @@ class RouteTest(unittest.TestCase):
         self.addCleanup(root.cleanup)
         self.router = routes.Routes(root.name, "local-test", "test.invalid")
         self.router.peers.parent.mkdir(parents=True)
+        self.router.prepare_jobs()
+        self.router.check_worker = Mock(return_value="worker")
         self.router.config.write_text(routes.nginx_config())
         self.old = {name: dict(service=name, sha="a"*40) for name in routes.APPS}
         previous = {name: dict(service=name, sha="b"*40) for name in routes.APPS}
@@ -27,7 +31,8 @@ class RouteTest(unittest.TestCase):
         self.router.live = Mock(return_value="backend frontend")
         self.router.reload = Mock()
 
-    def test_different_and_same_sha(self):
+    @patch.object(routes, "docker", return_value="idle")
+    def test_different_and_same_sha(self, _docker):
         """재실행 시에도 마지막 다른 SHA와 다른 앱의 이력을 잃지 않는다."""
         for color in ("blue", "green"):
             self.router.begin("backend", "backend-" + color, "c"*40)
@@ -37,7 +42,60 @@ class RouteTest(unittest.TestCase):
             self.assertEqual(self.old["backend"], state["previous"]["backend"])
             self.assertEqual(self.old["frontend"], state["active"]["frontend"])
             self.assertEqual("backend-" + color, state["active"]["backend"]["service"])
+            self.assertEqual("backend-" + color, self.router.read_owner())
             self.assertEqual("ready", state["phase"])
+
+    def test_worker_drains_before_handover(self):
+        """기존 작업이 남아 있는 동안 두 앱 모두 새 실행을 시작하지 못한다."""
+        self.router.begin("backend", "backend-blue", "c"*40)
+        self.router.switch()
+        with patch.object(routes, "docker", side_effect=["busy", "idle"]), \
+                patch.object(routes.time, "sleep") as sleep:
+            sleep.side_effect = lambda _: self.assertEqual("paused-backend", self.router.read_owner())
+            self.router.confirm()
+        sleep.assert_called_once()
+        self.assertEqual("backend-blue", self.router.read_owner())
+
+    def test_timeout_and_interrupted_commit(self):
+        """대기 초과와 담당 교체 직후 중단은 모두 마지막 정상 앱으로 복귀한다."""
+        self.router.begin("backend", "backend-blue", "c"*40)
+        self.router.switch()
+        with patch.object(routes, "docker", return_value="busy"), patch.object(routes.time, "sleep"), \
+                self.assertRaises(ValueError):
+            self.router.confirm()
+        self.assertEqual("paused-backend", self.router.read_owner())
+        self.router.recover()
+        self.assertEqual("backend", self.router.read_owner())
+        self.router.begin("backend", "backend-blue", "c"*40)
+        self.router.switch()
+        with patch.object(routes, "docker", return_value="idle"):
+            with patch.object(self.router, "save", side_effect=OSError), self.assertRaises(OSError):
+                self.router.confirm()
+            self.assertEqual("backend-blue", self.router.read_owner())
+            self.router.recover()
+        self.assertEqual("backend", self.router.read_owner())
+        self.assertEqual(self.old, self.router.read()["active"])
+
+    def test_backend_blocks_a_third_container(self):
+        """기존 서비스도 남은 슬롯으로 센다. 비어 있는 반대편 색만 보고 기동하지 않는다."""
+        state = self.router.read()
+        state["active"]["backend"]["service"] = "backend-blue"
+        self.router.save(state)
+        self.router.owner.write_text("backend-blue")
+        with patch.object(routes, "docker", return_value="legacy"), self.assertRaises(ValueError):
+            self.router.backend()
+        with patch.object(routes, "docker", return_value=""), redirect_stdout(io.StringIO()) as pair:
+            self.router.backend()
+        self.assertEqual("backend-blue backend-green", pair.getvalue().strip())
+
+    def test_wrong_worker_blocks_candidate(self):
+        """설정이 사라지거나 담당이 다르면 새 후보를 실행하지 않는다."""
+        self.router.owner.write_text("backend-green")
+        with self.assertRaises(ValueError):
+            self.router.backend()
+        self.router.owner.unlink()
+        with self.assertRaises(ValueError):
+            self.router.backend()
 
     def test_invalid_targets_and_damaged_state(self):
         """서비스·SHA·단계·상태 형식이 맞지 않으면 설정을 만들지 않는다."""

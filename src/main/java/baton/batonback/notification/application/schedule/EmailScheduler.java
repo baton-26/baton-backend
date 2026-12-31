@@ -2,6 +2,7 @@ package baton.batonback.notification.application.schedule;
 
 import baton.batonback.notification.application.command.EmailDispatch;
 import baton.batonback.notification.application.command.EmailTransactions;
+import baton.batonback.platform.ScheduledWork;
 import java.time.Instant;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
@@ -20,13 +21,15 @@ import org.springframework.stereotype.Component;
 @ConditionalOnProperty(name = {"baton.ses.enabled", "baton.notification.email.enabled"}, havingValue = "true")
 class EmailScheduler {
 
+    private final ScheduledWork scheduledWork;
     private final EmailDispatch dispatch;
     private final TaskExecutor executor;
     private final Instant since;
 
     /** 운영자 재예약과 동일한 가동 기준을 사용한다. */
     EmailScheduler(EmailDispatch dispatch, @Qualifier("notificationMailExecutor") TaskExecutor executor,
-                   EmailTransactions.Activation activation) {
+                   EmailTransactions.Activation activation, ScheduledWork scheduledWork) {
+        this.scheduledWork = scheduledWork;
         this.dispatch = dispatch;
         this.executor = executor;
         this.since = activation.since();
@@ -56,7 +59,7 @@ class EmailScheduler {
     @Scheduled(fixedDelayString = "${baton.notification.email.delay:PT15S}")
     public void poll() {
         try {
-            executor.execute(() -> dispatch.run(since, 20));
+            executor.execute(() -> scheduledWork.run(() -> dispatch.run(since, 20)));
         } catch (TaskRejectedException busy) {
             // 작업자 한 개가 이미 사용 중이거나 서버가 종료 중이다.
         }

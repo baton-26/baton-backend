@@ -122,7 +122,11 @@ def validate(state):
 
 def docker(*args, headers=False):
     """Docker의 필요한 필드만 조회한다. 앱 응답 본문이나 환경변수는 수집하지 않는다."""
-    result = subprocess.run(["docker", *args], capture_output=True, timeout=10, check=True)
+    result = subprocess.run(["docker", *args], capture_output=True, timeout=10)
+    if result.returncode:
+        # 인수와 표준 오류에는 식별 정보가 들어갈 수 있어 고정 명령의 이름만 전달한다.
+        operation = args[2] if args[0] == "exec" else args[0]
+        raise ValueError(f"Docker {operation} 실패 (종료 {result.returncode})")
     return (result.stderr if headers else result.stdout).decode().strip()
 
 
@@ -135,6 +139,7 @@ class Routes:
         self.project = project
         self.registry = registry
         self.state = self.home / "state/bluegreen.json"
+        self.owner = self.home / "state/jobs/owner"
         self.root = self.home / "state/routes"
         self.config = self.root / "nginx.conf"
         self.peers = self.root / "peers/active.conf"
@@ -201,8 +206,68 @@ class Routes:
 
     def probe(self):
         """실제 대표 주소의 TLS·검색 인증·보호된 API 검사를 그대로 쓴다."""
-        subprocess.run(["bash", SCRIPTS / "https/probe.sh", "all",
-                        self.home / "state/google-site-verification"], check=True, timeout=100)
+        result = subprocess.run(["bash", SCRIPTS / "https/probe.sh", "all",
+                                 self.home / "state/google-site-verification"], stdout=sys.stderr, timeout=100)
+        require(result.returncode == 0, f"HTTPS 검사 실패 (종료 {result.returncode})")
+
+    def prepare_jobs(self):
+        """최초 단일 서비스에만 작업을 허용한다. 이미 존재하는 인계 정보는 덮어쓰지 않는다."""
+        require(not self.state.exists() and not self.state.is_symlink(), "이미 이전한 서버입니다.")
+        self.owner.parent.mkdir()
+        self.owner.parent.chmod(0o755)
+        atomic(self.owner, "backend\n", 0o644)
+
+    def read_owner(self):
+        """후보가 작업할 수 없는 경우와 담당 설정 자체가 손상된 경우를 구분한다."""
+        require(self.owner.is_file() and not self.owner.is_symlink()
+                and not self.owner.parent.is_symlink(), "정기 작업 담당 파일을 확인하세요.")
+        return self.owner.read_text().strip()
+
+    def check_worker(self, service, owner):
+        """실행 중인 JVM의 슬롯과 읽기 전용 공유 디렉터리에서 보는 담당이 일치해야 한다."""
+        worker = self.container(service)
+        result = docker("exec", worker, "sh", "-ec",
+                        'cat /tmp/baton-jobs-ready; echo; cat /run/baton-jobs/owner')
+        require(result.splitlines() == [service, owner], "정기 작업 담당 또는 앱 버전 불일치")
+        return worker
+
+    def handover(self, old, new):
+        """담당 교체 중 새 작업은 양쪽 모두 막고, 기존 실행이 모두 반환한 뒤에만 재개한다."""
+        owner = self.read_owner()
+        require(owner in (old, new, "paused-" + old, "paused-" + new), "정기 작업 담당 불일치")
+        self.check_worker(new, owner)
+        if owner == new:
+            return
+        if owner != "paused-" + new:
+            self.check_worker(old, owner)
+            atomic(self.owner, "paused-" + old + "\n", 0o644)
+            worker = self.check_worker(old, "paused-" + old)
+            # 작업 시작 표시를 먼저 만들고 담당 파일을 읽으므로 idle 확인 뒤 진입하는 작업은 건너뛴다.
+            for _ in range(60):
+                signal = docker("exec", worker, "sh", "-ec",
+                                'if [ -e /tmp/baton-jobs-busy ]; then echo busy; else echo idle; fi')
+                if signal == "idle":
+                    break
+                require(signal == "busy", "정기 작업 상태를 확인하세요.")
+                time.sleep(0.5)
+            else:
+                raise ValueError("실행 중인 정기 작업이 있어 인계를 멈췄습니다.")
+        # 인계 도중 중단돼 원래 담당에게 복귀하는 경우에는 다른 쪽이 시작된 적이 없다.
+        atomic(self.owner, new + "\n", 0o644)
+        self.check_worker(new, new)
+
+    def backend(self):
+        """기존 서비스와 비활성 슬롯을 잠금 안에서 결정한다. 사용 중인 슬롯은 재생성하지 않는다."""
+        active = self.ready()["active"]["backend"]["service"]
+        candidate = "backend-green" if active == "backend-blue" else "backend-blue"
+        # 최초 이전 직후에는 backend도 이전 버전이다. 세 번째 컨테이너를 띄우지 않는다.
+        for service in ("backend", "backend-blue", "backend-green"):
+            if service == active:
+                continue
+            existing = docker("ps", "-aq", "--filter", "label=com.docker.compose.project=" + self.project,
+                              "--filter", "label=com.docker.compose.service=" + service)
+            require(not existing, "이전 슬롯이 남아 있습니다. 진행 중인 요청과 정리 여부를 확인하세요.")
+        print(active, candidate)
 
     def prepare(self):
         """원래 컨테이너와 두 SHA 이력을 확인한 뒤 프록시 교체 전에 복구 지점을 남긴다."""
@@ -216,6 +281,8 @@ class Routes:
             previous[app] = None if old == "-" else dict(service=app, sha=old)
         state = dict(phase="installing", active=active, previous=previous, pending=None)
         validate(state)
+        require(self.read_owner() == "backend", "기존 백엔드가 담당해야 합니다.")
+        self.check_worker("backend", "backend")
         self.endpoints(active)
         self.legacy_proxy()
         self.probe()
@@ -262,6 +329,9 @@ class Routes:
         state = self.read()
         require(state["phase"] == "ready", "미완료 전환이 있습니다.")
         self.verify(state["active"])
+        active = state["active"]["backend"]["service"]
+        require(self.read_owner() == active, "정기 작업 담당 불일치")
+        self.check_worker(active, active)
         return state
 
     def certificate(self):
@@ -277,6 +347,8 @@ class Routes:
         pending = {app: dict(service=service, sha=sha)}
         change = dict(state, phase="switching", pending=pending)
         validate(change)
+        if app == "backend":
+            self.check_worker(service, state["active"]["backend"]["service"])
         self.endpoints(state["active"] | pending)
         self.save(change)
 
@@ -302,6 +374,7 @@ class Routes:
         require(state["phase"] in ("installing", "switching"), "확정할 작업이 없습니다.")
         target = state["active"] | (state["pending"] or {})
         self.verify(target)
+        self.handover(state["active"]["backend"]["service"], target["backend"]["service"])
         for app, old in state["active"].items():
             if old["sha"] != target[app]["sha"]:
                 state["previous"][app] = old
@@ -320,6 +393,7 @@ class Routes:
         # 신호 직후 이전 worker가 잠시 응답할 수 있으므로 확정된 쌍을 다시 읽힌다.
         self.reload(active)
         self.verify(active)
+        self.handover(target["backend"]["service"], active["backend"]["service"])
         self.save(dict(state, phase="ready", pending=None))
 
     def status(self):
@@ -336,7 +410,8 @@ def main(home, project, registry, command, *args):
     if command == "begin" and len(args) == 3:
         routes.begin(*args)
         return
-    actions = {"prepare": routes.prepare, "confirm": routes.confirm, "ready": routes.ready,
+    actions = {"jobs": routes.prepare_jobs, "backend": routes.backend,
+               "prepare": routes.prepare, "confirm": routes.confirm, "ready": routes.ready,
                "certificate": routes.certificate, "switch": routes.switch, "recover": routes.recover,
                "restore": routes.restore, "restored": routes.restored, "status": routes.status}
     require(not args and command in actions, "알 수 없는 전환 명령입니다.")
@@ -348,5 +423,6 @@ if __name__ == "__main__":
         main(*sys.argv[1:])
     except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as error:
         # Docker·인증서·응답 원문은 출력하지 않는다.
-        print("연결 상태 확인 실패", error if type(error) is ValueError else type(error).__name__, file=sys.stderr)
+        phase = sys.argv[4] if len(sys.argv) > 4 and sys.argv[4] in ("switch", "confirm", "recover") else "check"
+        print("연결 상태 확인 실패", phase, error if type(error) is ValueError else type(error).__name__, file=sys.stderr)
         sys.exit(1)

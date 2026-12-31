@@ -27,11 +27,6 @@ services:
         bind:
           create_host_path: false
 
-  backend-blue:
-    extends: {file: ./compose.app.yml, service: backend}
-    profiles: [slots]
-  backend-green:
-    extends: {file: ./compose.app.yml, service: backend}
-    profiles: [slots]
+  # 백엔드 슬롯은 정기 작업 인계 설정(jobs.yml)과 함께만 정의한다.
   frontend-blue: *frontend
   frontend-green: *frontend
