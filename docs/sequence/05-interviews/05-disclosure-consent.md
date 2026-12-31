@@ -16,6 +16,8 @@
 3. 당사자가 확인한 안내문·공개 항목·계정 정보 버전·학원 정보 버전·일정이 최신 값과 일치할 때 그 사람 측의 동의를 저장합니다. 변경된 값을 사용자가 확인한 것처럼 몰래 대체하지 않습니다.
 4. 양측 동의가 모두 현재 일정·정보에 유효해야 공개 가능합니다. 동의 감사와 공개 가능 전환, 양쪽의 서비스 알림을 같은 트랜잭션에 저장합니다. 상대 원문을 반환하는 열람 기능은 7-6에서 별도로 다룹니다.
 
+v2 안내문으로 전환할 때 아직 종료되지 않은 v1 동의만 `NOTICE_CHANGED`로 종료합니다. 이미 종료한 동의의 시각과 사유, 기존 v2 동의는 유지합니다. v1 동의자는 동의 가능한 면접에서 새 미리보기와 안내를 확인하고 다시 동의합니다. 이전 미리보기를 그대로 제출하면 `revision`이 달라져 `409`가 반환됩니다.
+
 **관련 테이블:** `disclosure_consent`, `match_case`, `interview`, `interview_slot`, `account`, `academy`, `account_block`, `account_sanction`, `instructor_excluded_academy`, `audit_event`, `notification`.
 
 **유지할 제약:** 현재 동의는 `(case_id, side) WHERE ended_at IS NULL`로 한 사람 측에 한 건만 둡니다. 같은 요청의 중복 동의는 중복 행을 만들지 않습니다. 면접 회차는 동의한 후보 일정과 현재 `interview.schedule_version`을 함께 대조해 확인합니다.
