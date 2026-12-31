@@ -21,6 +21,13 @@ prepare_slot_images() {
     last=$(openssl rand -hex 20)
     second=$(openssl rand -hex 20)
     local service image sha
+    if [[ -n ${2:-} ]]; then
+        local label='{{index .Config.Labels "org.opencontainers.image.revision"}}'
+        first=$(docker image inspect --format "$label" "$BATON_FRONTEND_IMAGE")
+        second=$(docker image inspect --format "$label" "$2")
+        [[ $first =~ ^[a-f0-9]{40}$ && $second =~ ^[a-f0-9]{40}$ && $first != "$second" ]] ||
+            { echo '서로 다른 SHA로 만든 프론트 이미지가 필요합니다.' >&2; return 1; }
+    fi
     if [[ -n ${1:-} ]]; then
         # 후보를 지정했다면 실행 파일이 실제로 다른 두 로컬 이미지를 비교한다.
         local previous next
@@ -33,6 +40,7 @@ prepare_slot_images() {
         if [[ $service == frontend ]]; then image=$BATON_FRONTEND_IMAGE; fi
         for sha in "$first" "$second"; do
             if [[ $service == backend && $sha == "$second" && -n ${1:-} ]]; then image=$1; fi
+            if [[ $service == frontend && $sha == "$second" && -n ${2:-} ]]; then image=$2; fi
             docker tag "$image" "$registry/baton-$service:$sha"
             slot_images+=("$registry/baton-$service:$sha")
         done
@@ -143,8 +151,9 @@ check_bluegreen() {
     slot_app --profile slots config --format json | jq -e '.services |
         . as $s | ["backend-blue","backend-green","frontend-blue","frontend-green"] |
         all(.[]; . as $name | split("-")[0] as $app |
-            ($s[$name].environment | del(.BATON_SCHEDULER_SLOT)) ==
+            ($s[$name].environment | del(.BATON_SCHEDULER_SLOT, .BATON_BOARD_API_ORIGIN)) ==
                 ($s[$app].environment | del(.BATON_SCHEDULER_SLOT)) and
+            ($app != "frontend" or $s[$name].environment.BATON_BOARD_API_ORIGIN == "http://nginx:8084") and
             ($app != "backend" or $s[$name].environment.BATON_SCHEDULER_SLOT == $name) and
             $s[$name].networks == $s[$app].networks and
             $s[$name].ports == null)' >/dev/null

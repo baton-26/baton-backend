@@ -1,5 +1,5 @@
 #!/bin/bash
-# 최초 Nginx 이전과 원복만 담당한다. 앱 배포용 SSM 문서에서 실행하지 않는다.
+# 관리자용 최초 Nginx 이전, 원복, 직전 프론트 정리와 중단 복구를 담당한다.
 set -euo pipefail
 umask 077
 
@@ -44,6 +44,7 @@ recover_proxy() {
             phase=$(route_state status) || return 1
             if [[ $phase == draining ]]; then route_state cleanup; else [[ $phase == ready ]]; fi
             ;;
+        detaching) route_state retire ;;
         draining) route_state resume ;;
         ready) route_state ready ;;
         *) return 1 ;;
@@ -52,7 +53,7 @@ recover_proxy() {
 
 # 초기 담당 설정과 프록시 이전에는 기존 도구와 같은 서버·디스크 검증을 거친다.
 main_bridge() {
-    [[ $# == 1 && $1 =~ ^(jobs|install|restore|recover|check)$ ]] || return 2
+    [[ $# == 1 && $1 =~ ^(jobs|install|restore|recover|check|retire)$ ]] || return 2
     export PATH=/usr/local/bin:/usr/bin:/bin:/snap/bin
     home=/opt/baton
     bundle=$(cd "$(dirname "$0")/../.." && pwd -P)
@@ -64,6 +65,7 @@ main_bridge() {
         jobs) require_legacy_routes && route_state jobs ;;
         install) install_proxy ;;
         restore) restore_proxy ;;
+        retire) route_state retire ;;
         recover) recover_proxy ;;
         check) route_state ready ;;
     esac

@@ -80,6 +80,7 @@ class RouteTest(unittest.TestCase):
         """기존 서비스도 남은 슬롯으로 센다. 비어 있는 반대편 색만 보고 기동하지 않는다."""
         state = self.router.read()
         state["active"]["backend"]["service"] = "backend-blue"
+        state["active"]["frontend"]["service"] = "frontend-blue"
         self.router.save(state)
         self.router.owner.write_text("backend-blue")
         with patch.object(routes, "docker", return_value="legacy"), self.assertRaises(ValueError):
@@ -305,6 +306,86 @@ class RouteTest(unittest.TestCase):
             self.router.cleanup()
         docker.assert_called_once_with("stop", "--timeout", "-1", ids["backend"], timeout=45)
         self.assertEqual("draining", self.router.read()["phase"])
+
+    def prepare_web(self, sha="c"*40):
+        """관리형 프론트 후보와 기존 앱을 실제처럼 서로 다른 ID에 연결한다."""
+        ids = {"nginx": "1"*64, "frontend": "2"*64, "frontend-blue": "3"*64}
+        self.router.container.side_effect = ids.__getitem__
+        self.router.check_web = Mock()
+        self.router.workers = Mock(return_value={11: False})
+        self.router.handover = Mock()
+        self.router.reload.side_effect = lambda pair: self.router.peers.write_text(routes.upstreams(pair))
+        self.router.stage("frontend-blue", sha)
+        self.router.switch()
+        self.router.live.return_value = "backend frontend-blue"
+        return ids
+
+    def test_legacy_board_requires_conversion(self):
+        """최초 백엔드 주소에 의존하는 프론트를 남긴 채 백엔드를 제거할 수 없다."""
+        with patch.object(routes, "docker", return_value="undefined"), self.assertRaises(ValueError):
+            self.router.backend()
+        with patch.object(routes, "docker", return_value="undefined"), self.assertRaises(ValueError):
+            self.router.frontend()
+
+    def test_web_keeps_only_previous_release(self):
+        """등록된 SHA만 이전 upstream을 참조하며 일반 문서와 API는 현재 앱으로 간다."""
+        ids = self.prepare_web()
+        self.router.confirm()
+        state = self.router.read()
+        self.assertEqual("ready", state["phase"])
+        self.assertEqual(self.old["backend"], state["active"]["backend"])
+        self.assertEqual(self.old["frontend"], state["previous"]["frontend"])
+        old = state["active"]["frontend"]["compat"]
+        self.assertEqual(ids["frontend"], old["id"])
+        self.assertIn(f'"{old["sha"]}" prior_web;', self.router.peers.read_text())
+        self.assertIn("proxy_pass http://api;", self.router.config.read_text())
+        self.router.handover.assert_not_called()
+        with self.assertRaises(ValueError):
+            self.router.begin("frontend", "frontend-green", "e"*40)
+        old["service"] = "backend"
+        with self.assertRaises(ValueError):
+            self.router.save(state)
+
+    def test_same_build_skips_compatibility(self):
+        """최초 동일 SHA 전환은 원래 서비스만 정리하고 직전의 다른 SHA 이력을 유지한다."""
+        self.prepare_web("a"*40)
+        self.router.confirm()
+        state = self.router.read()
+        self.assertEqual("draining", state["phase"])
+        self.assertEqual(self.old["frontend"], state["drain"]["retire"])
+        self.assertEqual("b"*40, state["previous"]["frontend"]["sha"])
+        self.assertNotIn("prior_web", self.router.peers.read_text())
+        self.router.handover.assert_not_called()
+
+    def test_web_failure_discards_only_candidate(self):
+        """잘못된 후보를 기존 서비스의 정리 대상으로 바꾸지 않는다."""
+        self.prepare_web()
+        self.router.recover()
+        state = self.router.read()
+        self.assertEqual(self.old, state["active"])
+        self.assertEqual({"service": "frontend-blue", "sha": "c"*40}, state["drain"]["retire"])
+        self.assertNotIn("prior_web", self.router.peers.read_text())
+        self.router.handover.assert_not_called()
+
+    def test_retire_can_resume_after_reload(self):
+        """분리 직후 중단되면 같은 앱과 프록시를 확인한 후 worker 대기를 처음부터 다시 한다."""
+        ids = self.prepare_web()
+        self.router.confirm()
+        self.router.retired_container = Mock(return_value=None)
+        self.router.verify.side_effect = ValueError("interrupted")
+        with self.assertRaises(ValueError):
+            self.router.retire()
+        self.assertEqual("detaching", self.router.read()["phase"])
+        self.assertNotIn("prior_web", self.router.peers.read_text())
+        self.router.verify.side_effect = None
+        ids["frontend-blue"] = "4"*64
+        with self.assertRaises(ValueError):
+            self.router.retire()
+        ids["frontend-blue"] = "3"*64
+        self.router.workers.side_effect = [{13: False}, {14: False}]
+        self.router.retire()
+        self.assertEqual("ready", self.router.read()["phase"])
+        self.assertNotIn("compat", self.router.read()["active"]["frontend"])
 
     def test_directory_mount_preserves_base_config(self):
         """연결 파일만 새 inode로 교체하고 HTTPS 보안 설정과 기존 마운트는 유지한다."""

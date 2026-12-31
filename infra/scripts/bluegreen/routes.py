@@ -53,10 +53,51 @@ def sync_directory(directory):
 
 
 def nginx_config():
-    """기존 HTTPS 정책은 그대로 두고 명시한 두 upstream만 분리한다."""
+    """단일 배포 설정은 건드리지 않고 전환용 프록시에서만 두 웹 위치를 구분한다."""
     template = (SCRIPTS / "https/nginx.conf").read_text()
-    require(template.count(ORIGINAL) == 1, "HTTPS 원본의 연결 대상이 달라졌습니다.")
-    return template.replace(ORIGINAL, INCLUDE)
+    static = "location /_next/static/ {\n            proxy_pass http://web;"
+    page = "proxy_buffering off;\n            proxy_pass http://web;"
+    require(all(template.count(part) == 1 for part in (ORIGINAL, static, page)),
+            "HTTPS 원본의 연결 대상이 달라졌습니다.")
+    return (template.replace(ORIGINAL, INCLUDE)
+            .replace(static, static.replace("http://web", "http://$asset_peer"))
+            .replace(page, "proxy_buffering off;\n            if ($stale_write) { return 409; }\n"
+                           "            proxy_pass http://$page_peer;"))
+
+
+def web_routes(version):
+    """브라우저가 보낸 주소를 해석하지 않는다. 검증된 직전 SHA에만 고정 upstream을 허용한다."""
+    retained = version.get("compat")
+    previous = assets = pages = writes = ""
+    if retained:
+        old = retained["service"]
+        sha = retained["sha"]
+        previous = f"""    upstream prior_web {{
+        zone {old.replace('-', '_')} 64k;
+        server {old}:3000 resolve;
+    }}
+"""
+        assets = f'        "{sha}" prior_web;'
+        # 새 문서·일반 GET과 Spring API가 브라우저의 이전 버전을 따라가지 않게 한다.
+        pages = f"""        "GET:{sha}:1:" prior_web;
+        ~^POST:{sha}:[^:]*:.+ prior_web;"""
+        writes = f'        "POST:{sha}" 0;'
+    # GET, 전체 SHA와 RSC 표시를 합친 키는 기본 64바이트 해시 버킷에 들어가지 않는다.
+    return f"""    map_hash_bucket_size 128;
+{previous}    map $arg_dpl $asset_peer {{
+        default web;
+{assets}
+    }}
+    map "$request_method:$http_x_deployment_id:$http_rsc:$http_next_action" $page_peer {{
+        default web;
+{pages}
+    }}
+    map "$request_method:$http_x_deployment_id" $stale_write {{
+        default 0;
+        "POST:{version['sha']}" 0;
+{writes}
+        ~^POST:.+ 1;
+    }}"""
 
 
 def names(pair):
@@ -67,6 +108,7 @@ def names(pair):
 def upstreams(pair):
     """두 앱을 한 파일로 게시한다. 이전 worker와 새 worker가 DNS 상태를 공유하지 않게 한다."""
     api, web = names(pair).split()
+    prior = "location = /prior { proxy_pass http://prior_web/; }" if "compat" in pair["frontend"] else ""
     return f"""    upstream web {{
         zone {web.replace('-', '_')} 64k;
         server {web}:3000 resolve;
@@ -74,6 +116,20 @@ def upstreams(pair):
     upstream api {{
         zone {api.replace('-', '_')} 64k;
         server {api}:8080 resolve;
+    }}
+{web_routes(pair['frontend'])}
+    # Next의 공고 공개 여부 확인만 내부망에서 받는다. 쿠키와 요청 본문은 전달하지 않는다.
+    server {{
+        listen 8084;
+        access_log off;
+        location ~ ^/api/v1/public-jobs/[0-9]+$ {{
+            limit_except GET {{ deny all; }}
+            proxy_pass_request_headers off;
+            proxy_pass_request_body off;
+            proxy_set_header Host www.baton26.kr;
+            proxy_pass http://api;
+        }}
+        location / {{ return 404; }}
     }}
     # 호스트에 공개하지 않는다. 새 연결의 실제 목적지는 응답 헤더로만 검사한다.
     server {{
@@ -87,13 +143,25 @@ def upstreams(pair):
         proxy_read_timeout 4s;
         location = /backend {{ proxy_pass http://api/actuator/health; }}
         location = /frontend {{ proxy_pass http://web/; }}
+        {prior}
     }}
 """
 
 
-def check_version(app, version):
+def check_version(app, version, *, allow_compat=False):
     """임의의 DNS 이름이나 설정 문법이 Nginx로 전달되지 않게 한다."""
-    require(isinstance(version, dict) and set(version) == {"service", "sha"}
+    fields = {"service", "sha"}
+    if allow_compat and app == "frontend" and isinstance(version, dict) and "compat" in version:
+        fields.add("compat")
+        old = version["compat"]
+        require(isinstance(old, dict) and set(old) == {"service", "sha", "id", "current", "proxy"},
+                "이전 프론트 기록 오류")
+        check_version(app, dict(service=old["service"], sha=old["sha"]))
+        ids = [old[key] for key in ("id", "current", "proxy")]
+        require(old["service"] != version["service"] and old["sha"] != version["sha"]
+                and len(set(ids)) == 3 and all(re.fullmatch("[a-f0-9]{64}", cid) for cid in ids),
+                "프론트 버전 또는 ID 중복")
+    require(isinstance(version, dict) and set(version) == fields
             and version["service"] in (app, app + "-blue", app + "-green")
             and re.fullmatch(SHA, version["sha"]), "잘못된 배포 버전입니다.")
 
@@ -105,12 +173,12 @@ def validate(state):
         fields.add("drain")
         check_drain(state)
     elif state["phase"] == "draining":
-        raise ValueError("정리할 백엔드 정보가 없습니다.")
+        raise ValueError("정리할 앱 정보가 없습니다.")
     require(set(state) == fields
-            and state["phase"] in ("installing", "ready", "switching", "restoring", "draining")
+            and state["phase"] in ("installing", "ready", "switching", "restoring", "draining", "detaching")
             and set(state["active"]) == set(state["previous"]) == set(APPS), "상태 파일 형식 오류")
     for app in APPS:
-        check_version(app, state["active"][app])
+        check_version(app, state["active"][app], allow_compat=True)
         if state["previous"][app] is not None:
             check_version(app, state["previous"][app])
     pending = state["pending"]
@@ -118,27 +186,46 @@ def validate(state):
         require(isinstance(pending, dict) and len(pending) == 1, "전환 대상을 확인하세요.")
         app, version = next(iter(pending.items()))
         require(app in APPS, "전환 대상 앱이 잘못되었습니다.")
-        check_version(app, version)
+        check_version(app, version, allow_compat=True)
+        require("compat" not in state["active"][app], "보관 중인 버전을 먼저 분리하세요.")
+        if "compat" in version:
+            old = version["compat"]
+            require("drain" in state and state["active"][app] == dict(service=old["service"], sha=old["sha"])
+                    and old["proxy"] == state["drain"]["proxy"]
+                    and old["id"] == state["drain"]["slots"][old["service"]]
+                    and old["current"] == state["drain"]["slots"][version["service"]],
+                    "전환 대상과 보존할 프론트가 다릅니다.")
         require(version["service"] != state["active"][app]["service"], "활성 슬롯은 변경할 수 없습니다.")
     else:
         require(pending is None, "미완료 전환이 있습니다.")
     if state["phase"] in ("installing", "restoring"):
-        require(names(state["active"]) == "backend frontend", "기존 두 서비스가 필요합니다.")
+        require(names(state["active"]) == "backend frontend" and "compat" not in state["active"]["frontend"],
+                "기존 두 서비스가 필요합니다.")
+    if state["phase"] == "detaching":
+        require("compat" in state["active"]["frontend"], "분리할 이전 프론트가 없습니다.")
+
+
+def drain_app(record):
+    """4단계의 백엔드 정리 기록도 서비스 이름으로 같은 방식으로 판별한다."""
+    return "frontend" if any(name.startswith("frontend") for name in record["slots"]) else "backend"
 
 
 def check_drain(state):
-    """배포 잠금 안에서 기록한 두 백엔드와 프록시만 자동 정리 대상으로 인정한다."""
+    """배포 잠금 안에서 기록한 한 앱의 두 슬롯과 프록시만 자동 정리 대상으로 인정한다."""
     record = state["drain"]
     require(isinstance(record, dict) and set(record) == {"proxy", "workers", "slots", "retire"},
             "정리 기록 형식 오류")
+    require(isinstance(record["slots"], dict), "슬롯 기록 오류")
+    app = drain_app(record)
     if state["phase"] == "switching":
-        require(record["retire"] is None and set(state["pending"]) == {"backend"}, "전환 대상 오류")
-        other = state["pending"]["backend"]
+        require(record["retire"] is None and set(state["pending"]) == {app}, "전환 대상 오류")
+        other = state["pending"][app]
     else:
         require(state["phase"] == "draining", "정리 단계 오류")
         other = record["retire"]
-    check_version("backend", other)
-    services = {state["active"]["backend"]["service"], other["service"]}
+    check_version(app, other, allow_compat=state["phase"] == "switching")
+    require(app != "frontend" or "compat" not in state["active"]["frontend"], "보존 중인 프론트 정리 금지")
+    services = {state["active"][app]["service"], other["service"]}
     slots = record["slots"]
     require(isinstance(slots, dict) and len(services) == 2 and set(slots) == services, "슬롯 구분 오류")
     ids = [record["proxy"], *slots.values()]
@@ -225,6 +312,12 @@ class Routes:
                 "저장한 경로와 설정 파일이 다릅니다.")
         proxy = self.container("nginx")
         endpoints = self.endpoints(pair)
+        retained = pair["frontend"].get("compat")
+        if retained:
+            require(proxy == retained["proxy"] and self.container(retained["service"]) == retained["id"]
+                    and self.container(pair["frontend"]["service"]) == retained["current"],
+                    "보존 중인 프론트 또는 프록시 교체")
+            endpoints["prior"] = self.endpoints(pair | {"frontend": retained})["frontend"]
         for attempt in range(12):
             try:
                 require(self.live(proxy) == names(pair), "활성 경로 불일치")
@@ -306,11 +399,33 @@ class Routes:
         self.check_worker(new, new)
 
     def backend(self):
-        """기존 서비스와 비활성 슬롯을 잠금 안에서 결정한다. 사용 중인 슬롯은 재생성하지 않는다."""
-        active = self.ready()["active"]["backend"]["service"]
-        candidate = "backend-green" if active == "backend-blue" else "backend-blue"
-        # 최초 이전 직후에는 backend도 이전 버전이다. 세 번째 컨테이너를 띄우지 않는다.
-        for service in ("backend", "backend-blue", "backend-green"):
+        """기존 backend 주소를 쓰는 프론트가 있으면 그 주소를 제거하지 않는다."""
+        pair = self.ready()["active"]
+        web = pair["frontend"]
+        if any(entry["service"] == "frontend" for entry in (web, web.get("compat", web))):
+            origin = docker("exec", self.container("frontend"), "node", "-p", "process.env.BATON_BOARD_API_ORIGIN")
+            require(origin == "http://nginx:8084", "먼저 같은 SHA의 프론트를 색상 슬롯으로 이전하세요.")
+        self.slots("backend", pair)
+
+    def frontend(self):
+        """기존 화면에 배포 버전이 있는지 확인한 뒤에만 이전 슬롯을 비운다."""
+        web = self.ready()["active"]["frontend"]
+        self.check_web(self.container(web["service"]), web["sha"])
+        if "compat" in web:
+            self.retire()
+        self.slots("frontend", self.ready()["active"])
+
+    def check_web(self, cid, sha):
+        """ECR 태그만 바꾼 구버전 이미지를 거부한다. 실제 Next 빌드 기록을 검사한다."""
+        actual = docker("exec", cid, "node", "-p",
+                        'require("./.next/required-server-files.json").config.deploymentId')
+        require(actual == sha, "실제 프론트 빌드와 배포 SHA가 다릅니다.")
+
+    def slots(self, app, pair):
+        """최초 서비스도 슬롯으로 센다. 이전 컨테이너가 남아 있으면 세 번째 앱을 만들지 않는다."""
+        active = pair[app]["service"]
+        candidate = app + ("-green" if active == app + "-blue" else "-blue")
+        for service in (app, app + "-blue", app + "-green"):
             if service == active:
                 continue
             existing = docker("ps", "-aq", "--filter", "label=com.docker.compose.project=" + self.project,
@@ -353,7 +468,7 @@ class Routes:
     def restore(self):
         """두 앱 모두 최초 서비스에서 처리 중일 때만 프록시 원복을 준비한다."""
         state = self.read()
-        require(state["phase"] not in ("switching", "draining"), "진행 중인 전환을 먼저 복구하세요.")
+        require(state["phase"] not in ("switching", "draining", "detaching"), "진행 중인 전환을 먼저 복구하세요.")
         require(names(state["active"]) == "backend frontend", "기존 앱 쌍을 먼저 복구하세요.")
         for app in APPS:
             sha, _ = (self.home / "state" / app).read_text().split()
@@ -405,7 +520,7 @@ class Routes:
 
     def stage(self, service, sha):
         """자동 배포에서만 두 컨테이너 ID를 고정한다. 수동 최초 이전용 슬롯은 자동 제거하지 않는다."""
-        self.begin("backend", service, sha, managed=True)
+        self.begin(service.split("-")[0], service, sha, managed=True)
 
     def snapshot(self, state):
         """전환과 복귀 각각의 reload 직전에 기존 요청을 처리할 수 있는 worker 세대를 기록한다."""
@@ -431,7 +546,11 @@ class Routes:
         active = state["active"]["backend"]["service"]
         require(self.container("nginx") == record["proxy"], "프록시 변경으로 정리 중단")
         self.verify(state["active"])
-        require(self.check_worker(active, active) == record["slots"][active], "활성 백엔드 교체로 정리 중단")
+        worker = self.check_worker(active, active)
+        app = drain_app(record)
+        service = state["active"][app]["service"]
+        current = worker if app == "backend" else self.container(service)
+        require(current == record["slots"][service], "활성 앱 교체로 정리 중단")
 
     def retired_container(self, record):
         """중단·재시작 뒤에도 지정된 프로젝트와 서비스, ID 및 SHA가 일치하는 한 개만 선택한다."""
@@ -442,7 +561,7 @@ class Routes:
         if not current:
             return None
         require(current == record["slots"][service], "정리 대상 컨테이너가 달라졌습니다.")
-        image = f"{self.registry}/baton-backend:" + version["sha"]
+        image = f"{self.registry}/baton-{drain_app(record)}:" + version["sha"]
         expected = docker("image", "inspect", "--format", "{{.Id}}", image)
         actual = docker("inspect", "--format", "{{.Config.Image}} {{.Image}}", current)
         require(actual == f"{image} {expected}", "정리 대상 이미지 불일치")
@@ -461,9 +580,9 @@ class Routes:
             # Docker의 기본 종료 제한은 초과 시 SIGKILL을 보낸다. 관측만 제한하고 강제 종료하지 않는다.
             docker("stop", "--timeout", "-1", retired, timeout=45)
             self.check_destination(state)
-            require(self.retired_container(record) == retired, "종료한 백엔드 확인 실패")
+            require(self.retired_container(record) == retired, "종료한 앱 확인 실패")
             docker("rm", retired)
-            require(self.retired_container(record) is None, "이전 백엔드 정리 확인 실패")
+            require(self.retired_container(record) is None, "이전 앱 정리 확인 실패")
         del state["drain"]
         self.save(dict(state, phase="ready"))
 
@@ -474,6 +593,33 @@ class Routes:
         self.check_destination(state)
         self.snapshot(state)
         self.reload(state["active"])
+        self.cleanup()
+
+    def retire(self):
+        """직전 프론트로 향하는 요청을 먼저 끊고 기존 worker가 끝나면 해당 ID만 정리한다."""
+        state = self.read()
+        active = state["active"]
+        web = active["frontend"]
+        require(state["phase"] in ("ready", "detaching") and "compat" in web, "분리할 버전을 확인하세요.")
+        old = web["compat"]
+        target = active | {"frontend": dict(service=web["service"], sha=web["sha"])}
+        proxy = self.container("nginx")
+        # reload 뒤 저장 직전에 중단된 경우에만 분리된 설정도 허용한다.
+        disk = self.peers.read_text()
+        require(proxy == old["proxy"] and self.container(web["service"]) == old["current"]
+                and self.config.read_text() == nginx_config() and self.live(proxy) == names(active)
+                and (disk == upstreams(active) or state["phase"] == "detaching" and disk == upstreams(target)),
+                "프론트 분리 전 경로 또는 ID 불일치")
+        self.endpoints(target)
+        backend = active["backend"]["service"]
+        self.check_worker(backend, backend)
+        record = dict(proxy=proxy, slots={old["service"]: old["id"], web["service"]: old["current"]},
+                      workers=sorted(self.workers(proxy)), retire=dict(service=old["service"], sha=old["sha"]))
+        self.retired_container(record)
+        self.save(dict(state, phase="detaching"))
+        self.reload(target)
+        self.verify(target)
+        self.save(dict(state, phase="draining", active=target, drain=record))
         self.cleanup()
 
     def finish(self, state, active, retired):
@@ -490,13 +636,20 @@ class Routes:
         pending = {app: dict(service=service, sha=sha)}
         change = dict(state, phase="switching", pending=pending)
         validate(change)
+        current = state["active"][app]
+        old = current["service"]
         if app == "backend":
-            old = state["active"]["backend"]["service"]
-            worker = self.check_worker(service, old)
-            if managed:
-                proxy = self.container("nginx")
-                change["drain"] = dict(proxy=proxy, workers=[], retire=None,
-                                       slots={old: self.container(old), service: worker})
+            candidate = self.check_worker(service, old)
+        if managed:
+            proxy = self.container("nginx")
+            prior = self.container(old)
+            if app == "frontend":
+                candidate = self.container(service)
+                self.check_web(prior, current["sha"])
+                self.check_web(candidate, sha)
+                if current["sha"] != sha:
+                    pending[app]["compat"] = dict(current, id=prior, current=candidate, proxy=proxy)
+            change["drain"] = dict(proxy=proxy, workers=[], retire=None, slots={old: prior, service: candidate})
         self.endpoints(state["active"] | pending)
         self.save(change)
 
@@ -532,11 +685,19 @@ class Routes:
             require(record["workers"] and self.container("nginx") == record["proxy"]
                     and all(self.container(service) == cid for service, cid in record["slots"].items()),
                     "전환 중 컨테이너 변경 또는 worker 기록 누락")
-        self.handover(state["active"]["backend"]["service"], target["backend"]["service"])
-        for app, old in state["active"].items():
-            if old["sha"] != target[app]["sha"]:
-                state["previous"][app] = old
-        self.finish(state, target, state["active"]["backend"])
+        app = next(iter(state["pending"] or {"backend": None}))
+        old = state["active"][app]
+        if app == "backend":
+            self.handover(old["service"], target[app]["service"])
+        else:
+            backend = target["backend"]["service"]
+            self.check_worker(backend, backend)
+        if old["sha"] != target[app]["sha"]:
+            state["previous"][app] = old
+        # 새 SHA 전환에 성공했을 때만 직전 화면용 슬롯을 유지한다.
+        if "compat" in target[app]:
+            del state["drain"]
+        self.finish(state, target, old)
 
     def recover(self):
         """미확정 전환은 마지막 정상 쌍으로 복구한다. 다른 경로를 발견하면 누구도 종료하지 않는다."""
@@ -553,8 +714,13 @@ class Routes:
             self.snapshot(state)
         self.reload(active)
         self.verify(active)
-        self.handover(target["backend"]["service"], active["backend"]["service"])
-        self.finish(state, active, target["backend"])
+        app = next(iter(state["pending"]))
+        if app == "backend":
+            self.handover(target[app]["service"], active[app]["service"])
+        else:
+            backend = active["backend"]["service"]
+            self.check_worker(backend, backend)
+        self.finish(state, active, dict(service=target[app]["service"], sha=target[app]["sha"]))
 
     def status(self):
         """복구 방법을 고를 때 필요한 단계만 출력한다."""
@@ -574,6 +740,7 @@ def main(home, project, registry, command, *args):
         routes.stage(*args)
         return
     actions = {"jobs": routes.prepare_jobs, "backend": routes.backend,
+               "frontend": routes.frontend, "retire": routes.retire,
                "cleanup": routes.cleanup, "resume": routes.resume,
                "prepare": routes.prepare, "confirm": routes.confirm, "ready": routes.ready,
                "certificate": routes.certificate, "switch": routes.switch, "recover": routes.recover,

@@ -162,9 +162,8 @@ rollout() {
         }
     fi
     if [[ -e "$state/bluegreen.json" || -L "$state/bluegreen.json" ]]; then
-        [[ "$service" == backend ]] || return 1
-        source "$bundle/scripts/bluegreen/backend.sh"
-        rollout_backend "$sha"
+        source "$bundle/scripts/bluegreen/rollout.sh"
+        rollout_slot "$service" "$sha"
         return $?
     fi
     if [[ -f "$file" ]]; then
@@ -209,7 +208,7 @@ main() {
     # shellcheck source=runtime.sh
     source "$bundle/scripts/runtime.sh"
     lock_deployment 360
-    if [[ $1 != backend || ! -f $state/bluegreen.json || -L $state/bluegreen.json ]]; then
+    if [[ ! -f $state/bluegreen.json || -L $state/bluegreen.json ]]; then
         require_legacy_routes
     fi
     [[ "$bundle" == "$(readlink -f "$home/current")" ]]
