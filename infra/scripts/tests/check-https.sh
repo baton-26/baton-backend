@@ -53,6 +53,7 @@ export BATON_JWT_PRIVATE_KEY
 
 paused_redis=
 session_sampler=
+holding_pid=
 # 외부 환경에 같은 이름이 있어도 이 실행에서 직접 붙인 태그만 정리한다.
 unset slot_images
 slot_images=()
@@ -60,6 +61,10 @@ slot_images=()
 cleanup() {
     # 설정 렌더링 검사 도중 중단돼도 공개 포트 표시가 정리를 막지 않게 한다.
     if [[ $root =~ ^/(tmp|data)/baton-https[.][a-zA-Z0-9]{8}$ ]]; then rm -f "$root/enable-public-web"; fi
+    if [[ -n $holding_pid ]]; then
+        kill "$holding_pid" 2>/dev/null || true
+        wait "$holding_pid" || true
+    fi
     if [[ -n $session_sampler && $root =~ ^/tmp/baton-https[.][a-zA-Z0-9]{8}$ ]]; then
         rm -f "$root/sampling"
         wait "$session_sampler" || true
@@ -85,7 +90,8 @@ chmod 0755 "$root/postgres"
 echo local-https-verify-google-123456 > "$root/state/google-site-verification"
 echo local-https-verify-naver-123456 > "$root/state/naver-site-verification"
 openssl req -new -newkey rsa:2048 -nodes -x509 -days 2 -subj '/CN=Baton Test CA' \
-    -addext basicConstraints=critical,CA:TRUE -keyout "$root/ca.key" -out "$root/ca.crt" 2>/dev/null
+    -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign,cRLSign \
+    -addext subjectKeyIdentifier=hash -keyout "$root/ca.key" -out "$root/ca.crt" 2>/dev/null
 
 # 두 주소를 인증하는 단기 서버 키를 만든다. 외부에서 읽을 수 없는 임시 루트 안에서만 사용한다.
 test_pair() {
@@ -95,7 +101,8 @@ test_pair() {
         -keyout "$folder/privkey.pem" -out "$root/server.csr" 2>/dev/null
     openssl x509 -req -in "$root/server.csr" -CA "$root/ca.crt" -CAkey "$root/ca.key" \
         -set_serial "$2" -days 1 -out "$folder/fullchain.pem" \
-        -extfile <(echo 'subjectAltName=DNS:baton26.kr,DNS:www.baton26.kr,DNS:load.baton.invalid') 2>/dev/null
+        -extfile <(printf '%s\n' 'subjectAltName=DNS:baton26.kr,DNS:www.baton26.kr,DNS:load.baton.invalid' \
+            'authorityKeyIdentifier=keyid,issuer') 2>/dev/null
     cat "$folder/fullchain.pem" "$folder/privkey.pem" > "$root/$1.pem"
     chmod 644 "$root/$1.pem"
 }

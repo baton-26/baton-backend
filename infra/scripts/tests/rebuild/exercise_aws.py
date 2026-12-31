@@ -70,7 +70,8 @@ def upload():
         "infra/terraform/prod": ["prepare-new-disk.sh"],
     }
     output = io.BytesIO()
-    with tarfile.open(mode="w:gz", fileobj=output) as tar:
+    # 허용 목록은 짧은 ASCII 경로다. 파일마다 붙는 PAX 정밀 시각 헤더를 생략해 전달 한도를 지킨다.
+    with tarfile.open(mode="w:gz", fileobj=output, format=tarfile.USTAR_FORMAT) as tar:
         for folder, names in files.items():
             for name in names:
                 path = ROOT / folder / name

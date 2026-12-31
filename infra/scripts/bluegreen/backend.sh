@@ -28,14 +28,15 @@ start_candidate() {
     verify_migrations "$sha" "$service"
 }
 
-# 기동 실패 시 이 시도에서 사용한 비활성 슬롯만 제거한다. 전환을 시작한 뒤에는 두 버전을 모두 남긴다.
+# 전환 기록을 만들기 전의 후보만 정리한다. 기록을 만든 뒤에는 상태 도구가 ID와 요청 종료를 확인한다.
 discard_candidate() {
     local service=$1 id
     id=$(slot_app --profile slots ps --all -q "$service") || return 1
     [[ -n "$id" ]] || return 0
     [[ "$id" =~ ^[a-f0-9]{64}$ ]] || return 1
     [[ $(docker inspect --format '{{.Config.Image}}' "$id") == "$BATON_BACKEND_IMAGE" ]] || return 1
-    docker rm -f "$id" >/dev/null
+    docker stop --timeout -1 "$id" >/dev/null || return 1
+    docker rm "$id" >/dev/null
 }
 
 # 기존 앱이 정상이고 두 이미지의 SQL이 같을 때에만 후보를 기동한다. 실패한 CD를 성공으로 바꾸지 않는다.
@@ -54,12 +55,20 @@ rollout_backend() {
         echo '후보 검사 실패. 기존 요청 경로를 유지합니다.' >&2
         return 1
     fi
-    route_state begin backend "$candidate" "$sha" || return 1
+    if ! route_state stage "$candidate" "$sha"; then
+        # 상태 기록 저장 중에 중단됐다면 임의로 후보를 지우지 않는다.
+        if route_state ready; then
+            discard_candidate "$candidate" || echo '후보 정리 상태를 확인하세요.' >&2
+        fi
+        return 1
+    fi
     if route_state switch && probe_deployment backend && route_state confirm; then
+        # 확정 후의 정리 오류는 검증한 새 경로에서 정리만 재개한다.
+        route_state cleanup || { echo '정리 미완료. bridge.sh recover로 재확인하세요.' >&2; return 1; }
         echo "backend 배포 검증 성공 $sha ($candidate)"
         return 0
     fi
     echo '백엔드 전환 실패. 마지막 정상 경로로 복구를 시도합니다.' >&2
-    route_state recover || echo '복구 미완료. 두 버전과 정기 작업 담당을 확인하세요.' >&2
+    recover_proxy || echo '복구 또는 정리 미완료. 두 버전과 정기 작업 담당을 확인하세요.' >&2
     return 1
 }

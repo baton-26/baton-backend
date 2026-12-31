@@ -46,10 +46,26 @@ finish_social() {
 # 성능 시험과 분리한 연속성 검사다. 매번 새 HTTPS 연결을 사용하고 응답 코드를 제외한 정보는 버린다.
 sample_session() {
     while [[ -f $root/sampling ]]; do
-        "${client[@]}" -b "$root/OWNER.cookies" -o /dev/null -w '%{http_code}\n' "$www/api/v1/auth/me" ||
-            echo 'connection-error'
+        "${client[@]}" -b "$root/OWNER.cookies" -o /dev/null -w '%{http_code}\n' "$www/api/v1/auth/me" || true
         sleep 0.25
     done
+}
+
+# 정상 전환과 실패 복구의 집계가 섞이지 않도록 매번 새 파일을 연다.
+start_sampling() {
+    touch "$root/sampling"
+    sample_session 9>&- > "$root/samples" &
+    session_sampler=$!
+}
+
+# curl의 연결 실패(000)도 표본에 포함한다. 쿠키와 응답 본문은 남기지 않는다.
+finish_sampling() {
+    rm "$root/sampling"
+    wait "$session_sampler"
+    session_sampler=
+    awk -v phase="$1" '{n++; if ($0 != "200") errors++; if ($0=="502") bad++}
+        END {printf "%s 로그인 HTTPS 요청 %d건, 실패 %d건, 502 %d건\n", phase, n, errors, bad
+             exit(n<10 || errors>0)}' "$root/samples"
 }
 
 # 실제 마이그레이션 검증 직전 실패를 주입해 요청이 잘못된 후보로 넘어가지 않았는지 본다.
@@ -67,6 +83,78 @@ fail_candidate() (
     check_accounts
 )
 
+# 요청을 먼저 받은 worker가 남아 있는 동안 원래 백엔드가 유지되는지 별도 TLS 연결로 확인한다.
+hold_request() {
+    local attempt
+    python3 -B "$bundle/scripts/tests/hold-request.py" "$root" "$BATON_TLS_PORT" "$1" 9>&- &
+    holding_pid=$!
+    for ((attempt=0; attempt<100; attempt++)); do
+        [[ ! -f "$root/holding-$1" ]] || return 0
+        kill -0 "$holding_pid" 2>/dev/null || return 1
+        sleep 0.05
+    done
+    return 1
+}
+
+# 전환 확정 명령에서만 담당 파일 쓰기 직전·직후를 중단한다. 복구는 실제 배포 함수를 쓴다.
+fail_handover() (
+    local point=$1
+    # 시험 스크립트는 서버 설치 묶음에 포함되지 않는다.
+    route_state() {
+        if [[ $1 != confirm ]]; then
+            python3 -I -B "$bundle/scripts/bluegreen/routes.py" "$home" "$app_project" "$registry" "$@"
+            return $?
+        fi
+        python3 -I -B - "$home" "$app_project" "$registry" "$point" <<'PY'
+from pathlib import Path
+import sys
+from unittest.mock import patch
+
+sys.path.insert(0, "infra/scripts/bluegreen")
+import routes
+
+home, project, registry, point = sys.argv[1:]
+assert home.startswith("/tmp/baton-https.") and project.startswith("baton-tls-")
+write = routes.atomic
+
+def fault(path, data, mode=0o600):
+    """실제 담당 전환에서 선택한 지점에 도달했을 때만 실패 표시를 남긴다."""
+    if path != Path(home) / "state/jobs/owner":
+        return write(path, data, mode)
+    if point != "before":
+        write(path, data, mode)
+    if point == "before" or (point == "paused" and data == "paused-backend-blue\n") or (
+            point == "assigned" and data == "backend-green\n"):
+        (Path(home) / ("fault-" + point)).touch()
+        raise OSError("격리 시험용 인계 중단")
+
+with patch.object(routes, "atomic", side_effect=fault):
+    routes.main(home, project, registry, "confirm")
+PY
+    }
+    reject_route rollout backend "$first"
+    [[ -f "$root/fault-$point" ]]
+    route_state ready
+    [[ $(route_state backend) == "backend-blue backend-green" ]]
+    [[ $(cat "$state/jobs/owner") == backend-blue ]]
+    check_accounts
+    echo "담당 교체 중단 및 자동 복구 확인 ($point)"
+)
+
+# 새 담당이 확정된 뒤 정리 단계만 중단하면 다음 작업은 정리만 재개해야 한다.
+interrupt_cleanup() (
+    # 실제 잠금 안에서 정리 한 번만 거부한다.
+    route_state() {
+        if [[ $1 == cleanup ]]; then return 1; fi
+        python3 -I -B "$bundle/scripts/bluegreen/routes.py" "$home" "$app_project" "$registry" "$@"
+    }
+    reject_route rollout backend "$first"
+    [[ $(route_state status) == draining && $(cat "$state/jobs/owner") == backend-green ]]
+    reject_route route_state backend
+    [[ -n $(slot_app --profile slots ps -q backend-blue) ]]
+    [[ -n $(slot_app --profile slots ps -q backend-green) ]]
+)
+
 # 잠금을 보유한 실제 배포 함수로 검사한다. 검증 전후 기존 Nginx·데이터·프론트는 같은 ID여야 한다.
 check_backend_bluegreen() {
     local router result=0
@@ -76,19 +164,17 @@ check_backend_bluegreen() {
     fail_candidate
     echo '후보 DB 검사 실패 시 기존 경로·세션 유지 및 후보 제거 확인'
     begin_social
-    touch "$root/sampling"
-    sample_session 9>&- > "$root/samples" &
-    session_sampler=$!
+    hold_request backend
+    start_sampling
     rollout backend "$second" > "$root/rollout" || result=$?
-    rm "$root/sampling"
-    wait "$session_sampler"
-    session_sampler=
-    awk '{n++; if ($0 != "200") errors++}
-        END {printf "전환 중 로그인 HTTPS 요청 %d건, 실패 %d건\n", n, errors; exit(n<10 || errors>0)}' "$root/samples"
+    finish_sampling '정상 전환 중'
     [[ $result == 0 ]]
+    wait "$holding_pid"
+    holding_pid=
+    echo '정상 전환 이전부터 처리 중인 HTTPS 요청 완료 확인'
     [[ $(grep -c "^BATON_MIGRATIONS_V1 $second OK " "$root/rollout") == 1 ]]
     [[ $(cat "$state/jobs/owner") == backend-blue ]]
-    [[ $(app ps -q backend) == "$backend_id" && $(app ps -q frontend) == "$frontend_id" ]]
+    [[ -z $(app ps -aq backend) && $(app ps -q frontend) == "$frontend_id" ]]
     [[ $(slot_app ps -q nginx) == "$router" && $(data ps -q | sort) == "$data_ids" ]]
     jq -e --arg sha "$second" --arg old "$first" \
         '.active.backend.service == "backend-blue" and .active.backend.sha == $sha and
@@ -97,27 +183,42 @@ check_backend_bluegreen() {
     check_accounts
     check_monitor backend-blue frontend
     finish_social
-    echo '원장·강사 세션, 구글 인증 취소와 재사용 거부, 담당·감시·기존 컨테이너 유지 확인'
-    reject_route route_state backend
-    # 이 격리 시험에서 발생시킨 요청이 모두 끝났다. 첫 컨테이너만 정리해 두 번째 전환을 준비한다.
-    [[ $app_project =~ ^baton-tls-[0-9a-f]{12}$ && $(app ps -q backend) == "$backend_id" ]]
-    app stop -t 15 backend
-    app rm -f backend
+    echo '원장·강사 세션, 구글 인증 취소와 재사용 거부, 담당·감시·이전 백엔드 자동 정리 확인'
+    [[ $(route_state backend) == "backend-blue backend-green" ]]
+    start_sampling
     # 새 경로로 전환한 직후 외부 검증이 실패하는 상황에서도 원래 버전으로 복귀해야 한다.
     (
         # 후보가 검증을 거쳐 전환 단계에 도달한 경우만 실패로 처리한다.
         probe_deployment() {
+            hold_request backend-green || return 1
             touch "$root/after-reload"
             return 1
         }
         reject_route rollout backend "$first"
         [[ -f $root/after-reload ]]
+        wait "$holding_pid"
     )
     route_state ready
     check_monitor backend-blue frontend
     check_accounts
     [[ $(cat "$state/jobs/owner") == backend-blue && $(slot_app ps -q nginx) == "$router" ]]
-    # 요청이 남았을 수 있는 버전을 후속 배포가 덮어쓰지 않는다.
-    reject_route route_state backend
-    echo '전환 후 장애 시 마지막 정상 경로와 작업 담당 복귀, 남은 슬롯 덮어쓰기 거부 확인'
+    [[ $(route_state backend) == "backend-blue backend-green" && -z $(slot_app --profile slots ps -aq backend-green) ]]
+    echo '전환 후 장애 시 진행 중인 요청 완료, 마지막 정상 경로와 작업 담당 복귀, 실패한 후보 정리 확인'
+    fail_handover before
+    fail_handover paused
+    fail_handover assigned
+    finish_sampling '장애 주입 및 복귀 중'
+    interrupt_cleanup
+    recover_proxy
+    route_state ready
+    [[ $(route_state backend) == "backend-green backend-blue" ]]
+    check_monitor backend-green frontend
+    check_accounts
+    echo '정리 재개 후 새 담당과 세션 유지 확인'
+    rollout backend "$second" > "$root/redeploy"
+    [[ $(route_state backend) == "backend-blue backend-green" ]]
+    [[ $(slot_app ps -q nginx) == "$router" && $(data ps -q | sort) == "$data_ids" ]]
+    [[ $(app ps -q frontend) == "$frontend_id" ]]
+    check_accounts
+    echo '반대 색상으로 재배포와 프록시·프론트·데이터 유지 확인'
 }
