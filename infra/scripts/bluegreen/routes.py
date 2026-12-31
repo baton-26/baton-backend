@@ -100,8 +100,14 @@ def check_version(app, version):
 
 def validate(state):
     """진행 중인 전환은 한 앱으로 제한하며 최초 이전은 기존 서비스 두 개만 허용한다."""
-    require(set(state) == {"phase", "active", "previous", "pending"}
-            and state["phase"] in ("installing", "ready", "switching", "restoring")
+    fields = {"phase", "active", "previous", "pending"}
+    if "drain" in state:
+        fields.add("drain")
+        check_drain(state)
+    elif state["phase"] == "draining":
+        raise ValueError("정리할 백엔드 정보가 없습니다.")
+    require(set(state) == fields
+            and state["phase"] in ("installing", "ready", "switching", "restoring", "draining")
             and set(state["active"]) == set(state["previous"]) == set(APPS), "상태 파일 형식 오류")
     for app in APPS:
         check_version(app, state["active"][app])
@@ -120,12 +126,42 @@ def validate(state):
         require(names(state["active"]) == "backend frontend", "기존 두 서비스가 필요합니다.")
 
 
-def docker(*args, headers=False):
+def check_drain(state):
+    """배포 잠금 안에서 기록한 두 백엔드와 프록시만 자동 정리 대상으로 인정한다."""
+    record = state["drain"]
+    require(isinstance(record, dict) and set(record) == {"proxy", "workers", "slots", "retire"},
+            "정리 기록 형식 오류")
+    if state["phase"] == "switching":
+        require(record["retire"] is None and set(state["pending"]) == {"backend"}, "전환 대상 오류")
+        other = state["pending"]["backend"]
+    else:
+        require(state["phase"] == "draining", "정리 단계 오류")
+        other = record["retire"]
+    check_version("backend", other)
+    services = {state["active"]["backend"]["service"], other["service"]}
+    slots = record["slots"]
+    require(isinstance(slots, dict) and len(services) == 2 and set(slots) == services, "슬롯 구분 오류")
+    ids = [record["proxy"], *slots.values()]
+    require(all(isinstance(cid, str) and re.fullmatch("[a-f0-9]{64}", cid) for cid in ids)
+            and len(set(ids)) == 3, "정리 대상 ID 오류")
+    workers = record["workers"]
+    require(isinstance(workers, list) and (workers or state["phase"] == "switching")
+            and all(type(pid) is int and pid > 1 for pid in workers),
+            "이전 Nginx 프로세스 기록 오류")
+
+
+class OwnerNotVisible(ValueError):
+    """호스트에 게시한 담당 파일이 컨테이너에서 아직 보이지 않는 경우만 구분한다."""
+
+
+def docker(*args, headers=False, timeout=10):
     """Docker의 필요한 필드만 조회한다. 앱 응답 본문이나 환경변수는 수집하지 않는다."""
-    result = subprocess.run(["docker", *args], capture_output=True, timeout=10)
+    result = subprocess.run(["docker", *args], capture_output=True, timeout=timeout)
     if result.returncode:
         # 인수와 표준 오류에는 식별 정보가 들어갈 수 있어 고정 명령의 이름만 전달한다.
         operation = args[2] if args[0] == "exec" else args[0]
+        if operation == "sh" and result.returncode == 42 and b"No such file or directory" in result.stderr:
+            raise OwnerNotVisible("컨테이너에서 정기 작업 담당 파일을 찾을 수 없습니다.")
         raise ValueError(f"Docker {operation} 실패 (종료 {result.returncode})")
     return (result.stderr if headers else result.stdout).decode().strip()
 
@@ -226,9 +262,22 @@ class Routes:
     def check_worker(self, service, owner):
         """실행 중인 JVM의 슬롯과 읽기 전용 공유 디렉터리에서 보는 담당이 일치해야 한다."""
         worker = self.container(service)
-        result = docker("exec", worker, "sh", "-ec",
-                        'cat /tmp/baton-jobs-ready; echo; cat /run/baton-jobs/owner')
-        require(result.splitlines() == [service, owner], "정기 작업 담당 또는 앱 버전 불일치")
+        # Docker Desktop에서 호스트의 원자적 교체 직후 첫 읽기만 ENOENT를 반환한 사례가 있다.
+        # 준비 표시(41)와 담당 파일(42)을 구분한다. 파일 교체나 작업 자체는 반복하지 않는다.
+        read = ("export LC_ALL=C; cat /tmp/baton-jobs-ready || exit 41; echo; "
+                "cat /run/baton-jobs/owner || exit 42")
+        for attempt in range(4):
+            require(self.read_owner() == owner, "호스트 정기 작업 담당 불일치")
+            try:
+                result = docker("exec", worker, "sh", "-ec", read)
+                break
+            except OwnerNotVisible:
+                if attempt == 3:
+                    raise
+                print("담당 파일 일시 미확인, 같은 컨테이너에서 재조회", service, attempt + 1, file=sys.stderr)
+                time.sleep(0.1 * (2 ** attempt))
+        require(result.splitlines() == [service, owner] and self.read_owner() == owner,
+                "정기 작업 담당 또는 앱 버전 불일치")
         return worker
 
     def handover(self, old, new):
@@ -304,7 +353,7 @@ class Routes:
     def restore(self):
         """두 앱 모두 최초 서비스에서 처리 중일 때만 프록시 원복을 준비한다."""
         state = self.read()
-        require(state["phase"] != "switching", "진행 중인 전환을 먼저 복구하세요.")
+        require(state["phase"] not in ("switching", "draining"), "진행 중인 전환을 먼저 복구하세요.")
         require(names(state["active"]) == "backend frontend", "기존 앱 쌍을 먼저 복구하세요.")
         for app in APPS:
             sha, _ = (self.home / "state" / app).read_text().split()
@@ -341,14 +390,113 @@ class Routes:
                 and self.peers.read_text() == upstreams(state["active"])
                 and self.live(self.container("nginx")) == names(state["active"]), "인증서 작업 전 경로 확인 필요")
 
-    def begin(self, app, service, sha):
+    def workers(self, proxy):
+        """고정 Nginx 이미지의 master 직속 worker만 읽는다. 종료 중인 세대도 포함한다."""
+        rows = docker("exec", proxy, "ps", "-o", "pid,ppid,args").splitlines()
+        require(any(re.match(r"\s*1\s+0\s+nginx: master process ", row) for row in rows),
+                "Nginx master 확인 실패")
+        workers = {}
+        for row in rows:
+            match = re.fullmatch(r"\s*(\d+)\s+1\s+nginx: worker process( is shutting down)?\s*", row)
+            if match:
+                workers[int(match[1])] = bool(match[2])
+        require(workers and not all(workers.values()), "Nginx worker 확인 실패")
+        return workers
+
+    def stage(self, service, sha):
+        """자동 배포에서만 두 컨테이너 ID를 고정한다. 수동 최초 이전용 슬롯은 자동 제거하지 않는다."""
+        self.begin("backend", service, sha, managed=True)
+
+    def snapshot(self, state):
+        """전환과 복귀 각각의 reload 직전에 기존 요청을 처리할 수 있는 worker 세대를 기록한다."""
+        record = state["drain"]
+        proxy = self.container("nginx")
+        require(proxy == record["proxy"], "전환 중 프록시가 교체됐습니다.")
+        record["workers"] = sorted(self.workers(proxy))
+        self.save(state)
+
+    def wait_for_requests(self, record):
+        """이전 PID와 종료 중인 모든 worker가 사라질 때까지 기다린다. 시간 초과 시 두 앱을 남긴다."""
+        deadline = time.monotonic() + 60
+        while True:
+            current = self.workers(record["proxy"])
+            if current.keys().isdisjoint(record["workers"]) and not any(current.values()):
+                return
+            require(time.monotonic() < deadline, "이전 요청 종료 대기 초과. 두 버전을 유지합니다.")
+            time.sleep(0.5)
+
+    def check_destination(self, state):
+        """정리 중에도 활성 버전의 ID, 실제 요청 경로, HTTPS와 작업 담당이 같아야 한다."""
+        record = state["drain"]
+        active = state["active"]["backend"]["service"]
+        require(self.container("nginx") == record["proxy"], "프록시 변경으로 정리 중단")
+        self.verify(state["active"])
+        require(self.check_worker(active, active) == record["slots"][active], "활성 백엔드 교체로 정리 중단")
+
+    def retired_container(self, record):
+        """중단·재시작 뒤에도 지정된 프로젝트와 서비스, ID 및 SHA가 일치하는 한 개만 선택한다."""
+        version = record["retire"]
+        service = version["service"]
+        current = docker("ps", "-aq", "--no-trunc", "--filter", "label=com.docker.compose.project=" + self.project,
+                         "--filter", "label=com.docker.compose.service=" + service)
+        if not current:
+            return None
+        require(current == record["slots"][service], "정리 대상 컨테이너가 달라졌습니다.")
+        image = f"{self.registry}/baton-backend:" + version["sha"]
+        expected = docker("image", "inspect", "--format", "{{.Id}}", image)
+        actual = docker("inspect", "--format", "{{.Config.Image}} {{.Image}}", current)
+        require(actual == f"{image} {expected}", "정리 대상 이미지 불일치")
+        return current
+
+    def cleanup(self):
+        """확정한 활성 경로는 유지한다. 중단되면 이전 ID를 기억한 상태로 정리만 재개한다."""
+        state = self.read()
+        require(state["phase"] == "draining", "정리 기록이 없습니다.")
+        record = state["drain"]
+        self.wait_for_requests(record)
+        self.check_destination(state)
+        # 서비스 이름만으로 컨테이너를 지우지 않는다. 정지·삭제 사이에도 같은 객체인지 확인한다.
+        retired = self.retired_container(record)
+        if retired:
+            # Docker의 기본 종료 제한은 초과 시 SIGKILL을 보낸다. 관측만 제한하고 강제 종료하지 않는다.
+            docker("stop", "--timeout", "-1", retired, timeout=45)
+            self.check_destination(state)
+            require(self.retired_container(record) == retired, "종료한 백엔드 확인 실패")
+            docker("rm", retired)
+            require(self.retired_container(record) is None, "이전 백엔드 정리 확인 실패")
+        del state["drain"]
+        self.save(dict(state, phase="ready"))
+
+    def resume(self):
+        """재시작으로 PID가 재사용됐을 수 있다. 같은 프록시와 활성 경로를 확인하고 새 세대를 구분한다."""
+        state = self.read()
+        require(state["phase"] == "draining", "재개할 정리 기록이 없습니다.")
+        self.check_destination(state)
+        self.snapshot(state)
+        self.reload(state["active"])
+        self.cleanup()
+
+    def finish(self, state, active, retired):
+        """정리 전 활성 경로와 제거할 버전을 함께 저장한다. 이전 SHA 이력과 제거 대상은 다를 수 있다."""
+        phase = "ready"
+        if "drain" in state:
+            state["drain"]["retire"] = retired
+            phase = "draining"
+        self.save(dict(state, phase=phase, active=active, pending=None))
+
+    def begin(self, app, service, sha, *, managed=False):
         """후보 검사가 끝난 한 앱만 전환 대상으로 기록한다. 이때는 아직 트래픽을 바꾸지 않는다."""
         state = self.ready()
         pending = {app: dict(service=service, sha=sha)}
         change = dict(state, phase="switching", pending=pending)
         validate(change)
         if app == "backend":
-            self.check_worker(service, state["active"]["backend"]["service"])
+            old = state["active"]["backend"]["service"]
+            worker = self.check_worker(service, old)
+            if managed:
+                proxy = self.container("nginx")
+                change["drain"] = dict(proxy=proxy, workers=[], retire=None,
+                                       slots={old: self.container(old), service: worker})
         self.endpoints(state["active"] | pending)
         self.save(change)
 
@@ -366,7 +514,12 @@ class Routes:
         self.verify(state["active"])
         target = state["active"] | state["pending"]
         self.endpoints(target)
+        if "drain" in state:
+            self.snapshot(state)
         self.reload(target)
+        if "drain" in state:
+            # reload 신호가 반환돼도 이전 worker가 잠시 응답한다. 새 경로를 확인한 뒤 API를 검사한다.
+            self.verify(target)
 
     def confirm(self):
         """실제 응답 검사를 통과한 뒤에만 정상 이력을 이동한다. 같은 SHA는 직전 버전을 보존한다."""
@@ -374,11 +527,16 @@ class Routes:
         require(state["phase"] in ("installing", "switching"), "확정할 작업이 없습니다.")
         target = state["active"] | (state["pending"] or {})
         self.verify(target)
+        if "drain" in state:
+            record = state["drain"]
+            require(record["workers"] and self.container("nginx") == record["proxy"]
+                    and all(self.container(service) == cid for service, cid in record["slots"].items()),
+                    "전환 중 컨테이너 변경 또는 worker 기록 누락")
         self.handover(state["active"]["backend"]["service"], target["backend"]["service"])
         for app, old in state["active"].items():
             if old["sha"] != target[app]["sha"]:
                 state["previous"][app] = old
-        self.save(dict(state, phase="ready", active=target, pending=None))
+        self.finish(state, target, state["active"]["backend"])
 
     def recover(self):
         """미확정 전환은 마지막 정상 쌍으로 복구한다. 다른 경로를 발견하면 누구도 종료하지 않는다."""
@@ -391,10 +549,12 @@ class Routes:
                 and self.peers.read_text() in (upstreams(active), upstreams(target)), "알 수 없는 연결 상태입니다.")
         self.endpoints(active)
         # 신호 직후 이전 worker가 잠시 응답할 수 있으므로 확정된 쌍을 다시 읽힌다.
+        if "drain" in state:
+            self.snapshot(state)
         self.reload(active)
         self.verify(active)
         self.handover(target["backend"]["service"], active["backend"]["service"])
-        self.save(dict(state, phase="ready", pending=None))
+        self.finish(state, active, target["backend"])
 
     def status(self):
         """복구 방법을 고를 때 필요한 단계만 출력한다."""
@@ -410,7 +570,11 @@ def main(home, project, registry, command, *args):
     if command == "begin" and len(args) == 3:
         routes.begin(*args)
         return
+    if command == "stage" and len(args) == 2:
+        routes.stage(*args)
+        return
     actions = {"jobs": routes.prepare_jobs, "backend": routes.backend,
+               "cleanup": routes.cleanup, "resume": routes.resume,
                "prepare": routes.prepare, "confirm": routes.confirm, "ready": routes.ready,
                "certificate": routes.certificate, "switch": routes.switch, "recover": routes.recover,
                "restore": routes.restore, "restored": routes.restored, "status": routes.status}

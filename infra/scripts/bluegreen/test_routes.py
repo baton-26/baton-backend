@@ -4,7 +4,7 @@ import io
 import json
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 import routes
 
@@ -146,6 +146,165 @@ class RouteTest(unittest.TestCase):
         with patch.object(routes, "docker", return_value="X-Baton-Peer: 10.0.0.3:8080"), \
                 patch.object(routes.time, "sleep"), self.assertRaises(ValueError):
             routes.Routes.verify(self.router, self.old)
+
+    def check_read(self, responses, expected_calls):
+        """가상 Docker 종료 사유를 사용한다. 한 번도 다른 컨테이너로 재시도하지 않는다."""
+        with patch.object(routes.subprocess, "run", side_effect=responses) as run, \
+                patch.object(routes.time, "sleep"):
+            try:
+                return routes.Routes.check_worker(self.router, "backend", "backend")
+            finally:
+                self.assertEqual(expected_calls, run.call_count)
+                self.assertTrue(all(c.args[0][2] == "proxy" for c in run.call_args_list))
+
+    def test_only_transient_owner_not_found_is_retried(self):
+        """담당 파일만 잠시 보이지 않는 경우는 회복하고, 권한·준비 표시·다른 값은 즉시 차단한다."""
+        absent = Mock(returncode=42, stderr=b"cat: /run/baton-jobs/owner: No such file or directory")
+        good = Mock(returncode=0, stdout=b"backend\nbackend\n")
+        self.assertEqual("proxy", self.check_read([absent, absent, good], 3))
+        with self.assertRaises(routes.OwnerNotVisible):
+            self.check_read([absent] * 4, 4)
+        for failure in (Mock(returncode=42, stderr=b"Permission denied"),
+                        Mock(returncode=41, stderr=b"No such file or directory"),
+                        Mock(returncode=0, stdout=b"backend\nbackend-blue\n")):
+            with self.assertRaises(ValueError):
+                self.check_read([failure, good], 1)
+        self.router.owner.write_text("backend-green\n")
+        with self.assertRaises(ValueError):
+            self.check_read([good], 0)
+
+    def prepare_drain(self, *, rollback=False):
+        """배포와 복구 각각에 대한 전환 직전 PID와 정리할 컨테이너 ID를 고정한다."""
+        ids = {"nginx": "1"*64, "backend": "2"*64, "backend-blue": "3"*64}
+        self.router.container.side_effect = ids.__getitem__
+        self.router.check_worker.side_effect = lambda service, owner: ids[service]
+        self.router.workers = Mock(return_value={11: False})
+        self.router.stage("backend-blue", "a"*40)
+        self.router.switch()
+        if rollback:
+            self.router.workers.return_value = {15: False}
+            self.router.recover()
+        else:
+            with patch.object(routes, "docker", return_value="idle"):
+                self.router.confirm()
+        self.router.workers.return_value = {20: False}
+        self.assertEqual("draining", self.router.read()["phase"])
+        return ids
+
+    def test_worker_process_snapshot(self):
+        """운영과 같은 Alpine ps 출력에서 master의 worker와 종료 중인 worker를 구분한다."""
+        listing = ("PID PPID COMMAND\n 1 0 nginx: master process nginx -g daemon off;\n"
+                   " 11 1 nginx: worker process is shutting down\n 15 1 nginx: worker process\n 19 0 ps")
+        with patch.object(routes, "docker", return_value=listing):
+            self.assertEqual({11: True, 15: False}, self.router.workers("proxy"))
+        with patch.object(routes, "docker", return_value="1 0 unknown"), self.assertRaises(ValueError):
+            self.router.workers("proxy")
+
+    def test_same_sha_waits_for_old_and_exiting_workers(self):
+        """같은 SHA를 다시 배포해도 직전 다른 SHA 대신 방금 교체한 서비스만 정리한다."""
+        ids = self.prepare_drain()
+        old = ids["backend"]
+        self.router.workers.side_effect = [{11: False, 20: False}, {16: True, 20: False}, {20: False}]
+        self.router.retired_container = Mock(side_effect=[old, old, None])
+        with patch.object(routes.time, "sleep") as sleep, patch.object(routes, "docker") as docker:
+            self.router.cleanup()
+        self.assertEqual(2, sleep.call_count)
+        self.assertEqual([call("stop", "--timeout", "-1", old, timeout=45), call("rm", old)],
+                         docker.call_args_list)
+        state = self.router.read()
+        self.assertEqual("b"*40, state["previous"]["backend"]["sha"])
+        self.assertEqual("ready", state["phase"])
+        self.assertNotIn("drain", state)
+
+    def test_rollback_tracks_the_rejected_candidate(self):
+        """복귀할 때에도 마지막 reload 직전 worker를 기억하고 후보만 제거한다."""
+        ids = self.prepare_drain(rollback=True)
+        record = self.router.read()["drain"]
+        self.assertEqual([15], record["workers"])
+        self.assertEqual("backend-blue", record["retire"]["service"])
+        self.assertEqual("backend", self.router.read_owner())
+        with patch.object(routes, "docker", return_value=ids["backend"]) as docker, \
+                self.assertRaises(ValueError):
+            self.router.cleanup()
+        self.assertEqual(["ps"], [c.args[0] for c in docker.call_args_list])
+
+    def test_timeout_blocks_deployment_and_resume_is_idempotent(self):
+        """대기 초과 때는 두 앱을 유지한다. 삭제 직후 기록에서 멈추면 남은 상태 기록만 갱신한다."""
+        self.prepare_drain()
+        self.router.workers.return_value = {11: True, 20: False}
+        with patch.object(routes.time, "monotonic", side_effect=[0, 61]), \
+                patch.object(routes, "docker") as docker, self.assertRaises(ValueError):
+            self.router.cleanup()
+        docker.assert_not_called()
+        with self.assertRaises(ValueError):
+            self.router.backend()
+        self.router.workers.return_value = {20: False}
+        with patch.object(routes, "docker", return_value="") as docker:
+            self.router.cleanup()
+        self.assertEqual(["ps"], [c.args[0] for c in docker.call_args_list])
+        self.assertEqual("ready", self.router.read()["phase"])
+
+    def test_cleanup_refuses_wrong_sha_or_changed_live_backend(self):
+        """경로와 ID 또는 SHA가 달라지면 중단하고 제거 권한을 다른 슬롯으로 옮기지 않는다."""
+        ids = self.prepare_drain()
+        with patch.object(routes, "docker", side_effect=[ids["backend"], "expected", "other"]) as docker, \
+                self.assertRaises(ValueError):
+            self.router.cleanup()
+        self.assertEqual(["ps", "image", "inspect"], [c.args[0] for c in docker.call_args_list])
+        ids["backend-blue"] = "4"*64
+        with patch.object(routes, "docker") as docker, self.assertRaises(ValueError):
+            self.router.cleanup()
+        docker.assert_not_called()
+        state = self.router.read()
+        state["drain"]["retire"] = state["active"]["backend"]
+        with self.assertRaises(ValueError):
+            self.router.save(state)
+
+    def test_resume_refreshes_reused_worker_ids(self):
+        """프록시 재시작으로 같은 PID가 보이면 재검증 후 같은 설정을 다시 읽혀 구분한다."""
+        self.prepare_drain()
+        self.router.workers.side_effect = [{11: False}, {11: True, 18: False}, {18: False}]
+        self.router.retired_container = Mock(return_value=None)
+        with patch.object(routes.time, "sleep") as sleep:
+            self.router.resume()
+        sleep.assert_called_once_with(0.5)
+        self.router.reload.assert_called_with(self.router.read()["active"])
+        self.assertEqual("ready", self.router.read()["phase"])
+
+    def test_unsafe_resume_keeps_both_slots(self):
+        """프록시나 활성 상태가 달라지면 재개 요청으로 실제 경로를 바꿀 수 없다."""
+        ids = self.prepare_drain()
+        ids["nginx"] = "4"*64
+        self.router.reload.reset_mock()
+        with patch.object(routes, "docker") as docker, self.assertRaises(ValueError):
+            self.router.resume()
+        self.router.reload.assert_not_called()
+        docker.assert_not_called()
+        self.assertEqual("draining", self.router.read()["phase"])
+
+    def test_changed_candidate_cannot_take_ownership(self):
+        """같은 서비스 이름으로 교체된 새 ID에 정기 작업을 넘기지 않는다."""
+        ids = {"nginx": "1"*64, "backend": "2"*64, "backend-blue": "3"*64}
+        self.router.container.side_effect = ids.__getitem__
+        self.router.check_worker.side_effect = lambda service, owner: ids[service]
+        self.router.workers = Mock(return_value={11: False})
+        self.router.stage("backend-blue", "c"*40)
+        self.router.switch()
+        ids["backend-blue"] = "4"*64
+        with self.assertRaises(ValueError):
+            self.router.confirm()
+        self.assertEqual("switching", self.router.read()["phase"])
+        self.assertEqual("backend", self.router.read_owner())
+
+    def test_stop_timeout_does_not_force_remove(self):
+        """종료가 느린 경우 강제 정리하지 않고 확정 경로와 재시도 정보를 보존한다."""
+        ids = self.prepare_drain()
+        self.router.retired_container = Mock(return_value=ids["backend"])
+        with patch.object(routes, "docker", side_effect=routes.subprocess.TimeoutExpired("stop", 45)) as docker, \
+                self.assertRaises(routes.subprocess.TimeoutExpired):
+            self.router.cleanup()
+        docker.assert_called_once_with("stop", "--timeout", "-1", ids["backend"], timeout=45)
+        self.assertEqual("draining", self.router.read()["phase"])
 
     def test_directory_mount_preserves_base_config(self):
         """연결 파일만 새 inode로 교체하고 HTTPS 보안 설정과 기존 마운트는 유지한다."""

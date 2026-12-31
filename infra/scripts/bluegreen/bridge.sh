@@ -39,7 +39,12 @@ recover_proxy() {
     phase=$(route_state status) || return 1
     case "$phase" in
         installing|restoring) restore_proxy ;;
-        switching) route_state recover ;;
+        switching)
+            route_state recover || return 1
+            phase=$(route_state status) || return 1
+            if [[ $phase == draining ]]; then route_state cleanup; else [[ $phase == ready ]]; fi
+            ;;
+        draining) route_state resume ;;
         ready) route_state ready ;;
         *) return 1 ;;
     esac
