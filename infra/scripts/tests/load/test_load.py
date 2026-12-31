@@ -39,7 +39,8 @@ class LoadTest(unittest.TestCase):
             self.assertEqual("infra/terraform/prod/prepare-new-disk.sh" in names, role == "target")
             self.assertEqual(f"{exercise.LOAD}/scenario.js" in names, role == "runner")
             self.assertEqual(f"{exercise.LOAD}/browser.py" in names, role == "runner")
-            self.assertLess(len(str(exercise.upload(role))), 48000)
+            for batch in exercise.upload(role):
+                self.assertLess(len(str(batch)), 48000)
 
     def test_reject_mismatch(self):
         """예상한 IP여도 운영 태그가 있으면 SSM 호출 전에 멈춘다."""

@@ -21,26 +21,53 @@ mount_test_disk() {
     [[ $(findmnt -nro SOURCE --mountpoint /data) == "$disk" ]]
 }
 
-# ECR 인증은 일회용 디렉터리에서만 사용한다. 두 태그는 사전에 정한 release SHA다.
-start_target() {
-    local registry=$1 backend=$2 frontend=$3 volume=$4
-    [[ -f /run/baton-load-target && $(hostname -I) == *"10.74.3.10 "* ]]
-    [[ $registry =~ ^[0-9]{12}\.dkr\.ecr\.ap-northeast-2\.amazonaws\.com$ ]]
-    [[ $backend =~ ^[a-f0-9]{40}$ && $frontend =~ ^[a-f0-9]{40}$ ]]
+# 대상 전용 서버에서 한 번만 인증한다. 실행별 저장소의 불변 이미지와 커밋 라벨을 대조한다.
+prepare_images() {
+    local repository=$1 volume=$2 image ref registry=${1%/*}
+    [[ -f /run/baton-load-target && $(hostname -I) == *"10.74.3.10 "* && ! -e /opt/baton ]]
+    [[ $# == 4 || $# == 5 ]]
+    [[ $repository =~ ^[0-9]{12}\.dkr\.ecr\.ap-northeast-2\.amazonaws\.com/baton-load-[0-9a-f]{8}$ ]]
+    shift 2
+    for image in "$@"; do [[ $image =~ ^[0-9a-f]{40}@sha256:[0-9a-f]{64}$ ]]; done
     mount_test_disk "$volume"
     export DOCKER_CONFIG=/run/baton-load-auth
     mkdir -m 0700 "$DOCKER_CONFIG"
     trap 'rm -f "$DOCKER_CONFIG/config.json"' EXIT
     /snap/bin/aws ecr get-login-password --region ap-northeast-2 |
         docker login --username AWS --password-stdin "$registry" >/dev/null
-    docker pull -q "$registry/baton-backend:$backend"
-    docker pull -q "$registry/baton-frontend:$frontend"
+    local index=0
+    for image in "$@"; do
+        index=$((index + 1))
+        ref="$repository@${image#*@}"
+        docker pull -q "$ref" >/dev/null
+        [[ $(docker image inspect --format '{{.Os}}/{{.Architecture}} {{index .Config.Labels "org.opencontainers.image.revision"}}' "$ref") == "linux/amd64 ${image%@*}" ]]
+        # 첫 회차의 임시 슬롯 태그를 지워도 다음 회차에 같은 로컬 이미지가 남아야 한다.
+        docker tag "$ref" "$repository:cached-$index-${image%@*}"
+        echo "$ref" >> images.tmp
+    done
     docker logout "$registry" >/dev/null
+    mv images.tmp images
+}
+
+# 두 회차가 같은 디스크와 같은 이미지 목록을 재사용한다. 가상 DB는 매번 새로 만든다.
+start_target() {
+    local -a images args
+    [[ -f /run/baton-load-target && ! -e /opt/baton && ! -e /run/baton-load-ca.crt ]]
+    mountpoint -q /data
+    mapfile -t images < images
+    if [[ $# == 0 && ${#images[@]} == 2 ]]; then
+        args=(--load-ec2)
+    else
+        [[ $# == 4 && ${#images[@]} == 3 && $1 =~ ^(legacy|bluegreen)-[12]$ && $2 =~ ^(backend|frontend)$ ]]
+        [[ $3 =~ ^(deploy|rollback)$ && $4 =~ ^(10|50|100)$ && ! -e "started-$1" ]]
+        touch "started-$1"
+        args=(--compare-ec2 "${1%-*}" "$2" "${images[2]}" "$3" "$4")
+    fi
     systemd-run --unit=baton-load-site --property=RemainAfterExit=yes --working-directory="$PWD" \
-        /bin/bash infra/scripts/tests/check-https.sh \
-        "$registry/baton-backend:$backend" "$registry/baton-frontend:$frontend" --load-ec2
+        /bin/bash infra/scripts/tests/check-https.sh "${images[0]}" "${images[1]}" "${args[@]}"
     for _ in {1..180}; do
         if [[ -s /run/baton-load-ca.crt ]]; then
+            if [[ $# == 4 ]]; then start_sampling "$1"; fi
             # 공개 CA만 실행기로 복사한다. 직전 Docker 출력과 행이 섞이지 않도록 분리한다.
             echo
             base64 -w0 /run/baton-load-ca.crt
@@ -53,8 +80,54 @@ start_target() {
     return 1
 }
 
+# 일반 부하의 증원 구간과 섞이지 않도록 방식마다 독립된 표본을 남긴다.
+start_sampling() {
+    systemd-run --unit="baton-metrics-$1" --working-directory="$PWD" \
+        /usr/bin/python3 -B "$PWD/$load/sample.py" observe "$PWD/metrics-$1"
+}
+
 case "${1:-}" in
+    prepare) shift; prepare_images "$@" ;;
     target) shift; start_target "$@" ;;
+    observe)
+        [[ -f /run/baton-load-runner && $3 =~ ^(legacy|bluegreen)-[12]$ && ! -e $PWD/$3 ]]
+        timedatectl show -p NTPSynchronized --value | grep -qx yes
+        echo "$2" | base64 -d > /run/baton-load-ca.crt
+        openssl x509 -in /run/baton-load-ca.crt -noout -checkend 600 >/dev/null
+        start_sampling "$3"
+        systemd-run --unit="baton-load-$3" --working-directory="$PWD" --property=RemainAfterExit=yes \
+            --setenv=SSL_CERT_FILE=/run/baton-load-ca.crt /bin/bash "$PWD/$load/measure.sh" ec2 18443 "$4" "$5" "$PWD/$3"
+        # 로그인 시간은 비교에서 제외한다. 5초 이상 정상 관측을 시작한 다음에 배포를 요청한다.
+        timeout 330 bash -ec 'until [[ -s $1/events ]] && [[ $(grep -c "\"probe\",\"me\"" "$1/events") -ge 21 ]]; do
+            systemctl is-active --quiet "baton-load-$1"
+            sleep 0.2
+        done' _ "$3"
+        ;;
+    switch)
+        [[ -f /run/baton-load-target && -s /run/baton-load-ca.crt && ! -e /run/baton-load-switch ]]
+        touch /run/baton-load-switch
+        timeout 190 bash -ec 'until test -s /run/baton-load-timing; do
+            systemctl is-active --quiet baton-load-site
+            sleep 1
+        done'
+        cat /run/baton-load-timing
+        ;;
+    collect)
+        [[ -f /run/baton-load-runner && $2 =~ ^(legacy|bluegreen)-[12]$ ]]
+        timeout 200 bash -ec 'until [[ $(systemctl show "baton-load-$1" --property=SubState --value) == exited ]]; do
+            systemctl is-active --quiet "baton-load-$1"
+            sleep 1
+        done' _ "$2"
+        [[ $(systemctl show "baton-load-$2" --property=Result --value) == success && -s $2/report ]]
+        systemctl stop "baton-load-$2"
+        cat "$2/report"
+        ;;
+    window)
+        [[ $2 =~ ^(legacy|bluegreen)-[12]$ && $3 =~ ^[0-9]{13}$ && $4 =~ ^[0-9]{13}$ ]]
+        systemctl is-active --quiet "baton-metrics-$2"
+        systemctl stop "baton-metrics-$2"
+        python3 -B "$load/sample.py" window "$PWD/metrics-$2" "$3" "$4"
+        ;;
     browser)
         # 이 호스트에서만 한 차례 실행한다. 브라우저는 관리자 파일과 분리된 임시 사용자로 구동한다.
         [[ -f /run/baton-load-runner && $(hostname -I) == *"10.74.3.11 "* && ! -e /run/baton-web-check ]]
@@ -104,6 +177,7 @@ case "${1:-}" in
                 [[ $(systemctl show baton-load-site --property=Result --value) == success ]]
                 [[ -z $(docker ps -aq --filter name=baton-tls-) ]]
                 systemctl stop baton-load-site
+                rm -f /run/baton-load-{ca.crt,db,switch,timing,done}
                 echo '임시 서비스 정리 확인'
                 exit 0
             fi

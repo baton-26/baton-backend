@@ -1,8 +1,11 @@
 #!/bin/bash
 # 새 프로젝트와 임시 CA를 사용한다. 실제 DNS, SES, 회원 데이터에 접근하지 않는다.
 set -euo pipefail
-[[ $# == 2 || ( $# == 4 && $3 =~ ^--(backend|frontend)-blue-green$ && -n $4 ) ||
+[[ ( $# == 8 && $3 =~ ^--compare-(local|ec2)$ && $4 =~ ^(legacy|bluegreen)$ &&
+    $5 =~ ^(backend|frontend)$ && -n $6 && $7 =~ ^(deploy|rollback)$ && $8 =~ ^(2|10|50|100)$ ) ||
+    $# == 2 || ( $# == 4 && $3 =~ ^--(backend|frontend)-blue-green$ && -n $4 ) ||
     ( $# == 3 && $3 =~ ^--(blue-green|backend-blue-green|recovery|load-local|load-local-full|load-ec2|rebuild-seed|rebuild)$ ) ]] || {
+    echo 'check-https.sh <백엔드> <프론트> --compare-local legacy|bluegreen backend|frontend <후보> deploy|rollback 2|10|50|100' >&2
     echo 'check-https.sh <기존 백엔드> <프론트> --backend-blue-green [후보 백엔드]' >&2
     echo 'check-https.sh <백엔드> <기존 프론트> --frontend-blue-green <후보 프론트>' >&2
     echo "check-https.sh <backend-image> <frontend-image> [--blue-green|--backend-blue-green|--recovery|--load-local|--load-local-full|--load-ec2|--rebuild-seed|--rebuild]" >&2
@@ -18,7 +21,7 @@ source infra/scripts/https/certificate.sh
 source infra/scripts/https/site.sh
 # EC2에서만 일회용 데이터 디스크를 사용한다. 운영 서버나 루트 디스크로 대체하지 않는다.
 base=/tmp
-if [[ ${3:-} == --load-ec2 ]]; then
+if [[ ${3:-} == --load-ec2 || ${3:-} == --compare-ec2 ]]; then
     [[ -f /run/baton-load-target && ! -e /opt/baton && $(hostname -I) == *"10.74.3.10 "* ]]
     mountpoint -q /data
     base=/data
@@ -56,11 +59,16 @@ paused_redis=
 session_sampler=
 holding_pid=
 browser_pid=
+measurement_pid=
 # 외부 환경에 같은 이름이 있어도 이 실행에서 직접 붙인 태그만 정리한다.
 unset slot_images
 slot_images=()
 # 응답 지연 시험 중 중단돼도 같은 임시 Redis만 해제한 뒤 정리한다.
 cleanup() {
+    if [[ -n $measurement_pid ]]; then
+        kill "$measurement_pid" 2>/dev/null || true
+        wait "$measurement_pid" || true
+    fi
     if [[ -n $browser_pid ]]; then
         kill "$browser_pid" 2>/dev/null || true
         wait "$browser_pid" || true
@@ -112,6 +120,10 @@ test_pair() {
     cat "$folder/fullchain.pem" "$folder/privkey.pem" > "$root/$1.pem"
     chmod 644 "$root/$1.pem"
 }
+if [[ ${3:-} == --compare-* ]]; then
+    source infra/scripts/tests/load/deployment.sh
+    prepare_comparison "$@"
+fi
 test_pair first 1
 test_pair second 2
 chmod 755 "$root/nginx"
@@ -175,7 +187,11 @@ rm "$home/enable-public-web"
 echo '검색 인증 두 건과 공개 포트 설정 검사 완료'
 # 포트 범위, 프록시 대상과 기존 배포 검사까지 확인한다.
 docker inspect --format '{{json .NetworkSettings.Ports}}' "$proxy_id" |
-    jq -e '[.[][]? | .HostIp] == ["127.0.0.1","127.0.0.1","127.0.0.1"]' >/dev/null
+    jq -e --arg mode "${3:-}" '
+        [.[][]? | [.HostIp,.HostPort]] as $ports |
+        ([$ports[] | select(.[0] == "127.0.0.1")] | length) == 3 and
+        [$ports[] | select(.[0] != "127.0.0.1")] ==
+        (if $mode == "--compare-ec2" then [["10.74.3.10","18443"]] else [] end)' >/dev/null
 frontend_id=$(app ps -q frontend)
 pg_id=$(data ps -q postgres)
 redis_id=$(data ps -q redis)
@@ -185,7 +201,7 @@ docker inspect --format '{{json .NetworkSettings.Ports}}' "$backend_id" "$fronte
 docker network inspect "$BATON_DATA_NETWORK" |
     jq -e --arg api "$backend_id" --arg pg "$pg_id" --arg redis "$redis_id" \
         '.[0] | .Internal and ((.Containers | keys) == ([$api,$pg,$redis] | sort))' >/dev/null
-echo 'Nginx만 로컬에 공개, PostgreSQL·Redis 전용망 분리 확인'
+echo 'Nginx 시험 포트 확인, PostgreSQL·Redis 전용망 분리 확인'
 probe_deployment backend
 # 임시 DB에서만 테스트용 메일 토큰을 설정한다. 실제 SES, 별도 운영 쿠키 및 외부 DNS는 사용하지 않는다.
 [[ $data_project == baton-tls-*-data && $BATON_POSTGRES_DATA_DIR == "$root/postgres" ]]
@@ -297,6 +313,10 @@ signup_and_login INSTRUCTOR
 remember_test_accounts
 check_accounts
 echo '원장과 강사 가입, 테스트용 이메일 인증, CSRF 없는 로그인 거부와 세션 격리 확인'
+if [[ ${3:-} == --compare-* ]]; then
+    run_comparison
+    exit 0
+fi
 if [[ ${3:-} == --frontend-blue-green ]]; then
     check_frontend_bluegreen
     exit 0
