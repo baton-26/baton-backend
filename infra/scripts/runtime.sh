@@ -7,6 +7,24 @@ lock_deployment() {
     flock -w "$1" 9 || { echo "다른 배포가 진행 중입니다." >&2; return 1; }
 }
 
+# 최초 이전을 시작한 뒤에는 기존 단일 서비스 배포·설치가 전환 기록을 덮어쓸 수 없다.
+require_legacy_routes() {
+    local file="${home:?}/state/bluegreen.json"
+    # 상태 파일이 사라져도 전환용 프록시가 남았다면 기존 앱을 교체하지 않는다.
+    local proxy
+    proxy=$(docker ps -aq --filter "label=com.docker.compose.project=${app_project:-baton-app}" \
+        --filter label=com.docker.compose.service=nginx --filter label=kr.baton.routes) || return 1
+    [[ ! -e $file && ! -L $file && -z $proxy ]] || {
+        echo 'Blue-Green 연결 상태를 확인하세요. 기존 방식의 변경을 차단합니다.' >&2
+        return 1
+    }
+}
+
+# 이미 보유한 배포 잠금과 프로젝트를 내부 상태 도구에 전달한다.
+route_state() {
+    python3 -I -B "$bundle/scripts/bluegreen/routes.py" "$home" "$app_project" "$registry" "$@"
+}
+
 # 앱 외의 구성은 그대로 두고 검토한 Compose 변경만 순서대로 추가한다.
 check_bundle_update() {
     local current=$1 next=$2
@@ -216,6 +234,12 @@ app() (
         fi
     elif [[ -n ${home:-} && -e $home/enable-public-web ]]; then
         return 1
+    fi
+    if [[ -n ${home:-} && ( -e $home/state/jobs || -L $home/state/jobs ) ]]; then
+        export BATON_JOBS_DIR="$home/state/jobs"
+        [[ -d $BATON_JOBS_DIR && ! -L $BATON_JOBS_DIR &&
+            -f $BATON_JOBS_DIR/owner && ! -L $BATON_JOBS_DIR/owner ]] || return 1
+        files+=(-f "$bundle/scripts/bluegreen/jobs.yml")
     fi
     docker compose --env-file /dev/null -p "$app_project" "${files[@]}" "$@"
 )

@@ -7,7 +7,8 @@ from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
+from zipfile import ZipFile
 
 import report
 import verify
@@ -28,6 +29,65 @@ class MigrationTest(unittest.TestCase):
         """Flyway는 하위 디렉터리를 포함한 이름을 저장할 수도 있다."""
         self.rows = [[v, "matching/" + name, True, "SQL"] for v, name in EXPECTED.items()]
         self.database = {"history": self.rows, "index": True}
+
+    @patch.dict(os.environ, BATON_POSTGRES_DATA_DIR="/local-test")
+    @patch.object(verify.shutil, "disk_usage")
+    @patch.object(verify.subprocess, "run")
+    def test_candidate_capacity(self, run, disk):
+        """기동 전과 기동 후에 허용하는 한계값, 연결 부족과 잠금 대기를 검사한다."""
+        disk.return_value = Mock(total=100, free=21)
+        run.return_value.stdout = "MemAvailable: 1835008 kB\n"
+        database = dict(connections=20, waiting=False)
+        verify.check_capacity("app", database, starting=True)
+        for invalid in [dict(connections=19), dict(waiting=True)]:
+            with self.assertRaises(ValueError):
+                verify.check_capacity("app", database | invalid, starting=True)
+        run.return_value.stdout = "MemAvailable: 1048576 kB\n"
+        with self.assertRaises(ValueError):
+            verify.check_capacity("app", database, starting=True)
+        verify.check_capacity("app", database | dict(connections=10), starting=False)
+        disk.return_value.free = 20
+        with self.assertRaises(ValueError):
+            verify.check_capacity("app", database, starting=False)
+
+    def test_preflight_requires_scheduler_and_identical_sql(self):
+        """동일한 이름의 SQL이 바뀌었거나 작업 제어 기능이 없으면 후보를 기동하지 않는다."""
+        def jar(sql, scheduler=True):
+            """실제 자격 증명이나 Docker 없이 작은 실행 JAR을 만든다."""
+            archive = ZipFile(io.BytesIO(), "w")
+            if scheduler:
+                archive.writestr("BOOT-INF/classes/baton/batonback/platform/ScheduledWork.class", b"class")
+            for name in NAMES:
+                archive.writestr(verify.JAR_PREFIX + name, sql)
+            return archive
+
+        image = "test.invalid/baton-backend:" + SHA
+        candidate = "b" * 64
+        for sql, scheduler in [(b"changed", True), (b"old", False)]:
+            with (self.subTest(sql=sql, scheduler=scheduler),
+                  patch.object(verify, "container", return_value="old"),
+                  patch.object(verify, "read_database", return_value=self.database),
+                  patch.object(verify, "check_capacity"),
+                  patch.object(verify, "application_jar", side_effect=[jar(b"old"), jar(sql, scheduler)]),
+                  patch.object(verify.subprocess, "run") as run):
+                run.return_value.stdout = candidate
+                with self.assertRaises(ValueError):
+                    verify.preflight("app", "backend-blue", "data", image)
+                self.assertEqual(["create", "rm"], [call.args[0][1] for call in run.call_args_list])
+                self.assertEqual(candidate, run.call_args.args[0][-1])
+
+    def test_verify_targets_selected_slot(self):
+        """단일 서비스가 살아 있어도 지정된 후보 이미지의 이력을 검사한다."""
+        with (patch.object(verify, "container", side_effect=["target", "db"]) as select,
+              patch.object(verify, "check_capacity"),
+              patch.object(verify, "packaged_migrations", return_value=EXPECTED) as read,
+              patch.object(verify, "read_database", return_value=self.database),
+              redirect_stdout(io.StringIO()) as output):
+            self.assertEqual(1, verify.verify(SHA, "app", "data", "frontend"))
+            self.assertEqual(0, verify.verify(SHA, "app", "data", "backend-green"))
+            self.assertEqual(("app", "backend-green"), select.call_args_list[0].args)
+            read.assert_called_once_with("target")
+            self.assertEqual(MARK, output.getvalue().strip())
 
     def test_order_is_irrelevant(self):
         """파일 탐색 순서와 이력 반환 순서가 달라져도 동일해야 한다."""
@@ -126,6 +186,11 @@ class ReportTest(unittest.TestCase):
                      MARK.replace("VALID", "INVALID"), MARK.replace("OK", "MISMATCH")):
             with self.subTest(line=line):
                 self.assertIn("검증 실패", self.execute([response(line)], 1))
+
+    def test_capacity_failure_is_visible(self):
+        """자원 부족으로 전환을 보류한 경우 DB 이력 불일치와 구분한다."""
+        line = f"{verify.MARKER} {SHA} CAPACITY {DIGEST} - - -"
+        self.assertIn("메모리", self.execute([response(line)], 1))
 
     def test_server_error_and_collection_error_are_distinct(self):
         """서버에서 거부한 경우와 결과를 가져오지 못한 경우를 구분한다."""

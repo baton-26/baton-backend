@@ -2,6 +2,8 @@
 # SSM 전용 문서가 앱 이름과 커밋 SHA를 전달한다. 서버에서 내려받은 이미지를 빌드하지 않는다.
 set -euo pipefail
 umask 077
+# 중첩된 셸 함수에서도 호출자의 폴더를 사용하지 않도록 로드한 배포 도구의 위치를 고정한다.
+deployment_scripts=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 
 # 이미지 다운로드에 실패해도 실행 중인 앱은 그대로 둔다.
 fetch_image() {
@@ -18,8 +20,14 @@ verify_setting() {
 
 # 이미지와 상태, 실제 컨테이너에 적용된 공개 기능 설정만 확인한다.
 verify_image() {
-    local service=$1 image=$2 id expected actual
+    local service=$1 image=$2 id
     id=$(app ps -q "$service") || return 1
+    verify_container "$service" "$image" "$id"
+}
+
+# 단일 서비스와 색상 슬롯이 같은 기준으로 이미지와 공개 설정을 검증한다.
+verify_container() {
+    local service=$1 image=$2 id=$3 expected actual
     [[ -n "$id" ]] || return 1
     expected=$(docker image inspect --format '{{.Id}}' "$image") || return 1
     actual=$(docker inspect --format '{{.Image}} {{.State.Health.Status}} {{.Config.Image}}' "$id") || return 1
@@ -39,11 +47,16 @@ verify_image() {
 # 환경변수만 전달되고 구버전 API가 가입을 계속 받는 경우도 배포 성공으로 판정하지 않는다.
 probe_signup() {
     local base="http://127.0.0.1:$BATON_HTTP_PORT" body status=403 code=ACCOUNT_SIGNUP_DISABLED
+    local client=(curl)
+    if [[ -n ${2:-} ]]; then
+        base=http://127.0.0.1:8080
+        client=(docker exec "$2" curl)
+    fi
     if [[ "$1" == true ]]; then
         status=400
         code=REQUEST_INVALID
     fi
-    body=$(curl -sS --max-time 4 -H 'Content-Type: application/json' -w '\n%{http_code}' \
+    body=$("${client[@]}" -sS --max-time 4 -H 'Content-Type: application/json' -w '\n%{http_code}' \
         --data '{"email":"invalid","password":"","role":"OWNER","agreedTerms":[]}' \
         "$base/api/v1/accounts") || return 1
     [[ "${body##*$'\n'}" == "$status" ]] || return 1
@@ -113,9 +126,7 @@ activate() {
 
 # 새 백엔드만 검사한다. DB는 복귀 시에도 새 스키마를 유지하므로 이전 앱의 목록과 대조하지 않는다.
 verify_migrations() {
-    local scripts
-    scripts=$(dirname "${BASH_SOURCE[0]}") || return 1
-    python3 -I -B "$scripts/migrations/verify.py" "$1" "$app_project" "$data_project"
+    python3 -I -B "$deployment_scripts/migrations/verify.py" "$1" "$app_project" "$data_project" "${2:-backend}"
 }
 
 # 두 버전을 한 파일에 원자적으로 저장한다. 같은 SHA의 재실행 시 직전 버전을 잃지 않는다.
@@ -149,6 +160,11 @@ rollout() {
             echo "알림 발송 설정과 최초 가동 시각을 확인하세요. 앱을 교체하지 않았습니다." >&2
             return 1
         }
+    fi
+    if [[ -e "$state/bluegreen.json" || -L "$state/bluegreen.json" ]]; then
+        source "$bundle/scripts/bluegreen/rollout.sh"
+        rollout_slot "$service" "$sha"
+        return $?
     fi
     if [[ -f "$file" ]]; then
         read -r current previous extra < "$file" || return 1
@@ -192,6 +208,9 @@ main() {
     # shellcheck source=runtime.sh
     source "$bundle/scripts/runtime.sh"
     lock_deployment 360
+    if [[ ! -f $state/bluegreen.json || -L $state/bluegreen.json ]]; then
+        require_legacy_routes
+    fi
     [[ "$bundle" == "$(readlink -f "$home/current")" ]]
     server_context
     # ECR 인증 정보는 배포 중에만 root 전용 메모리 디렉터리에 둔다.

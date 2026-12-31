@@ -91,6 +91,27 @@ class CollectorTest(unittest.TestCase):
         with patch.object(collector, "run", return_value=rows.encode()):
             self.assertEqual({}, collector.running_services())
 
+    def test_active_slots_only(self):
+        """비활성 후보와 일회용 검사는 실제 서비스·로그 수집 대상을 바꾸지 않는다."""
+        rows = self.command("docker", "ps").replace(b" nginx False\n", b" nginx False v1\n")
+        rows += (f"{'a'*64} baton-app backend-green False\n{'b'*64} baton-app frontend-blue False\n"
+                 f"{'c'*64} baton-app backend-green True\n{'d'*64} wrong backend-green False\n").encode()
+        collector.run.side_effect = [rows, b"backend-green frontend", rows, b"backend frontend-blue"]
+        self.assertEqual(dict(self.ids, backend="a"*64), collector.running_services())
+        self.assertEqual(dict(self.ids, frontend="b"*64), collector.running_services())
+
+    def test_unknown_or_duplicate_active_slot(self):
+        """활성 버전이 모호하면 건강한 다른 슬롯을 대신 보고하지 않는다."""
+        rows = self.command("docker", "ps").replace(b" nginx False\n", b" nginx False v1\n")
+        rows += (f"{'a'*64} baton-app backend-green False\n{'b'*64} baton-app backend-green False\n").encode()
+        collector.run.side_effect = [rows, b"backend-green frontend", rows, b"backend-blue frontend",
+                                     rows, b"unknown frontend"]
+        for _ in range(2):
+            active = collector.running_services()
+            self.assertNotIn("backend", active)
+            self.assertEqual(self.ids["frontend"], active["frontend"])
+        self.assertEqual({"nginx", "postgres", "redis"}, set(collector.running_services()))
+
     def test_stopped_timer_and_backup_error(self):
         """최근 성공 파일이 있어도 타이머 정지·검사 실패·실패 표식을 우선한다."""
         self.assertEqual(1, collector.backup_health(self.now))

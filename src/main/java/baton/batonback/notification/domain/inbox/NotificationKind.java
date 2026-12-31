@@ -49,6 +49,7 @@ public enum NotificationKind {
     ACCOUNT_WARNING(ACCOUNT, "계정에 경고가 등록됐어요", "서비스 이용 규칙을 확인해 주세요."),
     ACCOUNT_SUSPENDED(ACCOUNT, "계정 이용이 정지됐어요", "계정의 이용 상태를 확인해 주세요."),
     SUSPENSION_REVOKED(ACCOUNT, "이용 정지가 해제됐어요", "계정의 이용 상태를 확인해 주세요."),
+    PRIVACY_CLEANUP_FAILED(ACCOUNT, "개인정보 정리에 실패했어요", "발생 시각에 해당하는 서버의 정리 작업 기록을 확인해 주세요."),
     SERVICE_NOTICE(ACCOUNT, "서비스 알림이 있어요", "새 안내가 도착했어요.");
 
     /** 알림함 탭에 표시할 분류다. 이메일 수신 설정과 별개다. */

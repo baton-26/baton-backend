@@ -1,8 +1,11 @@
 #!/bin/bash
 # 새 프로젝트와 임시 CA를 사용한다. 실제 DNS, SES, 회원 데이터에 접근하지 않는다.
 set -euo pipefail
-[[ $# == 2 || ( $# == 3 && $3 =~ ^--(recovery|load-local|load-local-full|load-ec2|rebuild-seed|rebuild)$ ) ]] || {
-    echo "check-https.sh <backend-image> <frontend-image> [--recovery|--load-local|--load-local-full|--load-ec2|--rebuild-seed|--rebuild]" >&2
+[[ $# == 2 || ( $# == 4 && $3 =~ ^--(backend|frontend)-blue-green$ && -n $4 ) ||
+    ( $# == 3 && $3 =~ ^--(blue-green|backend-blue-green|recovery|load-local|load-local-full|load-ec2|rebuild-seed|rebuild)$ ) ]] || {
+    echo 'check-https.sh <기존 백엔드> <프론트> --backend-blue-green [후보 백엔드]' >&2
+    echo 'check-https.sh <백엔드> <기존 프론트> --frontend-blue-green <후보 프론트>' >&2
+    echo "check-https.sh <backend-image> <frontend-image> [--blue-green|--backend-blue-green|--recovery|--load-local|--load-local-full|--load-ec2|--rebuild-seed|--rebuild]" >&2
     exit 2
 }
 # 로컬 소켓만 사용한다. 원격 Docker에서 장애 시험이나 임시 경로 마운트를 시도하지 않는다.
@@ -50,13 +53,38 @@ BATON_JWT_PRIVATE_KEY=$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:
 export BATON_JWT_PRIVATE_KEY
 
 paused_redis=
+session_sampler=
+holding_pid=
+browser_pid=
+# 외부 환경에 같은 이름이 있어도 이 실행에서 직접 붙인 태그만 정리한다.
+unset slot_images
+slot_images=()
 # 응답 지연 시험 중 중단돼도 같은 임시 Redis만 해제한 뒤 정리한다.
 cleanup() {
+    if [[ -n $browser_pid ]]; then
+        kill "$browser_pid" 2>/dev/null || true
+        wait "$browser_pid" || true
+    fi
     # 설정 렌더링 검사 도중 중단돼도 공개 포트 표시가 정리를 막지 않게 한다.
     if [[ $root =~ ^/(tmp|data)/baton-https[.][a-zA-Z0-9]{8}$ ]]; then rm -f "$root/enable-public-web"; fi
+    if [[ -n $holding_pid ]]; then
+        kill "$holding_pid" 2>/dev/null || true
+        wait "$holding_pid" || true
+    fi
+    if [[ -n $session_sampler && $root =~ ^/tmp/baton-https[.][a-zA-Z0-9]{8}$ ]]; then
+        rm -f "$root/sampling"
+        wait "$session_sampler" || true
+    fi
     if [[ -n $paused_redis ]]; then docker unpause "$paused_redis" >/dev/null 2>&1 || true; fi
-    app down --timeout 10 >/dev/null || return 1
+    if [[ -n ${slot_images:-} ]]; then
+        # 비활성 프로필의 백엔드도 Compose 정의에 남아 있으므로 명시적으로 정리한다.
+        app --profile slots down --timeout 10 --remove-orphans >/dev/null || return 1
+        [[ -z $(docker ps -aq --filter "label=com.docker.compose.project=$app_project") ]] || return 1
+    else
+        app down --timeout 10 >/dev/null || return 1
+    fi
     data down --timeout 15 >/dev/null || return 1
+    if [[ -n ${slot_images:-} ]]; then docker image rm "${slot_images[@]}" >/dev/null || return 1; fi
     if [[ $root =~ ^/(tmp|data)/baton-https[.][a-zA-Z0-9]{8}$ ]]; then rm -rf -- "$root"; fi
 }
 trap cleanup EXIT
@@ -68,7 +96,8 @@ chmod 0755 "$root/postgres"
 echo local-https-verify-google-123456 > "$root/state/google-site-verification"
 echo local-https-verify-naver-123456 > "$root/state/naver-site-verification"
 openssl req -new -newkey rsa:2048 -nodes -x509 -days 2 -subj '/CN=Baton Test CA' \
-    -addext basicConstraints=critical,CA:TRUE -keyout "$root/ca.key" -out "$root/ca.crt" 2>/dev/null
+    -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign,cRLSign \
+    -addext subjectKeyIdentifier=hash -keyout "$root/ca.key" -out "$root/ca.crt" 2>/dev/null
 
 # 두 주소를 인증하는 단기 서버 키를 만든다. 외부에서 읽을 수 없는 임시 루트 안에서만 사용한다.
 test_pair() {
@@ -78,7 +107,8 @@ test_pair() {
         -keyout "$folder/privkey.pem" -out "$root/server.csr" 2>/dev/null
     openssl x509 -req -in "$root/server.csr" -CA "$root/ca.crt" -CAkey "$root/ca.key" \
         -set_serial "$2" -days 1 -out "$folder/fullchain.pem" \
-        -extfile <(echo 'subjectAltName=DNS:baton26.kr,DNS:www.baton26.kr,DNS:load.baton.invalid') 2>/dev/null
+        -extfile <(printf '%s\n' 'subjectAltName=DNS:baton26.kr,DNS:www.baton26.kr,DNS:load.baton.invalid' \
+            'authorityKeyIdentifier=keyid,issuer') 2>/dev/null
     cat "$folder/fullchain.pem" "$folder/privkey.pem" > "$root/$1.pem"
     chmod 644 "$root/$1.pem"
 }
@@ -86,6 +116,23 @@ test_pair first 1
 test_pair second 2
 chmod 755 "$root/nginx"
 activate_pair "$root/first.pem"
+if [[ ${3:-} =~ ^--((frontend-|backend-)?blue-green)$ ]]; then
+    source infra/scripts/tests/bluegreen.sh
+    if [[ $3 == --frontend-blue-green ]]; then
+        prepare_slot_images "" "$4"
+        state=$home/state
+        touch "$home/enable-signup"
+        source infra/scripts/tests/frontend-bluegreen.sh
+    else
+        prepare_slot_images "${4:-}"
+    fi
+    # 관리형 단일 백엔드를 먼저 기동한다. 실제 배포처럼 프록시 이전보다 먼저 담당을 설정한다.
+    (lock_deployment 5 && route_state jobs)
+    if [[ $3 == --backend-blue-green ]]; then
+        source infra/scripts/tests/backend-bluegreen.sh
+        prepare_backend_test
+    fi
+fi
 start_base
 if [[ ${3:-} == --rebuild ]]; then
     # 격리된 복원본으로부터 전달받은 구조와 공개 자료만 빈 앱 DB에 가져온다.
@@ -100,7 +147,16 @@ fi
 backend_id=$(app ps -q backend)
 data_ids=$(data ps -q | sort)
 switch_site on
+if [[ ${3:-} == --backend-blue-green ]]; then
+    # 초기 HTTPS 전환이 프론트도 교체하므로 그 뒤에 백엔드 단독 시험의 내부 주소를 준비한다.
+    echo 'services: {frontend: {environment: {BATON_BOARD_API_ORIGIN: "http://nginx:8084"}}}' > "$root/board.yml"
+    app -f "$root/board.yml" up -d --wait --wait-timeout 90 --no-deps frontend
+fi
 proxy_id=$(app ps -q nginx)
+if [[ ${3:-} == --blue-green ]]; then
+    check_bluegreen
+    exit 0
+fi
 # 격리 시험에서는 공개 설정을 렌더링만 한다. 운영 포트는 실제로 열지 않는다.
 (
     # 이 검사는 실제 포트 공개 동작을 호출하지 않는다.
@@ -241,6 +297,14 @@ signup_and_login INSTRUCTOR
 remember_test_accounts
 check_accounts
 echo '원장과 강사 가입, 테스트용 이메일 인증, CSRF 없는 로그인 거부와 세션 격리 확인'
+if [[ ${3:-} == --frontend-blue-green ]]; then
+    check_frontend_bluegreen
+    exit 0
+fi
+if [[ ${3:-} == --backend-blue-green ]]; then
+    check_backend_bluegreen
+    exit 0
+fi
 if [[ ${3:-} == --rebuild-seed ]]; then
     # 로컬 예행연습에만 쓸 가상 회원이 담긴 원본을 만든다.
     [[ ! -e /run/baton-rebuild && ! -e $BATON_REBUILD_DIR/seed ]]
