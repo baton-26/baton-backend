@@ -1,6 +1,7 @@
 package baton.batonback.job.application.schedule;
 
 import baton.batonback.job.application.command.JobDeadlineSweep;
+import baton.batonback.platform.ScheduledWork;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.EnableScheduling;
@@ -14,11 +15,12 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 class JobDeadlineScheduler {
 
+    private final ScheduledWork scheduledWork;
     private final JobDeadlineSweep sweep;
 
     /** 여러 인스턴스가 동시에 호출해도 실제 작업은 DB 잠금을 얻은 한 곳에서만 수행한다. */
     @Scheduled(fixedDelayString = "${baton.job.auto-pause.delay:PT1M}")
     public void run() {
-        sweep.run();
+        scheduledWork.run(sweep::run);
     }
 }

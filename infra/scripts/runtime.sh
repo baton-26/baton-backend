@@ -235,6 +235,12 @@ app() (
     elif [[ -n ${home:-} && -e $home/enable-public-web ]]; then
         return 1
     fi
+    if [[ -n ${home:-} && ( -e $home/state/jobs || -L $home/state/jobs ) ]]; then
+        export BATON_JOBS_DIR="$home/state/jobs"
+        [[ -d $BATON_JOBS_DIR && ! -L $BATON_JOBS_DIR &&
+            -f $BATON_JOBS_DIR/owner && ! -L $BATON_JOBS_DIR/owner ]] || return 1
+        files+=(-f "$bundle/scripts/bluegreen/jobs.yml")
+    fi
     docker compose --env-file /dev/null -p "$app_project" "${files[@]}" "$@"
 )
 

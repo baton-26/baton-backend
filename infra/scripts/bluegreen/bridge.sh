@@ -45,9 +45,9 @@ recover_proxy() {
     esac
 }
 
-# 최초 이전에는 기존 도구와 같은 서버·디스크 검증을 거친다. 색상 전환은 아직 CD에 공개하지 않는다.
+# 초기 담당 설정과 프록시 이전에는 기존 도구와 같은 서버·디스크 검증을 거친다.
 main_bridge() {
-    [[ $# == 1 && $1 =~ ^(install|restore|recover|check)$ ]] || return 2
+    [[ $# == 1 && $1 =~ ^(jobs|install|restore|recover|check)$ ]] || return 2
     export PATH=/usr/local/bin:/usr/bin:/bin:/snap/bin
     home=/opt/baton
     bundle=$(cd "$(dirname "$0")/../.." && pwd -P)
@@ -56,6 +56,7 @@ main_bridge() {
     [[ $bundle == "$(readlink -f "$home/current")" && -f $home/enable-https && ! -L $home/enable-https ]]
     server_context
     case "$1" in
+        jobs) require_legacy_routes && route_state jobs ;;
         install) install_proxy ;;
         restore) restore_proxy ;;
         recover) recover_proxy ;;
