@@ -4,10 +4,15 @@ import baton.batonback.matching.application.command.HiringDecisions;
 import baton.batonback.matching.application.command.MatchRetention;
 import baton.batonback.matching.application.command.PrivateInformation;
 import baton.batonback.matching.application.query.InterviewQuery;
+import baton.batonback.matching.application.query.OperatorHistory;
+import baton.batonback.matching.application.query.OperatorNoticeViews;
+import baton.batonback.matching.application.schedule.PrivacyScheduler;
 import baton.batonback.matching.domain.matchcase.Hiring;
 import baton.batonback.matching.domain.matchcase.ReportError;
+import baton.batonback.matching.domain.operation.OperatorNote.Target;
 import baton.batonback.platform.CurrentUser;
 import baton.batonback.safety.api.ReportRetention;
+import baton.batonback.safety.application.query.ReviewQuery;
 import baton.batonback.safety.domain.Review;
 import baton.batonback.shared.BusinessException;
 import baton.batonback.shared.CommonErrorCode;
@@ -33,6 +38,88 @@ class PrivacyRetentionTests extends SanctionSupport {
     @Autowired private ReportRetention reportRetention;
     @Autowired private InterviewQuery interviews;
     @Autowired private PrivateInformation information;
+    @Autowired private PrivacyScheduler scheduler;
+    @Autowired private ReviewQuery reviewQuery;
+    @Autowired private OperatorNoticeViews notices;
+    @Autowired private OperatorHistory history;
+
+    /** 다음 새벽까지 DB에 신고 원문이 남아 있어도 30일 정각부터 신고자와 운영자 모두 볼 수 없다. */
+    @Test
+    void masksResolvedReportBeforeDailyRun() {
+        var report = resolve(owner, Review.Action.SUSPEND_INDEFINITE);
+        var detail = reviewQuery.detail(operator, report);
+        var end = detail.resolvedAt().plus(Duration.ofDays(30));
+        at(end.minusSeconds(1));
+        review.revoke(operator, report, "정지 해제 사유");
+        assertThat(reviewQuery.reply(owner, detail.reportNo()).reporterReply()).isEqualTo("검토를 완료했습니다.");
+        assertThat(reviewQuery.detail(operator, report).decision().internalNote()).isEqualTo("내부 메모");
+        at(end);
+        assertThat(reviewQuery.reply(owner, detail.reportNo()).reporterReply()).isEqualTo("파기됨");
+        var hidden = reviewQuery.detail(operator, report);
+        assertThat(hidden.reason()).isEqualTo("파기됨");
+        assertThat(hidden.reportedSnapshot().path("erased").asBoolean()).isTrue();
+        assertThat(hidden.decision().internalNote()).isNull();
+        assertThat(hidden.decision().resolution()).isEqualTo("파기됨");
+        assertThat(hidden.measure().revokeReason()).isEqualTo("정지 해제 사유");
+        at(hidden.measure().revokedAt().plus(Duration.ofDays(30)));
+        assertThat(reviewQuery.detail(operator, report).measure().revokeReason()).isEqualTo("파기됨");
+        assertThat(db.queryForObject("select internal_note from abuse_report where id=?", String.class, report))
+                .isEqualTo("내부 메모");
+    }
+
+    /** 공개 안내 본문과 운영자 이력은 정리 지연 시에도 동일한 시점에 만료된다. */
+    @Test
+    void hidesExpiredMessagesBeforeDailyRun() {
+        var end = hired(false).plus(Duration.ofDays(30));
+        var target = new Target(null, id);
+        db.update("""
+                insert into progress_event(id, case_id, event_type, visibility, occurred_at, details)
+                values (gen_random_uuid(), ?, 'OPERATOR_NOTICE', 'PARTIES', now(),
+                    jsonb_build_object('message','기존 안내','recipients',jsonb_build_array(cast(? as text))))
+                """, id, owner.id());
+        at(end.minusSeconds(1));
+        assertThat(notices.received(owner.id(), target, null, 5)).hasSize(1);
+        assertThat(history.recent(target, 100)).extracting(OperatorHistory.Event::message).contains("기존 안내");
+        at(end);
+        assertThat(notices.received(owner.id(), target, null, 5)).isEmpty();
+        assertThat(history.recent(target, 100)).extracting(OperatorHistory.Event::message).doesNotContain("기존 안내");
+        assertThat(count("select count(*) from progress_event where case_id=? and details->>'message'='기존 안내'"))
+                .isOne();
+    }
+
+    /** 매칭 이력과 종결 신고가 각각 한 묶음을 넘더라도 하루치 정리에서 모두 처리한다. */
+    @Test
+    void drainsDailyBacklogAndRemovesReleasedReportReferences() {
+        hired(true);
+        var original = resolve(owner, Review.Action.NONE);
+        var resolved = db.queryForObject("select resolved_at from abuse_report where id=?", Instant.class, original);
+        db.update("""
+                insert into progress_event(id, case_id, event_type, visibility, occurred_at, details)
+                select gen_random_uuid(), ?, 'INTERNAL_MEMO', 'OPERATOR_ONLY', now(), '{"message":"상담"}'
+                from generate_series(1, 103)
+                """, id);
+        db.update("""
+                insert into abuse_report(id, reporter_id, request_id, report_no, category, report_type,
+                    target_account_id, target_case_id, target_round_id, status, reason, reported_snapshot,
+                    handled_by, action_level, resolution, reporter_reply, created_at, resolved_at)
+                select gen_random_uuid(), reporter_id, gen_random_uuid(), '1900-' || (1000 + n), category,
+                    report_type, target_account_id, target_case_id, target_round_id, status, reason,
+                    reported_snapshot, handled_by, action_level, resolution, reporter_reply, created_at, resolved_at
+                from abuse_report cross join generate_series(1, 102) n where id=?
+                """, original);
+        at(resolved.plus(Duration.ofDays(30)));
+        scheduler.expireDaily();
+        assertThat(count("select count(*) from progress_event where case_id=? and details->>'message' is not null"))
+                .isZero();
+        assertThat(count("select count(*) from abuse_report where target_case_id=? and erased_at is not null"))
+                .isEqualTo(103);
+        assertThat(count("select count(*) from match_case where id=?")).isOne();
+
+        at(resolved.plus(Duration.ofDays(90)));
+        scheduler.expireDaily();
+        assertThat(count("select count(*) from abuse_report where target_case_id=?")).isZero();
+        assertThat(count("select count(*) from match_case where id=?")).isZero();
+    }
 
     /** 기한 직전과 정각을 재현한다. */
     private void at(Instant time) {

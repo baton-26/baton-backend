@@ -3,6 +3,7 @@ package baton.batonback.safety.application.command;
 import baton.batonback.notification.api.ExpiredNotifications;
 import baton.batonback.safety.api.ReportRetention;
 import baton.batonback.safety.application.port.ReportCleanup;
+import baton.batonback.safety.domain.Review;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
@@ -24,13 +25,14 @@ public class ReportExpiry implements ReportRetention {
     /** 장기 정지 중에는 최소 근거만 유지하며, 신고 번호 순번은 삭제 대상에서 제외한다. */
     @Override
     @Transactional
-    public void expire() {
+    public int expire() {
         var now = clock.instant();
-        reports.eraseContent(now.minus(Duration.ofDays(30)), now);
+        int erased = reports.eraseContent(now.minus(Review.CONTENT_RETENTION), now);
         var ids = reports.lockExpired(now.minus(Duration.ofDays(90)));
-        if (ids.isEmpty()) return;
+        if (ids.isEmpty()) return erased;
         notifications.reports(ids);
         reports.delete(ids);
+        return erased + ids.size();
     }
 
     /** {@inheritDoc} */

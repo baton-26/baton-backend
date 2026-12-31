@@ -3,6 +3,6 @@ package baton.batonback.account.api;
 /** 파기 절차 도입 전에 탈퇴했던 회원을 정리한다. */
 public interface PastWithdrawals {
 
-    /** 기존 상태 전이나 알림을 다시 실행하지 않고 정리가 필요한 회원만 처리한다. */
-    void erasePending();
+    /** 한 묶음을 파기하고 회원 수를 반환한다. 더 이상 미처리 회원이 없으면 0이다. */
+    int erasePending();
 }

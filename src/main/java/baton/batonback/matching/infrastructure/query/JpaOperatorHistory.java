@@ -1,8 +1,11 @@
 package baton.batonback.matching.infrastructure.query;
 
 import baton.batonback.matching.application.query.OperatorHistory;
+import baton.batonback.matching.domain.matchcase.MatchPrivacy;
 import baton.batonback.matching.domain.operation.OperatorNote.Target;
+import baton.batonback.matching.infrastructure.ProgressPrivacy;
 import jakarta.persistence.EntityManager;
+import java.time.Clock;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
@@ -13,16 +16,21 @@ import org.springframework.stereotype.Repository;
 class JpaOperatorHistory implements OperatorHistory {
 
     private final EntityManager em;
+    private final Clock clock;
 
     /** 이력에 저장된 다른 처리 사유와 변경 전후 사본은 읽지 않는다. */
     @Override
     public List<Event> recent(Target target, int limit) {
         String scope = target.caseId() == null ? "job_request_id" : "case_id";
         List<?> events = em.createNativeQuery("""
-                select event_type, occurred_at,
-                       case when event_type in ('OPERATOR_NOTICE','INTERNAL_MEMO') then details->>'message' end
-                from progress_event where %s=:id order by occurred_at desc, id desc
-                """.formatted(scope), Event.class).setParameter("id", target.id()).setMaxResults(limit).getResultList();
+                select e.event_type, e.occurred_at,
+                       case when e.event_type in ('OPERATOR_NOTICE','INTERNAL_MEMO') and not %s
+                            then e.details->>'message' end
+                from progress_event e left join match_case m on m.id=e.case_id
+                where e.%s=:id order by e.occurred_at desc, e.id desc
+                """.formatted(ProgressPrivacy.EXPIRED, scope), Event.class)
+                .setParameter("id", target.id()).setParameter("before", clock.instant().minus(MatchPrivacy.CONDITIONS))
+                .setMaxResults(limit).getResultList();
         return events.stream().map(Event.class::cast).toList();
     }
 }

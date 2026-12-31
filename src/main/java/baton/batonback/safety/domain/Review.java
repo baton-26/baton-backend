@@ -13,6 +13,14 @@ public record Review(AbuseReport report, Status status, long version, UUID handl
     /** 접수, 검토, 완료 순서로만 진행한다. */
     public enum Status { NEW, REVIEWING, RESOLVED }
 
+    /** 신고 원문과 정지 해제 사유는 각각 종결·해제 시점부터 같은 기간 보관한다. */
+    public static final Duration CONTENT_RETENTION = Duration.ofDays(30);
+
+    /** 일일 정리가 아직 실행되지 않았어도 원문 열람 기한을 연장하지 않는다. */
+    public static boolean contentExpired(Instant endedAt, Instant now) {
+        return endedAt != null && !endedAt.plus(CONTENT_RETENTION).isAfter(now);
+    }
+
     /** 경고와 이용 정지만 제재 이력을 만든다. */
     public enum Action {
         NONE, NOTICE, WARNING, SUSPEND_7, SUSPEND_30, SUSPEND_INDEFINITE;

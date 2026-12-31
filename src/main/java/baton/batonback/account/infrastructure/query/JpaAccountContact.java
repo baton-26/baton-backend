@@ -4,6 +4,7 @@ import baton.batonback.account.api.AccountContact;
 import baton.batonback.account.domain.account.NotificationSettings;
 import baton.batonback.platform.NotificationMail;
 import jakarta.persistence.EntityManager;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -16,6 +17,14 @@ class JpaAccountContact implements AccountContact {
 
     private final EntityManager em;
     private final NotificationMail mail;
+
+    /** 서비스 알림함에만 전달하므로 이메일 설정과 인증 여부를 검사하지 않는다. */
+    @Override
+    public List<UUID> activeOperators() {
+        return em.createQuery("""
+                select a.id from AccountJpaEntity a where a.role = OPERATOR and a.status = ACTIVE
+                """, UUID.class).getResultList();
+    }
 
     /** 회원 모듈 안에서만 주소를 읽는다. 설정 확인 이후 계정이 바뀐 경우에는 전송하지 않는다. */
     @Override

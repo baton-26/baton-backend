@@ -23,6 +23,7 @@ import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataAccessException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -100,10 +101,17 @@ public class AccountWithdrawal implements PastWithdrawals {
     /** 예전 탈퇴에는 재확인할 로그인 기기가 없으며 기존 종료 기록과 감사 기록을 중복 생성하지 않는다. */
     @Override
     @Transactional
-    public void erasePending() {
-        for (var id : states.pendingErasure()) {
+    public int erasePending() {
+        if (!states.hasPendingErasure()) return 0;
+        var members = states.pendingErasure();
+        // 기동 후에는 정기 재시도가 없다. 잠긴 건만 남았다면 무한 대기 대신 운영자에게 알린다.
+        if (members.isEmpty() && states.hasPendingErasure()) {
+            throw new CannotAcquireLockException("파기 대기 중인 탈퇴 회원이 잠겨 있습니다.");
+        }
+        for (var id : members) {
             erase(id, states.lock(id).role(), null);
         }
+        return members.size();
     }
 
     /** 회원 모듈과 연결된 사본을 모두 처리해야 파기 시각을 기록한다. */

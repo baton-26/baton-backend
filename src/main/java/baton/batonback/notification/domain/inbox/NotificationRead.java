@@ -45,7 +45,7 @@ public record NotificationRead(UUID id, Instant readAt, Destination destination)
             case PROFILE_CHECK -> new Destination(Screen.PROFILE, null);
             case ACCOUNT_NOTICE, ACCOUNT_WARNING, ACCOUNT_SUSPENDED, SUSPENSION_REVOKED ->
                     new Destination(Screen.ACCOUNT, null);
-            case SERVICE_NOTICE -> null;
+            case PRIVACY_CLEANUP_FAILED, SERVICE_NOTICE -> null;
         };
         return new NotificationRead(id, readAt, destination);
     }
