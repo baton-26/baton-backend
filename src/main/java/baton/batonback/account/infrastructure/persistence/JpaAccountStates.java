@@ -56,6 +56,14 @@ class JpaAccountStates implements AccountStates {
         return rows.stream().map(UUID.class::cast).toList();
     }
 
+    /** 잠금 때문에 건너뛴 회원이 있으면 전체 정리를 마쳤다고 보고하지 않는다. */
+    @Override
+    public boolean hasPendingErasure() {
+        return (Boolean) em.createNativeQuery("""
+                select exists(select 1 from account where status='WITHDRAWN' and erased_at is null)
+                """, Boolean.class).getSingleResult();
+    }
+
     /** 이전 인증 주소까지 계정과 로그인 수단 양쪽으로 찾아 외래 키의 역순으로 삭제한다. */
     @Override
     public void erase(UUID member, Instant at) {

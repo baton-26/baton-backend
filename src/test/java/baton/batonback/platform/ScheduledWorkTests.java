@@ -20,6 +20,34 @@ class ScheduledWorkTests {
     @TempDir
     Path root;
 
+    /** 기존 단일 서버에서는 기동 즉시, 대기 서버는 인계 뒤 여러 정기 작업이 겹쳐도 한 번만 실행한다. */
+    @Test
+    void runsStartupOnceOnFirstActivation() throws Exception {
+        var owner = root.resolve("owner");
+        var count = new AtomicInteger();
+        var single = new ScheduledWork("", owner, root);
+        single.onActivation(count::incrementAndGet);
+        assertThat(count.get()).isOne();
+        single.run(() -> {});
+        assertThat(count.get()).isOne();
+
+        Files.writeString(owner, "backend-blue");
+        var green = new ScheduledWork("backend-green", owner, root);
+        green.onActivation(count::incrementAndGet);
+        Files.writeString(owner, "paused-backend-blue");
+        green.run(() -> {});
+        assertThat(count.get()).isOne();
+        Files.writeString(owner, "backend-green");
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(() -> green.run(() -> {}));
+            var second = pool.submit(() -> green.run(() -> {}));
+            first.get(5, TimeUnit.SECONDS);
+            second.get(5, TimeUnit.SECONDS);
+        }
+        assertThat(count.get()).isEqualTo(2);
+        assertThat(root.resolve("baton-jobs-busy")).doesNotExist();
+    }
+
     /** 기존 배포는 담당 파일 없이도 동작하고 잘못된 관리 설정은 시작하지 못한다. */
     @Test
     void legacyAndInvalidConfiguration() throws IOException {

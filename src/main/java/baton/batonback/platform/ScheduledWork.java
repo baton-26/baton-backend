@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -18,6 +19,7 @@ public class ScheduledWork {
     private final String slot;
     private final Path owner;
     private final Path busy;
+    private final ConcurrentLinkedQueue<Runnable> startupTasks = new ConcurrentLinkedQueue<>();
     private int running;
 
     /** 단일 서비스 배포에서는 슬롯 설정과 공유 디렉터리가 필요 없다. */
@@ -44,8 +46,30 @@ public class ScheduledWork {
         Files.writeString(temporary.resolve("baton-jobs-ready"), slot);
     }
 
+    /** 담당 서버는 즉시 실행하고, 배포 대기 서버는 인계 뒤 첫 작업에서 한 번만 실행한다. */
+    public void onActivation(Runnable task) {
+        startupTasks.add(task);
+        runIfActive(this::drainStartupTasks);
+    }
+
+    /** 여러 작업이 동시에 시작해도 각 기동 작업은 한 스레드만 가져간다. */
+    private void drainStartupTasks() {
+        Runnable task;
+        while ((task = startupTasks.poll()) != null) {
+            task.run();
+        }
+    }
+
     /** 실제 작업 스레드에서 확인한다. 대기 중 담당이 바뀌면 다음 주기에 새 담당이 DB를 조회한다. */
     public void run(Runnable task) {
+        runIfActive(() -> {
+            drainStartupTasks();
+            task.run();
+        });
+    }
+
+    /** 기동 작업과 정기 작업에 같은 배포 인계 보호를 적용한다. */
+    private void runIfActive(Runnable task) {
         if (slot.isEmpty()) {
             task.run();
             return;

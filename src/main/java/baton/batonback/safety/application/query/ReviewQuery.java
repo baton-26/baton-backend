@@ -10,6 +10,7 @@ import baton.batonback.safety.domain.Sanction;
 import baton.batonback.shared.BusinessException;
 import baton.batonback.shared.CommonErrorCode;
 import baton.batonback.shared.Slice;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -29,6 +30,7 @@ public class ReviewQuery {
     private final ReportHistory history;
     private final AuditTrail audit;
     private final JsonMapper json;
+    private final Clock clock;
 
     /** 신고자가 자신의 접수 번호로 볼 수 있는 정보다. */
     public record Reply(String reportNo, Review.Status status, String reporterReply) {}
@@ -47,7 +49,8 @@ public class ReviewQuery {
     public Reply reply(CurrentUser user, String number) {
         if (!number.startsWith("RPT-")) throw new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND);
         var review = reviews.own(user.id(), number.substring(4));
-        return new Reply(number, review.status(), review.decision() == null ? null : review.decision().reporterReply());
+        var decision = visibleDecision(review, Review.contentExpired(review.resolvedAt(), clock.instant()));
+        return new Reply(number, review.status(), decision == null ? null : decision.reporterReply());
     }
 
     /** 조회만으로 처리자를 배정하지 않는다. */
@@ -64,12 +67,23 @@ public class ReviewQuery {
         var review = reviews.get(id, false);
         var report = review.report();
         var input = report.submission();
+        var now = clock.instant();
+        boolean expired = Review.contentExpired(review.resolvedAt(), now);
         var measure = reviews.sanction(id).map(s -> new Measure(s.kind(), s.start(), s.end(),
-                s.revokedAt(), s.revokedBy(), s.revokeReason())).orElse(null);
+                s.revokedAt(), s.revokedBy(), Review.contentExpired(s.revokedAt(), now) ? "파기됨" : s.revokeReason()))
+                .orElse(null);
         audit.record(new AuditTrail.Event(actor, AuditTrail.Target.ABUSE_REPORT, id, AuditTrail.Action.VIEW_PRIVATE,
                 AuditTrail.Purpose.MEMBER_SAFETY, AuditTrail.Result.SUCCESS));
         return new Detail(id, input.caseId(), "RPT-" + report.number(), review.status(), review.version(), review.handler(),
-                report.createdAt(), input.category(), input.type(), input.reason(), json.readTree(report.snapshot()),
-                history.events(input.caseId()), review.decision(), review.resolvedAt(), measure);
+                report.createdAt(), input.category(), input.type(), expired ? "파기됨" : input.reason(),
+                expired ? json.createObjectNode().put("erased", true) : json.readTree(report.snapshot()),
+                history.events(input.caseId()), visibleDecision(review, expired), review.resolvedAt(), measure);
+    }
+
+    /** 정리 전후에 동일한 파기 표시를 사용하고 조치 수준은 유지한다. */
+    private Review.Decision visibleDecision(Review review, boolean expired) {
+        var decision = review.decision();
+        if (!expired || decision == null) return decision;
+        return new Review.Decision(decision.action(), "파기됨", "파기됨", null);
     }
 }

@@ -21,7 +21,7 @@ class JpaReportCleanup implements ReportCleanup {
 
     /** 진행 중인 신고는 별도 증빙으로 유지하고, 정지 해제 사유에는 해제 시점부터 기한을 적용한다. */
     @Override
-    public void eraseContent(Instant before, Instant now) {
+    public int eraseContent(Instant before, Instant now) {
         List<?> rows = em.createNativeQuery("""
                 select id from abuse_report where status='RESOLVED' and resolved_at <= :before and erased_at is null
                 order by resolved_at, id limit 100 for update skip locked
@@ -36,11 +36,12 @@ class JpaReportCleanup implements ReportCleanup {
             em.createNativeQuery("update account_sanction set reason='파기됨' where report_id in (:ids)")
                     .setParameter("ids", ids).executeUpdate();
         }
-        em.createNativeQuery("""
+        int revocations = em.createNativeQuery("""
                 update account_sanction set revoke_reason='파기됨' where id in (
                     select id from account_sanction where report_id is not null and revoked_at <= :before
                     and revoke_reason <> '파기됨' order by id limit 100 for update skip locked)
                 """).setParameter("before", before).executeUpdate();
+        return rows.size() + revocations;
     }
 
     /** 해제 또는 만료되지 않은 정지와 효력 종료 후 90일이 지나지 않은 정지는 계속 보호한다. */

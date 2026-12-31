@@ -20,6 +20,9 @@ public interface AccountStates {
     /** 파기 전인 기존 탈퇴 회원만 잠근다. 다른 작업자가 처리 중인 회원은 건너뛴다. */
     List<UUID> pendingErasure();
 
+    /** 다른 작업자가 잠근 회원까지 포함해 파기 대기 건이 남았는지 확인한다. */
+    boolean hasPendingErasure();
+
     /** 탈퇴 상태를 잠근 트랜잭션에서 인증 수단과 회원 원문을 파기한다. */
     void erase(UUID member, Instant at);
 }
