@@ -13,9 +13,10 @@ mock_provider "aws" {
 }
 
 variables {
-  aws_account_id = "123456789012"
-  ubuntu_ami_id  = "ami-0123456789abcdef0"
-  run_id         = "ac133abc"
+  aws_account_id       = "123456789012"
+  ubuntu_ami_id        = "ami-0123456789abcdef0"
+  run_id               = "ac133abc"
+  runtime_boundary_arn = "arn:aws:iam::123456789012:policy/BatonLoadRuntimeBoundary"
 }
 
 run "guardrails" {
@@ -76,7 +77,28 @@ run "reject_production_name" {
 # 실행자에게 위임한 역할 생성 권한이 시험 EC2의 권한 범위까지 넓히지 않도록 한다.
 run "runtime_boundary" {
   command = plan
-  variables { runtime_boundary_arn = "arn:aws:iam::123456789012:policy/test-only" }
+  assert {
+    condition = (
+      aws_ecr_repository.run.name == "baton-load-ac133abc" &&
+      aws_ecr_repository.run.image_tag_mutability == "IMMUTABLE" &&
+      aws_ecr_repository.run.force_delete &&
+      one(aws_ecr_repository.run.encryption_configuration).encryption_type == "AES256"
+    )
+    error_message = "이번 실행의 암호화된 임시 저장소만 만들고 태그 덮어쓰기를 차단합니다."
+  }
+  assert {
+    condition = (
+      length(jsondecode(aws_iam_role_policy.host["runner"].policy).Statement) == 1 &&
+      length(jsondecode(aws_iam_role_policy.host["target"].policy).Statement) == 3 &&
+      jsondecode(aws_iam_role_policy.host["target"].policy).Statement[2] == {
+        Effect    = "Allow"
+        Action    = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer", "ecr:BatchCheckLayerAvailability"]
+        Resource  = ["arn:aws:ecr:ap-northeast-2:123456789012:repository/baton-load-ac133abc"]
+        Condition = { StringEquals = { "aws:ResourceTag/LoadRun" = "baton-load-ac133abc" } }
+      }
+    )
+    error_message = "대상은 태그까지 일치하는 단일 시험 저장소만 읽어야 합니다."
+  }
   assert {
     condition     = alltrue([for role in aws_iam_role.host : role.permissions_boundary == var.runtime_boundary_arn])
     error_message = "두 시험 역할에 모두 지정한 권한 경계를 적용해야 합니다."
@@ -85,6 +107,12 @@ run "runtime_boundary" {
 
 run "reject_foreign_boundary" {
   command = plan
-  variables { runtime_boundary_arn = "arn:aws:iam::111111111111:policy/test-only" }
+  variables { runtime_boundary_arn = "arn:aws:iam::111111111111:policy/BatonLoadRuntimeBoundary" }
+  expect_failures = [var.runtime_boundary_arn]
+}
+
+run "reject_other_boundary" {
+  command = plan
+  variables { runtime_boundary_arn = "arn:aws:iam::123456789012:policy/another" }
   expect_failures = [var.runtime_boundary_arn]
 }
