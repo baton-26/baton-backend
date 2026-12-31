@@ -626,12 +626,12 @@ erDiagram
 | `side` | 동의자 측 | TEXT |  | 필수 | OWNER(원장) / INSTRUCTOR(강사) |
 | `slot_id` | 동의한 일정 ID | UUID | 복합 FK | 필수 | `(case_id, slot_id)` → `interview_slot(case_id, id)` |
 | `fields` | 공개 허용 항목 | TEXT[] |  | 필수 | 동의할 때 화면에 보여 준 공개 항목 목록입니다. 첫 버전은 묶음 동의라 원장은 학원명·학원 연락처·면접 장소, 강사는 이름·연락처로 고정이며 항목을 고르는 기능은 없습니다. |
-| `notice_version` | 안내문 버전 | TEXT |  | 필수 |  |
+| `notice_version` | 안내문 버전 | TEXT |  | 필수 | 당사자가 확인한 버전을 보존합니다. [v2 전환 마이그레이션](../src/main/resources/db/migration/matching/V20261231134000__end_v1_disclosure_consents.sql)은 종료되지 않은 v1만 종료하고, 새로 동의하면 v2 행을 추가합니다. |
 | `account_info_version` | 계정 정보 버전 | INTEGER |  | 필수 |  |
 | `academy_info_version` | 학원 정보 버전 | INTEGER |  | 선택 |  |
 | `agreed_at` | 동의 시각 | TIMESTAMPTZ |  | 필수 |  |
 | `ended_at` | 동의 종료 시각 | TIMESTAMPTZ |  | 선택 |  |
-| `end_reason` | 종료 사유 | TEXT |  | 선택 | MATCH_CLOSED(미채용·면접 취소·면접 미진행 종료) / HIRING_DISPUTED(채용 이의 접수) / BLOCKED(차단) / ACADEMY_EXCLUDED(강사가 학원을 제외함. 상대 화면에는 사유를 구분해 보여 주지 않음) / SUSPENDED(정지) / ACCOUNT_WITHDRAWN(탈퇴) / INFO_CHANGED(정보 변경) / REVERIFICATION(학원 재검수) / SCHEDULE_CHANGED(일정 변경) / WITHDRAWN(철회. 첫 버전에서는 철회 기능이 없어 쓰지 않음)<br>종료된 동의는 되살리지 않습니다. 다시 공개하려면 새로 동의합니다.<br>제약: `CHECK ((ended_at IS NULL) = (end_reason IS NULL))` |
+| `end_reason` | 종료 사유 | TEXT |  | 선택 | MATCH_CLOSED(미채용·면접 취소·면접 미진행 종료) / HIRING_DISPUTED(채용 이의 접수) / BLOCKED(차단) / ACADEMY_EXCLUDED(강사가 학원을 제외함. 상대 화면에는 사유를 구분해 보여 주지 않음) / SUSPENDED(정지) / ACCOUNT_WITHDRAWN(탈퇴) / INFO_CHANGED(정보 변경) / REVERIFICATION(학원 재검수) / SCHEDULE_CHANGED(일정 변경) / NOTICE_CHANGED(안내문 변경) / WITHDRAWN(철회. 첫 버전에서는 철회 기능이 없어 쓰지 않음)<br>종료된 동의는 되살리지 않습니다. 다시 공개하려면 새로 동의합니다.<br>제약: `CHECK ((ended_at IS NULL) = (end_reason IS NULL))` |
 
 ### 4-6. 보호·알림
 
