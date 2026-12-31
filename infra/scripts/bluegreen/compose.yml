@@ -1,0 +1,37 @@
+# 기본 앱·HTTPS·검색 인증 설정을 모두 합친 뒤에만 추가한다.
+# 슬롯을 직접 지정한 경우에만 기동하며 외부 포트나 기존 서비스의 별칭을 만들지 않는다.
+# extends는 원본 한 파일만 읽으므로 검색 인증 두 항목은 별도로 전달한다.
+x-frontend: &frontend
+  extends: {file: ./compose.app.yml, service: frontend}
+  profiles: [slots]
+  environment:
+    GOOGLE_SITE_VERIFICATION: ${GOOGLE_SITE_VERIFICATION:?}
+    NAVER_SITE_VERIFICATION: ${NAVER_SITE_VERIFICATION:-}
+
+services:
+  nginx:
+    labels:
+      kr.baton.routes: "v1"
+    volumes:
+      - type: bind
+        source: ${BATON_ROUTE_DIR:?}/nginx.conf
+        target: /etc/nginx/nginx.conf
+        read_only: true
+        bind:
+          create_host_path: false
+      # 파일 하나를 마운트하면 호스트의 원자적 파일 교체가 기존 컨테이너에 전달되지 않는다.
+      - type: bind
+        source: ${BATON_ROUTE_DIR:?}/peers
+        target: /etc/nginx/baton-routes
+        read_only: true
+        bind:
+          create_host_path: false
+
+  backend-blue:
+    extends: {file: ./compose.app.yml, service: backend}
+    profiles: [slots]
+  backend-green:
+    extends: {file: ./compose.app.yml, service: backend}
+    profiles: [slots]
+  frontend-blue: *frontend
+  frontend-green: *frontend

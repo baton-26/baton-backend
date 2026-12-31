@@ -192,6 +192,7 @@ main() {
     # shellcheck source=runtime.sh
     source "$bundle/scripts/runtime.sh"
     lock_deployment 360
+    require_legacy_routes
     [[ "$bundle" == "$(readlink -f "$home/current")" ]]
     server_context
     # ECR 인증 정보는 배포 중에만 root 전용 메모리 디렉터리에 둔다.
