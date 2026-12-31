@@ -104,6 +104,11 @@ main() {
     lock_deployment 360
     [[ $bundle == "$(readlink -f "$home/current")" ]]
     server_context
+    if [[ -e $home/state/bluegreen.json || -L $home/state/bluegreen.json ]]; then
+        route_state certificate
+    else
+        require_legacy_routes
+    fi
     install -d -m 0700 "$root" "$root/acme" "$root/work" "$root/log"
     local options=(--config-dir "$root/acme" --work-dir "$root/work" --logs-dir "$root/log"
         --cert-name baton26.kr --non-interactive)

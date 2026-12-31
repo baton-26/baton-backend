@@ -1,8 +1,8 @@
 #!/bin/bash
 # 새 프로젝트와 임시 CA를 사용한다. 실제 DNS, SES, 회원 데이터에 접근하지 않는다.
 set -euo pipefail
-[[ $# == 2 || ( $# == 3 && $3 =~ ^--(recovery|load-local|load-local-full|load-ec2|rebuild-seed|rebuild)$ ) ]] || {
-    echo "check-https.sh <backend-image> <frontend-image> [--recovery|--load-local|--load-local-full|--load-ec2|--rebuild-seed|--rebuild]" >&2
+[[ $# == 2 || ( $# == 3 && $3 =~ ^--(blue-green|recovery|load-local|load-local-full|load-ec2|rebuild-seed|rebuild)$ ) ]] || {
+    echo "check-https.sh <backend-image> <frontend-image> [--blue-green|--recovery|--load-local|--load-local-full|--load-ec2|--rebuild-seed|--rebuild]" >&2
     exit 2
 }
 # 로컬 소켓만 사용한다. 원격 Docker에서 장애 시험이나 임시 경로 마운트를 시도하지 않는다.
@@ -50,13 +50,21 @@ BATON_JWT_PRIVATE_KEY=$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:
 export BATON_JWT_PRIVATE_KEY
 
 paused_redis=
+# 외부 환경에 같은 이름이 있어도 이 실행에서 직접 붙인 태그만 정리한다.
+unset slot_images
+slot_images=()
 # 응답 지연 시험 중 중단돼도 같은 임시 Redis만 해제한 뒤 정리한다.
 cleanup() {
     # 설정 렌더링 검사 도중 중단돼도 공개 포트 표시가 정리를 막지 않게 한다.
     if [[ $root =~ ^/(tmp|data)/baton-https[.][a-zA-Z0-9]{8}$ ]]; then rm -f "$root/enable-public-web"; fi
     if [[ -n $paused_redis ]]; then docker unpause "$paused_redis" >/dev/null 2>&1 || true; fi
-    app down --timeout 10 >/dev/null || return 1
+    if [[ -n ${slot_images:-} ]]; then
+        app down --timeout 10 --remove-orphans >/dev/null || return 1
+    else
+        app down --timeout 10 >/dev/null || return 1
+    fi
     data down --timeout 15 >/dev/null || return 1
+    if [[ -n ${slot_images:-} ]]; then docker image rm "${slot_images[@]}" >/dev/null || return 1; fi
     if [[ $root =~ ^/(tmp|data)/baton-https[.][a-zA-Z0-9]{8}$ ]]; then rm -rf -- "$root"; fi
 }
 trap cleanup EXIT
@@ -86,6 +94,10 @@ test_pair first 1
 test_pair second 2
 chmod 755 "$root/nginx"
 activate_pair "$root/first.pem"
+if [[ ${3:-} == --blue-green ]]; then
+    source infra/scripts/tests/bluegreen.sh
+    prepare_slot_images
+fi
 start_base
 if [[ ${3:-} == --rebuild ]]; then
     # 격리된 복원본으로부터 전달받은 구조와 공개 자료만 빈 앱 DB에 가져온다.
@@ -101,6 +113,10 @@ backend_id=$(app ps -q backend)
 data_ids=$(data ps -q | sort)
 switch_site on
 proxy_id=$(app ps -q nginx)
+if [[ ${3:-} == --blue-green ]]; then
+    check_bluegreen
+    exit 0
+fi
 # 격리 시험에서는 공개 설정을 렌더링만 한다. 운영 포트는 실제로 열지 않는다.
 (
     # 이 검사는 실제 포트 공개 동작을 호출하지 않는다.

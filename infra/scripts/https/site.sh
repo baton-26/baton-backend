@@ -29,6 +29,7 @@ switch_site() {
 main_site() {
     [[ $# == 1 && $1 =~ ^(on|off|public|private)$ ]] || exit 2
     lock_deployment 360
+    require_legacy_routes
     [[ $bundle == "$(readlink -f "$home/current")" ]]
     server_context
     local sha previous=off

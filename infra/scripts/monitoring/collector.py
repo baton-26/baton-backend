@@ -49,19 +49,36 @@ def disk_used(path):
 
 
 def running_services():
-    """정확한 Compose 프로젝트·서비스 조합에 하나만 실행 중일 때 ID를 사용한다."""
+    """같은 프로젝트에서 고유하게 실행 중인 서비스만 집계하고 실제 요청을 받는 앱을 찾는다."""
     template = ('{{.ID}} {{.Label "com.docker.compose.project"}} '
-                '{{.Label "com.docker.compose.service"}} {{.Label "com.docker.compose.oneoff"}}')
+                '{{.Label "com.docker.compose.service"}} {{.Label "com.docker.compose.oneoff"}} '
+                '{{.Label "kr.baton.routes"}}')
     results = {}
+    routed = False
     for row in run("docker", "ps", "--no-trunc", "--format", template).decode().splitlines():
         fields = row.split()
-        if len(fields) != 4:
+        if len(fields) not in (4, 5):
             continue
-        cid, project, name, oneoff = fields
-        if (name in SERVICES and project == "baton-" + SERVICES[name]
+        cid, project, name, oneoff = fields[:4]
+        logical = name.split("-")[0] if re.fullmatch(r"(backend|frontend)-(blue|green)", name) else name
+        if (logical in SERVICES and project == "baton-" + SERVICES[logical]
                 and oneoff.lower() == "false" and re.fullmatch("[0-9a-f]{64}", cid)):
             results.setdefault(name, []).append(cid)
-    return {name: ids[0] for name, ids in results.items() if len(ids) == 1}
+            if name == "nginx" and len(fields) == 5:
+                routed = True
+    unique = {name: ids[0] for name, ids in results.items() if len(ids) == 1}
+    targets = {name: name for name in SERVICES}
+    if routed:
+        # 중단된 전환에서는 디스크의 경로가 실제 프록시와 다를 수 있다. 임의의 후보로 대체하지 않는다.
+        for app in ("backend", "frontend"):
+            del targets[app]
+        if "nginx" in unique:
+            reply = run("docker", "exec", unique["nginx"], "wget", "-T", "2", "-qO-",
+                        "http://127.0.0.1:8083/").decode()
+            route = re.fullmatch(r"(backend(?:-blue|-green)?) (frontend(?:-blue|-green)?)", reply)
+            if route:
+                targets.update(backend=route[1], frontend=route[2])
+    return {name: unique[service] for name, service in targets.items() if service in unique}
 
 
 def container_health(containers):

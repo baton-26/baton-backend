@@ -1,0 +1,352 @@
+"""공통 배포 잠금 안에서 Nginx의 실제 연결, 이미지와 마지막 정상 상태를 대조한다."""
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+APPS = ("backend", "frontend")
+SHA = r"[a-f0-9]{40}"
+SCRIPTS = Path(__file__).resolve().parent.parent
+INCLUDE = "    include /etc/nginx/baton-routes/active.conf;"
+ORIGINAL = """    upstream web {
+        zone web 64k;
+        server frontend:3000 resolve;
+    }
+    upstream api {
+        zone api 64k;
+        server backend:8080 resolve;
+    }"""
+
+
+def require(valid, message):
+    """검증 실패를 최적화 옵션과 무관하게 중단하고 원문 출력은 피한다."""
+    if not valid:
+        raise ValueError(message)
+
+
+def atomic(path, data, mode=0o600):
+    """같은 파일시스템에서 파일과 디렉터리를 동기화해 중단 시 이전 또는 새 파일만 남긴다."""
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+        try:
+            tmp.write(data.encode())
+            tmp.flush()
+            os.fchmod(tmp.fileno(), mode)
+            os.fsync(tmp.fileno())
+            os.replace(tmp.name, path)
+            sync_directory(path.parent)
+        finally:
+            Path(tmp.name).unlink(missing_ok=True)
+
+
+def sync_directory(directory):
+    """전원 중단에 대비해 파일 이름 변경도 디스크에 반영한다."""
+    fd = os.open(directory, os.O_DIRECTORY | os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def nginx_config():
+    """기존 HTTPS 정책은 그대로 두고 명시한 두 upstream만 분리한다."""
+    template = (SCRIPTS / "https/nginx.conf").read_text()
+    require(template.count(ORIGINAL) == 1, "HTTPS 원본의 연결 대상이 달라졌습니다.")
+    return template.replace(ORIGINAL, INCLUDE)
+
+
+def names(pair):
+    """항상 백엔드와 프론트엔드 순서로 실제 서비스 이름을 반환한다."""
+    return " ".join(pair[app]["service"] for app in APPS)
+
+
+def upstreams(pair):
+    """두 앱을 한 파일로 게시한다. 이전 worker와 새 worker가 DNS 상태를 공유하지 않게 한다."""
+    api, web = names(pair).split()
+    return f"""    upstream web {{
+        zone {web.replace('-', '_')} 64k;
+        server {web}:3000 resolve;
+    }}
+    upstream api {{
+        zone {api.replace('-', '_')} 64k;
+        server {api}:8080 resolve;
+    }}
+    # 호스트에 공개하지 않는다. 새 연결의 실제 목적지는 응답 헤더로만 검사한다.
+    server {{
+        listen 127.0.0.1:8083;
+        access_log off;
+        location = / {{ return 200 "{api} {web}"; }}
+        proxy_hide_header X-Baton-Peer;
+        add_header X-Baton-Peer $upstream_addr always;
+        proxy_set_header Host www.baton26.kr;
+        proxy_connect_timeout 2s;
+        proxy_read_timeout 4s;
+        location = /backend {{ proxy_pass http://api/actuator/health; }}
+        location = /frontend {{ proxy_pass http://web/; }}
+    }}
+"""
+
+
+def check_version(app, version):
+    """임의의 DNS 이름이나 설정 문법이 Nginx로 전달되지 않게 한다."""
+    require(isinstance(version, dict) and set(version) == {"service", "sha"}
+            and version["service"] in (app, app + "-blue", app + "-green")
+            and re.fullmatch(SHA, version["sha"]), "잘못된 배포 버전입니다.")
+
+
+def validate(state):
+    """진행 중인 전환은 한 앱으로 제한하며 최초 이전은 기존 서비스 두 개만 허용한다."""
+    require(set(state) == {"phase", "active", "previous", "pending"}
+            and state["phase"] in ("installing", "ready", "switching", "restoring")
+            and set(state["active"]) == set(state["previous"]) == set(APPS), "상태 파일 형식 오류")
+    for app in APPS:
+        check_version(app, state["active"][app])
+        if state["previous"][app] is not None:
+            check_version(app, state["previous"][app])
+    pending = state["pending"]
+    if state["phase"] == "switching":
+        require(isinstance(pending, dict) and len(pending) == 1, "전환 대상을 확인하세요.")
+        app, version = next(iter(pending.items()))
+        require(app in APPS, "전환 대상 앱이 잘못되었습니다.")
+        check_version(app, version)
+        require(version["service"] != state["active"][app]["service"], "활성 슬롯은 변경할 수 없습니다.")
+    else:
+        require(pending is None, "미완료 전환이 있습니다.")
+    if state["phase"] in ("installing", "restoring"):
+        require(names(state["active"]) == "backend frontend", "기존 두 서비스가 필요합니다.")
+
+
+def docker(*args, headers=False):
+    """Docker의 필요한 필드만 조회한다. 앱 응답 본문이나 환경변수는 수집하지 않는다."""
+    result = subprocess.run(["docker", *args], capture_output=True, timeout=10, check=True)
+    return (result.stderr if headers else result.stdout).decode().strip()
+
+
+class Routes:
+    """배포 정상 기록과 Nginx에 게시되는 연결 정보를 서로 다른 파일에 보존한다."""
+
+    def __init__(self, home, project, registry):
+        """기존 배포 도구의 프로젝트와 이미지 저장소를 사용한다."""
+        self.home = Path(home)
+        self.project = project
+        self.registry = registry
+        self.state = self.home / "state/bluegreen.json"
+        self.root = self.home / "state/routes"
+        self.config = self.root / "nginx.conf"
+        self.peers = self.root / "peers/active.conf"
+
+    def read(self):
+        """심볼릭 링크나 불완전한 상태는 자동 복구 대상으로 추측하지 않는다."""
+        require(self.state.is_file() and not self.state.is_symlink(), "저장한 전환 상태가 없습니다.")
+        state = json.loads(self.state.read_text())
+        validate(state)
+        return state
+
+    def save(self, state):
+        """활성 쌍과 직전 이력, 전환 단계가 서로 어긋나지 않게 한 번에 저장한다."""
+        validate(state)
+        atomic(self.state, json.dumps(state, sort_keys=True) + "\n")
+
+    def container(self, service):
+        """지정 프로젝트의 실제 서비스 한 개만 선택한다. 일회용 검사 컨테이너는 제외한다."""
+        rows = docker("ps", "--no-trunc", "--filter", "label=com.docker.compose.project=" + self.project,
+                      "--filter", "label=com.docker.compose.service=" + service,
+                      "--format", '{{.ID}} {{.Label "com.docker.compose.oneoff"}}')
+        ids = [row.split()[0] for row in rows.splitlines() if row.lower().endswith(" false")]
+        require(len(ids) == 1 and re.fullmatch("[a-f0-9]{64}", ids[0]), service + " 실행 개수를 확인하세요.")
+        return ids[0]
+
+    def endpoints(self, pair):
+        """건강 상태, SHA 태그와 이미지 ID가 모두 일치하는 앱의 edge 주소만 신뢰한다."""
+        result = {}
+        for app, port in zip(APPS, (8080, 3000)):
+            version = pair[app]
+            image = f"{self.registry}/baton-{app}:" + version["sha"]
+            expected = docker("image", "inspect", "--format", "{{.Id}}", image)
+            template = ('{{.State.Health.Status}} {{.Config.Image}} {{.Image}} '
+                        '{{(index .NetworkSettings.Networks "' + self.project + '_edge").IPAddress}}')
+            info = docker("inspect", "--format", template, self.container(version["service"])).split()
+            require(len(info) == 4 and info[:3] == ["healthy", image, expected], app + " 이미지 또는 상태 불일치")
+            result[app] = f"{info[3]}:{port}"
+        return result
+
+    def live(self, proxy):
+        """디스크에서 읽은 값과 구분해 새 요청을 받는 worker의 서비스 이름을 읽는다."""
+        return docker("exec", proxy, "wget", "-T", "3", "-qO-", "http://127.0.0.1:8083/")
+
+    def verify(self, pair):
+        """실행 중인 두 앱과 Nginx의 실제 연결 IP·포트 및 기존 HTTPS 검사를 대조한다."""
+        require(self.config.read_text() == nginx_config() and self.peers.read_text() == upstreams(pair),
+                "저장한 경로와 설정 파일이 다릅니다.")
+        proxy = self.container("nginx")
+        endpoints = self.endpoints(pair)
+        for attempt in range(12):
+            try:
+                require(self.live(proxy) == names(pair), "활성 경로 불일치")
+                for app, address in endpoints.items():
+                    headers = docker("exec", proxy, "wget", "-T", "5", "-S", "-O", "/dev/null",
+                                     "http://127.0.0.1:8083/" + app, headers=True)
+                    peers = re.findall(r"(?im)^\s*X-Baton-Peer:\s*(\S+)", headers)
+                    require(peers == [address], app + " 실제 연결 불일치")
+                break
+            except (subprocess.CalledProcessError, ValueError):
+                if attempt == 11:
+                    raise
+                time.sleep(0.5)
+        self.probe()
+
+    def probe(self):
+        """실제 대표 주소의 TLS·검색 인증·보호된 API 검사를 그대로 쓴다."""
+        subprocess.run(["bash", SCRIPTS / "https/probe.sh", "all",
+                        self.home / "state/google-site-verification"], check=True, timeout=100)
+
+    def prepare(self):
+        """원래 컨테이너와 두 SHA 이력을 확인한 뒤 프록시 교체 전에 복구 지점을 남긴다."""
+        require(not self.state.exists() and not self.state.is_symlink(), "전환 상태가 이미 있습니다.")
+        active, previous = {}, {}
+        for app in APPS:
+            path = self.home / "state" / app
+            require(path.is_file() and not path.is_symlink(), "기존 이력 파일 오류")
+            sha, old = path.read_text().split()
+            active[app] = dict(service=app, sha=sha)
+            previous[app] = None if old == "-" else dict(service=app, sha=old)
+        state = dict(phase="installing", active=active, previous=previous, pending=None)
+        validate(state)
+        self.endpoints(active)
+        self.legacy_proxy()
+        self.probe()
+        for directory in (self.root, self.peers.parent):
+            require(not directory.is_symlink(), "잘못된 설정 디렉터리입니다.")
+            directory.mkdir(exist_ok=True)
+            directory.chmod(0o755)
+        atomic(self.config, nginx_config(), 0o644)
+        atomic(self.peers, upstreams(active), 0o644)
+        self.save(state)
+
+    def legacy_proxy(self):
+        """기존 프록시 복귀 후에만 이전 방식의 배포를 다시 허용한다."""
+        proxy = self.container("nginx")
+        label = '{{if index .Config.Labels "kr.baton.routes"}}routed{{else}}legacy{{end}}'
+        require(docker("inspect", "--format", label, proxy) == "legacy", "기존 프록시 복귀를 확인하세요.")
+        docker("exec", proxy, "nginx", "-t")
+
+    def restore(self):
+        """두 앱 모두 최초 서비스에서 처리 중일 때만 프록시 원복을 준비한다."""
+        state = self.read()
+        require(state["phase"] != "switching", "진행 중인 전환을 먼저 복구하세요.")
+        require(names(state["active"]) == "backend frontend", "기존 앱 쌍을 먼저 복구하세요.")
+        for app in APPS:
+            sha, _ = (self.home / "state" / app).read_text().split()
+            require(sha == state["active"][app]["sha"], "기존 배포 이력이 다릅니다.")
+        if state["phase"] == "ready":
+            self.verify(state["active"])
+        self.endpoints(state["active"])
+        self.save(dict(state, phase="restoring"))
+
+    def restored(self):
+        """원복 검증에 실패하면 상태 파일을 남겨 후속 배포를 차단한다."""
+        state = self.read()
+        require(state["phase"] == "restoring", "원복 준비가 필요합니다.")
+        self.legacy_proxy()
+        self.endpoints(state["active"])
+        self.probe()
+        self.state.unlink()
+        sync_directory(self.state.parent)
+
+    def ready(self):
+        """다음 작업 전에는 마지막 확정 상태와 실제 응답이 모두 일치해야 한다."""
+        state = self.read()
+        require(state["phase"] == "ready", "미완료 전환이 있습니다.")
+        self.verify(state["active"])
+        return state
+
+    def certificate(self):
+        """인증서 갱신이 미확정 연결 설정까지 함께 적용하지 않도록 한다."""
+        state = self.read()
+        require(state["phase"] == "ready" and self.config.read_text() == nginx_config()
+                and self.peers.read_text() == upstreams(state["active"])
+                and self.live(self.container("nginx")) == names(state["active"]), "인증서 작업 전 경로 확인 필요")
+
+    def begin(self, app, service, sha):
+        """후보 검사가 끝난 한 앱만 전환 대상으로 기록한다. 이때는 아직 트래픽을 바꾸지 않는다."""
+        state = self.ready()
+        pending = {app: dict(service=service, sha=sha)}
+        change = dict(state, phase="switching", pending=pending)
+        validate(change)
+        self.endpoints(state["active"] | pending)
+        self.save(change)
+
+    def reload(self, pair):
+        """프록시를 재생성하지 않고 승인된 쌍을 한 번에 게시한다."""
+        proxy = self.container("nginx")
+        atomic(self.peers, upstreams(pair), 0o644)
+        docker("exec", proxy, "nginx", "-t")
+        docker("exec", proxy, "nginx", "-s", "reload")
+
+    def switch(self):
+        """저장한 후보와 기존 서비스가 모두 살아 있을 때만 새 요청을 넘긴다."""
+        state = self.read()
+        require(state["phase"] == "switching", "준비된 전환이 없습니다.")
+        self.verify(state["active"])
+        target = state["active"] | state["pending"]
+        self.endpoints(target)
+        self.reload(target)
+
+    def confirm(self):
+        """실제 응답 검사를 통과한 뒤에만 정상 이력을 이동한다. 같은 SHA는 직전 버전을 보존한다."""
+        state = self.read()
+        require(state["phase"] in ("installing", "switching"), "확정할 작업이 없습니다.")
+        target = state["active"] | (state["pending"] or {})
+        self.verify(target)
+        for app, old in state["active"].items():
+            if old["sha"] != target[app]["sha"]:
+                state["previous"][app] = old
+        self.save(dict(state, phase="ready", active=target, pending=None))
+
+    def recover(self):
+        """미확정 전환은 마지막 정상 쌍으로 복구한다. 다른 경로를 발견하면 누구도 종료하지 않는다."""
+        state = self.read()
+        require(state["phase"] == "switching", "미완료 앱 전환이 없습니다.")
+        active = state["active"]
+        target = active | state["pending"]
+        live = self.live(self.container("nginx"))
+        require(live in (names(active), names(target)) and self.config.read_text() == nginx_config()
+                and self.peers.read_text() in (upstreams(active), upstreams(target)), "알 수 없는 연결 상태입니다.")
+        self.endpoints(active)
+        # 신호 직후 이전 worker가 잠시 응답할 수 있으므로 확정된 쌍을 다시 읽힌다.
+        self.reload(active)
+        self.verify(active)
+        self.save(dict(state, phase="ready", pending=None))
+
+    def status(self):
+        """복구 방법을 고를 때 필요한 단계만 출력한다."""
+        print(self.read()["phase"])
+
+
+def main(home, project, registry, command, *args):
+    """기존 9번 파일 잠금을 이어받은 내부 호출만 허용한다."""
+    lock = Path(home) / "deploy.lock"
+    require(not lock.is_symlink() and os.path.samestat(os.fstat(9), lock.stat()), "배포 잠금이 필요합니다.")
+    fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    routes = Routes(home, project, registry)
+    if command == "begin" and len(args) == 3:
+        routes.begin(*args)
+        return
+    actions = {"prepare": routes.prepare, "confirm": routes.confirm, "ready": routes.ready,
+               "certificate": routes.certificate, "switch": routes.switch, "recover": routes.recover,
+               "restore": routes.restore, "restored": routes.restored, "status": routes.status}
+    require(not args and command in actions, "알 수 없는 전환 명령입니다.")
+    actions[command]()
+
+
+if __name__ == "__main__":
+    try:
+        main(*sys.argv[1:])
+    except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as error:
+        # Docker·인증서·응답 원문은 출력하지 않는다.
+        print("연결 상태 확인 실패", error if type(error) is ValueError else type(error).__name__, file=sys.stderr)
+        sys.exit(1)
