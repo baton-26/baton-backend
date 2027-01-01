@@ -53,15 +53,17 @@ class JpaInstructorContacts implements InstructorContacts, DisclosureAccounts {
     @Override
     public Versions lockVersions(UUID owner, UUID instructor) {
         var versions = em.createQuery("""
-                select a.id, a.infoVersion from AccountJpaEntity a
+                select a.id, a.infoVersion,
+                       (length(trim(coalesce(a.name, ''))) > 0 and length(trim(coalesce(a.phone, ''))) > 0)
+                from AccountJpaEntity a
                 where a.id in :ids and a.status = ACTIVE order by a.id
                 """, Object[].class).setParameter("ids", List.of(owner, instructor))
                 .setLockMode(LockModeType.PESSIMISTIC_READ).getResultList();
         if (versions.size() != 2) throw new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND);
-        var first = versions.getFirst();
-        var second = versions.getLast();
-        return owner.equals(first[0]) ? new Versions((int) first[1], (int) second[1])
-                : new Versions((int) second[1], (int) first[1]);
+        boolean ownerFirst = owner.equals(versions.getFirst()[0]);
+        var school = ownerFirst ? versions.getFirst() : versions.getLast();
+        var teacher = ownerFirst ? versions.getLast() : versions.getFirst();
+        return new Versions((int) school[1], (int) teacher[1], (boolean) teacher[2]);
     }
 
     /** {@inheritDoc} */

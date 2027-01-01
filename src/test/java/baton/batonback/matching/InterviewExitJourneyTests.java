@@ -121,6 +121,7 @@ class InterviewExitJourneyTests extends SanctionSupport {
                 where m.id=? and m.state='CLOSED' and i.state='CANCELLED'
                 """)).isOne();
         assertThat(jobs.detail(owner, job).status()).isEqualTo(JobStatus.OPEN);
+        read(owner.id(), "/status").andExpect(status().isNotFound());
         read(owner.id(), "/counterpart").andExpect(status().isNotFound());
     }
 

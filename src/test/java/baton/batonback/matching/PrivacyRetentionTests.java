@@ -139,11 +139,17 @@ class PrivacyRetentionTests extends SanctionSupport {
     void expiresAtSevenDaysBeforeCleanup() {
         var end = hired(false).plus(Duration.ofDays(7));
         at(end.minusSeconds(1));
+        assertThat(disclosure.status(owner, id).viewableUntil()).isEqualTo(end);
         assertThat(information.read(owner, id)).isNotNull();
         retention.expire();
         assertThat(active()).isEqualTo(2);
         at(end);
         for (var actor : List.of(owner, instructor())) {
+            var status = disclosure.status(actor, id);
+            assertThat(status.canViewCounterpart()).isFalse();
+            assertThat(status.bothConsented()).isFalse();
+            assertThat(status.disclosureVersion()).isNull();
+            assertThat(status.venueRevision()).isNull();
             assertThatThrownBy(() -> information.read(actor, id))
                     .isInstanceOfSatisfying(BusinessException.class,
                             e -> assertThat(e.errorCode()).isEqualTo(CommonErrorCode.RESOURCE_NOT_FOUND));
@@ -151,6 +157,7 @@ class PrivacyRetentionTests extends SanctionSupport {
         retention.expire();
         retention.expire();
         assertThat(active()).isZero();
+        assertThat(disclosure.status(instructor(), id).canViewCounterpart()).isFalse();
         assertThat(count("select count(*) from disclosure_consent where case_id=? and end_reason='MATCH_CLOSED'"))
                 .isEqualTo(2);
         assertThat(count("select count(*) from interview where case_id=? and venue is not null")).isZero();
@@ -162,10 +169,15 @@ class PrivacyRetentionTests extends SanctionSupport {
         held();
         reports.report(owner, id, hire(false));
         var due = db.queryForObject("select hiring_confirm_due_at from match_case where id=?", Instant.class, id);
-        at(due.plus(Duration.ofDays(7)));
+        var until = due.plus(Duration.ofDays(7));
+        at(until.minusSeconds(1));
+        assertThat(disclosure.status(instructor(), id).viewableUntil()).isEqualTo(until);
+        at(until);
+        assertThat(disclosure.status(instructor(), id).canViewCounterpart()).isFalse();
         assertThatThrownBy(() -> information.read(owner, id)).isInstanceOfSatisfying(BusinessException.class,
                 e -> assertThat(e.errorCode()).isEqualTo(CommonErrorCode.RESOURCE_NOT_FOUND));
         deadlines.check(id);
+        assertThat(disclosure.status(owner, id).canViewCounterpart()).isFalse();
         retention.expire();
         assertThat(active()).isZero();
     }

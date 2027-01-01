@@ -8,6 +8,36 @@
 
 채용 확정 후에도 유효한 동의가 있다면 학원 제외 등록 시 양쪽 모두 종료합니다. 제외 해제는 동의나 채용 관계를 바꾸지 않습니다.
 
+## 면접과 채용 결과에서 열람 상태 확인
+
+면접 진행을 기록한 뒤에는 채용 결과의 매칭 ID로 [공개 상태](../../interview-api.md#공개-상태-조회)를 조회합니다. 종료된 면접의 동의 화면을 다시 열지 않습니다.
+
+```mermaid
+sequenceDiagram
+    actor member as 원장 또는 강사
+    participant screen as 면접·채용 결과 화면
+    participant api as 바톤 서버
+    screen->>api: 공개 상태 조회
+    api-->>screen: 열람 가능 여부와 기한, 비교 값
+    opt 열람 가능
+        member->>screen: 연락처 확인
+        screen->>api: 원문 요청
+        api->>api: 자격 재검사와 열람 감사
+        api-->>screen: 허용된 원문과 같은 시점의 비교 값
+        loop 원문을 표시하는 동안
+            screen->>api: 공개 상태만 재확인
+            api-->>screen: 현재 자격과 비교 값
+            break 기한 도달, 권한 상실, 조회 실패 또는 변경 감지
+                screen->>screen: 원문 삭제와 이전 요청 무효화
+            end
+        end
+    end
+```
+
+장소만 변경되면 강사의 `venueRevision`과 `disclosureVersion`이 바뀝니다. 강사 화면은 기존 정보를 지우고 장소 변경을 안내합니다. 다시 누를 때만 원문을 조회합니다. 원장이 보는 강사 정보의 버전과 양측 동의는 유지됩니다.
+
+## 실제 원문 열람과 감사
+
 <!-- rendered-sequence -->
 ![공개된 연락처와 면접 장소 열람하기](./images/06-private-info-read.svg)
 

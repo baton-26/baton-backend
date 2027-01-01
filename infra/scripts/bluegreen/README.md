@@ -10,6 +10,8 @@
 python3 -B infra/scripts/bluegreen/test_routes.py
 python3 -B infra/scripts/monitoring/test_collector.py
 bash infra/scripts/tests/check-https.sh "$BACKEND_IMAGE" "$FRONTEND_IMAGE" --blue-green
+# 같은 격리 프로젝트에서 강제 종료와 전체 컨테이너 재기동을 10회 반복한다. 기본 1회, 최대 10회다.
+BATON_RECOVERY_ROUNDS=10 bash infra/scripts/tests/check-https.sh "$BACKEND_IMAGE" "$FRONTEND_IMAGE" --blue-green
 bash infra/scripts/tests/check-https.sh "$BACKEND_IMAGE" "$FRONTEND_IMAGE" --backend-blue-green
 # 인계 기능이 있고 SQL이 같은 서로 다른 로컬 이미지를 비교할 때
 bash infra/scripts/tests/check-https.sh "$BACKEND_IMAGE" "$FRONTEND_IMAGE" --backend-blue-green "$CANDIDATE_IMAGE"
@@ -54,6 +56,7 @@ bash infra/scripts/tests/check-https.sh "$BACKEND_IMAGE" "$FRONTEND_IMAGE" --fro
 1. [Release CD](../../../.github/workflows/cd.yml)의 백업 검사와 전용 SSM 문서를 그대로 사용한다. [배포 도구](../deploy.sh)가 공통 잠금 안에서 가입·소셜 로그인·SES·알림 기준을 한 번만 읽는다. `state/bluegreen.json`이 없을 때는 기존 경로를 유지한다. 전환 기록이 있으면 [앱별 절차](rollout.sh)에서 마지막 정상 경로와 담당을 먼저 확인한다. 다른 백엔드 컨테이너가 남아 있으면 중단한다.
 2. 이미지를 내려받고 [기동 전 검사](../migrations/verify.py)를 실행한다. 네트워크 없이 생성한 정지 컨테이너에서 JAR만 복사한다. 두 버전의 작업 인계 지원, Flyway SQL 전체 경로·내용, DB 이력·인덱스를 대조한다. SQL 추가·삭제·변경은 자동 적용하지 않는다. 별도 격리 DB에서 양쪽 앱의 읽기·쓰기·재시작 및 잠금 영향을 확인하고 별도 배포 절차를 검토한다. 앱 복귀 시 DB는 되돌리지 않는다.
 3. 기존 서비스에서 처음에는 `backend-blue`로, 이후에는 반대 색으로 전환한다. 외부 포트를 열지 않고 후보의 이미지 ID·태그와 공개 설정, 컨테이너 내부의 Actuator 상태(DB·Redis 포함), 로그인 전 401, 잘못된 가입 요청의 400 또는 가입 차단 403을 검사한다. 실행 중인 **후보** JAR을 DB와 다시 대조하고 Actions에 기존 형식의 검증 결과를 한 번만 보낸다.
+   - `BATON_SCHEDULER_SLOT`이 `backend-blue` 또는 `backend-green`인 새 JVM은 기동 중 임의 UUID로 기존 `LoginQuery.find`를 한 번 실행한다. 결과는 폐기하며 계정 생성, 로그인, 쿠키나 정기 작업 인계가 필요 없다. 조회에 실패하면 웹 서버가 기동하지 않으므로 기존 경로를 유지한다. 기본 배포와 최초 이전 전의 `backend`는 이 조회를 건너뛴다.
 4. 전환 전 실패하면 기존 앱이 계속 요청과 정기 작업을 맡는다. 기동 검사에 실패한 후보만 정리한다. 전환 기록을 저장한 뒤에는 Nginx 설정을 검사하고 다시 읽혀 실제 연결과 HTTPS를 확인한다. 이후 정기 작업 담당과 정상 이력을 확정한다. 전환에 실패하면 마지막 정상 경로와 담당 복귀를 시도하고 CD는 실패로 남긴다. 정기 작업 일시 정지 직전·직후와 새 담당 지정 직후의 오류를 [격리 시험](../tests/backend-bluegreen.sh)에서 각각 검증한다.
 5. 정상 전환 또는 복귀를 확정하면 `draining`에 활성 경로와 제거할 버전을 함께 저장한다. 정리까지 완료해야 다음 배포를 허용한다. 복귀 성공은 해당 배포의 실패 판정을 바꾸지 않는다.
 
@@ -82,6 +85,14 @@ bash infra/scripts/tests/check-https.sh "$BACKEND_IMAGE" "$FRONTEND_IMAGE" --fro
 - [상태 도구](routes.py)는 `/opt/baton/deploy.lock`을 보유한 호출에서만 실행한다. 운영자는 내부 명령을 직접 조합하지 않는다. 활성 쌍, 앱별 직전 정상 버전, 변경 대상과 단계는 `state/bluegreen.json` 한 파일에 저장한다. 같은 SHA로 다시 배포해도 직전의 다른 버전을 보존한다. 기존 `state/backend`와 `state/frontend`는 첫 이전 전의 복구 기준으로 유지한다.
 - `state/routes/nginx.conf`는 기존 HTTPS 파일에서 upstream을 include로 교체하고 정적 파일과 화면 요청의 버전 선택을 추가한 고정 파일이다. `state/routes/peers` 디렉터리를 읽기 전용으로 연결하고 그 안의 `active.conf`만 호스트에서 원자적으로 바꾼다. 새 연결 대상은 두 앱을 합쳐 한 번에 기록한다. 인증서 갱신이 미확정 설정을 다시 읽지 않게 한다.
 - Nginx 내부 `127.0.0.1:8083`은 호스트에 공개하지 않는다. 새 연결로 조회한 서비스 이름과 실제 연결한 IP·포트, Docker의 해당 서비스·건강 상태·SHA 태그·이미지 ID가 일치해야 한다. [기존 HTTPS 검사](../https/probe.sh)까지 통과해야 확정한다. [수집기](../monitoring/README.md)는 미완료 전환 중에도 실행 중인 프록시의 응답으로 감시 대상을 고른다.
+
+### Nginx가 경로 파일을 읽지 못할 때
+
+호스트에서 `active.conf`를 교체한 직후 컨테이너에서는 파일이 잠시 보이지 않을 수 있다. 전환과 복구 모두 배포 잠금 안에서 한 번만 파일을 쓴다. 호스트 파일을 기대한 내용과 대조하고, 같은 Nginx 컨테이너의 `sha256sum` 결과까지 일치해야 `nginx -t`를 실행한다.
+
+- 내용 대조 또는 문법 검사에서 정확히 `/etc/nginx/baton-routes/active.conf`를 찾지 못한 경우에만 0.1초, 0.2초, 0.4초 뒤 내용 대조부터 다시 한다. 두 검사 합계로 최대 세 번 재확인하며 로그에는 실패한 검사와 횟수만 남긴다.
+- 호스트 파일 누락, 내용 불일치, 컨테이너 교체, 다른 파일 누락, 접근 권한 또는 문법 오류는 즉시 중단한다. 검사 직후에도 호스트와 컨테이너 ID를 확인한다. `nginx -s reload`는 한 번만 보내고 실패해도 신호를 반복하지 않는다.
+- 누락이 계속되면 호스트의 `state/routes/peers`와 해당 Nginx에 연결한 디렉터리, 파일 읽기 권한을 확인한다. 상태 파일을 임의로 고치지 않고 아래 절차로 복구한다. 반복 시험은 매회 마지막 정상 쌍과 직전 이력 보존, 후보 해제, `ready` 상태 및 실제 감시 대상을 확인한다.
 
 ## 최초 이전과 복구 절차
 

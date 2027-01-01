@@ -225,6 +225,29 @@ bash infra/scripts/tests/check-https.sh baton-back:check baton-front:check --loa
 4. [시나리오](tests/load/scenario.js)는 HTTP 상태 외에도 회원 ID·역할과 지역 응답을 확인한다. 유지 구간별 조회 수를 60으로 나눠 초당 요청 수를 구한다. 응답 시간은 전송부터 수신 완료까지의 k6 요청 시간이다. p95는 요청의 95%가 그 시간 안에 끝났다는 뜻이다.
 5. 초기 통과 기준은 구간별 오류율 1% 미만, 전체 및 경로별 p95 1초 미만, 최소 인원수의 8배 조회다. 다른 쌍의 매칭과 면접은 404여야 한다. 누적 오류율 5% 이상 또는 구간 p95가 3초에 도달하면 초기 유예 후 중단한다. EC2는 같은 구간에서 [두 서버의 CPU와 가용 메모리](tests/load/sample.py)를 2초마다 확인한다. 소규모 읽기 전용 자료를 쓴 결과로 실제 가입 폭주나 장기 용량을 판단하지 않는다.
 
+### Blue-Green 배포 비교
+
+[6단계 시험 환경](../terraform/load-test/README.md)에서 사용할 이미지 조합을 먼저 로컬에서 검사한다. Git 이력에 [기존 배포 도구](https://github.com/baton-26/baton-backend/commit/30e3bd97caa4eba3f771c432ec74ddf96055e39a)가 필요하다. Docker Compose v2, jq, Python 3.10 이상, k6 2.3.0과 새 백엔드의 정기 작업 인계 지원, 프론트의 배포 식별자 지원을 확인한다. 모든 이미지에 `org.opencontainers.image.revision` 라벨을 40자리 SHA로 넣는다. 프론트는 `--build-arg BATON_DEPLOYMENT_ID=<같은 SHA>`로 빌드한다.
+
+아래 예시는 기존 백엔드와 새 백엔드의 마이그레이션 목록이 같고, 프론트는 두 방식에서 같은 이미지일 때 사용한다. 각 실행은 로컬 Docker의 새 프로젝트에서만 동작한다. 아래 이름을 로컬 태그로 바꾸고 Bash로 실행한다.
+
+```bash
+set -euo pipefail
+logs=$(mktemp -d)
+for method in legacy bluegreen; do
+  bash infra/scripts/tests/check-https.sh baton-back:before baton-front:before \
+    --compare-local "$method" backend baton-back:after deploy 2 > "$logs/$method.log"
+  grep '^{"seconds":' "$logs/$method.log" > "$logs/$method.json"
+done
+python3 -B infra/scripts/tests/load/results.py compare "$logs/legacy.json" "$logs/bluegreen.json"
+```
+
+- 프론트 비교는 마지막 네 인자를 `frontend baton-front:after deploy 2`로 바꾼다. 복귀 시험은 `deploy`를 `rollback`으로 바꾼다. 후보 경로로 바꾼 직후의 배포 검사만 강제로 실패시킨다. 대상 앱의 최종 SHA, Nginx와 DB·Redis 컨테이너 유지, 기존 두 계정의 세션을 대조한다. 의도한 실패가 발생하지 않거나 다른 이유로 중단되면 결과를 채택하지 않는다.
+- 양쪽 모두 이미지를 미리 준비한다. Blue-Green은 처음 프록시를 연결하고 같은 버전을 슬롯으로 옮긴 다음 측정한다. 최초 설정, 이미지 전송, 로그인 시간은 제외한다. 배포 시간은 도구 실행에서 성공 또는 복귀 확인까지, 복귀 시간은 최초 검사 실패부터 도구가 복귀를 마칠 때까지다.
+- [회원 조회](tests/load/members.js)는 일반 시험의 8개 경로를 한 요청당 1초씩 쉬며 순환한다. [고정 관측](tests/load/compare.js)은 별도로 250ms마다 홈페이지와 로그인한 내 정보 API를 함께 호출한다. 로그인은 가상 회원별로 한 번만 한다. 로컬은 정상 전환 60초, 복귀 100초다. 회차마다 양쪽의 초기 이미지와 후보 이미지 ID가 일치해야 한다.
+- [판정](tests/load/results.py)은 회원 조회와 경로별 관측을 분리한다. 502는 전체 5xx의 부분집합이다. 실패한 요청을 시작한 시각부터 다음 성공 요청을 시작한 시각까지를 합산한다. p95는 성공한 응답만 사용하고, 기준값이 0이면 감소율을 계산하지 않는다. 관측 누락·500ms 초과 간격·배포 전후 2초 미만의 관측·복귀 미확인은 무효다. 유효한 회차의 `clean`은 관측한 실패가 없을 때만 참이다. 기존 방식의 오류를 비교할 수 있게 요청 오류만으로 k6를 조기 종료하지 않는다.
+- 관측 간격보다 짧은 중단은 놓칠 수 있다. 같은 호스트의 로컬 수치로 AWS 성능을 예측하지 않는다. 중복 저장과 열어 둔 화면은 [별도 브라우저 검사](bluegreen/README.md)로 확인한다. 원시 응답, 로그인 쿠키, 메일 인증 정보는 결과에 넣지 않는다.
+
 ### 7-4-4 재구축 예행연습
 
 Docker, Compose v2, Python 3.10 이상, AWS CLI v2, jq와 OpenSSL을 사용한다. 저장소 루트에서 양쪽 release 커밋으로 빌드한 로컬 이미지 이름을 넘긴다. 실제 AWS 계정 설정은 MinIO에 전달되지 않는다.

@@ -111,27 +111,47 @@ public record MatchCase(UUID id, UUID jobId, UUID owner, UUID instructor, int nu
             return schedule.recordAttendance(attendance, now);
         }
 
-        /** 확정 후 7일 동안만 기존 동의로 읽을 수 있다. 종료된 면접에서 재동의는 허용하지 않는다. */
-        public Disclosure forReading(InterviewSchedule schedule, int ownerVersion, int instructorVersion,
-                int academyVersion, List<Disclosure.Consent> active, Instant now) {
-            if (MatchPrivacy.contactExpired(hiring, now)) {
+        /** 상태 조회와 원문 열람이 같은 성사 회차·동의·결과·기한을 대조한다. 재동의는 허용하지 않는다. */
+        public Disclosure.Reading forReading(Disclosure.Schedule schedule, Disclosure disclosure,
+                Disclosure.Side side, boolean complete, Instant now) {
+            requireReadingTarget(schedule, disclosure);
+            // 이의 심사 후 채용으로 결정되어도 당시 동의를 복구하지 않는다.
+            if (hiring.disputedAt() != null || hiringOutcome() == Hiring.Outcome.UNDER_REVIEW
+                    || hiringOutcome() == Hiring.Outcome.NOT_HIRED) return Disclosure.Reading.ended();
+            var until = MatchPrivacy.contactUntil(hiring, now);
+            if (until != null && !now.isBefore(until)) return Disclosure.Reading.ended();
+            var consent = disclosure.status(side);
+            boolean allowed = consent.bothConsented() && complete;
+            return new Disclosure.Reading(consent, allowed, allowed ? until : null);
+        }
+
+        /** 확정 전 일정의 기존 충돌 응답을 유지하고 취소·교체된 회차는 숨긴다. */
+        private void requireReadingTarget(Disclosure.Schedule schedule, Disclosure disclosure) {
+            if (!successfulRound() || !match.id().equals(disclosure.caseId())
+                    || schedule.version() != disclosure.scheduleVersion()) {
                 throw new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND);
             }
-            // 이의 심사가 채용으로 끝나도 당시 동의로는 다시 열람하지 못한다.
-            if (hiring.disputedAt() != null) throw new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND);
-            boolean hired = match.state == State.CLOSED && "HIRED".equals(closeReason)
-                    && hiring.confirmedAt() != null && hiringOutcome() == Hiring.Outcome.HIRED;
-            boolean pending = matched() && (hiringOutcome() == null || hiringOutcome() == Hiring.Outcome.UNDECIDED
-                    || hiringOutcome() == Hiring.Outcome.HIRED);
-            boolean eligibleSchedule = schedule.held() || ("CONFIRMED".equals(schedule.state())
-                    && hiringOutcome() == null && !hired);
-            if ((!pending && !hired) || !roundMatched || closedAt == null
-                    || ownerIntent != Intent.WANT || instructorIntent != Intent.WANT
-                    || !eligibleSchedule || !schedule.hasConfirmedSlot()) {
+            if (matched() && "SCHEDULING".equals(schedule.state())) {
+                throw new BusinessException(CommonErrorCode.STATE_CONFLICT);
+            }
+            if (matched() && "CONFIRMED".equals(schedule.state())) {
+                if (schedule.confirmedSlot() == null || hiringOutcome() != null) {
+                    throw new BusinessException(CommonErrorCode.STATE_CONFLICT);
+                }
+            } else if (!schedule.held() || !hasInterviewResult()) {
                 throw new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND);
             }
-            return new Disclosure(match.id(), schedule.version(), schedule.selectedSlotId(), ownerVersion,
-                    instructorVersion, academyVersion, List.copyOf(active));
+            if (schedule.confirmedSlot() == null || !schedule.confirmedSlot().equals(disclosure.slotId())) {
+                throw new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND);
+            }
+        }
+
+        /** 진행 기록 후의 결과 대기와 실제 확정된 채용·미채용만 결과 화면에 속한다. */
+        private boolean hasInterviewResult() {
+            if (matched()) return true;
+            if (match.state != State.CLOSED) return false;
+            if ("NOT_HIRED".equals(closeReason)) return hiringOutcome() == Hiring.Outcome.NOT_HIRED;
+            return "HIRED".equals(closeReason) && hiringOutcome() == Hiring.Outcome.HIRED && hiring.confirmedAt() != null;
         }
 
         /** 확정 후보와 두 계정, 해당 학원의 정보 버전을 같은 매칭에 묶는다. */
@@ -156,8 +176,12 @@ public record MatchCase(UUID id, UUID jobId, UUID owner, UUID instructor, int nu
 
         /** 예전에 성사됐던 면접이 새 추천 회차에 섞이지 않도록 최신 응답도 대조한다. */
         public boolean matched() {
-            return match.state == State.INTERVIEWING && roundMatched && closedAt != null
-                    && ownerIntent == Intent.WANT && instructorIntent == Intent.WANT;
+            return match.state == State.INTERVIEWING && successfulRound();
+        }
+
+        /** 매칭 종료 후에도 최신 추천에서 양쪽 모두 면접을 희망했는지 확인한다. */
+        private boolean successfulRound() {
+            return roundMatched && closedAt != null && ownerIntent == Intent.WANT && instructorIntent == Intent.WANT;
         }
 
         /** 대체 회차는 진행 중인 매칭에만 만들며 직전 응답의 재사용은 변경자의 희망으로 제한한다. */

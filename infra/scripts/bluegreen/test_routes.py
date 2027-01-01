@@ -1,5 +1,6 @@
 """Nginx와 Docker를 호출하지 않고 상태 전이와 중단 시 안전 조건을 검증한다."""
-from contextlib import redirect_stdout
+from contextlib import ExitStack, redirect_stderr, redirect_stdout
+import hashlib
 import io
 import json
 import tempfile
@@ -147,6 +148,101 @@ class RouteTest(unittest.TestCase):
         with patch.object(routes, "docker", return_value="X-Baton-Peer: 10.0.0.3:8080"), \
                 patch.object(routes.time, "sleep"), self.assertRaises(ValueError):
             routes.Routes.verify(self.router, self.old)
+
+    def prepare_reload(self):
+        """실제 게시·복구 코드를 사용하고 Docker의 응답과 대기만 대신한다."""
+        del self.router.reload
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        self.run = stack.enter_context(patch.object(routes.subprocess, "run"))
+        self.sleep = stack.enter_context(patch.object(routes.time, "sleep"))
+        self.log = stack.enter_context(redirect_stderr(io.StringIO()))
+        digest = hashlib.sha256(routes.upstreams(self.old).encode()).hexdigest()
+        self.match = Mock(returncode=0, stdout=f"{digest}  {routes.ACTIVE_PATH}\n".encode())
+        self.ok = Mock(returncode=0, stdout=b"")
+        self.absent = Mock(returncode=1, stderr=(
+            b"sha256sum: can't open '/etc/nginx/baton-routes/active.conf': No such file or directory\n"))
+        self.missing_include = Mock(returncode=1, stderr=(
+            b'nginx: [emerg] open() "/etc/nginx/baton-routes/active.conf" failed (2: No such file or directory)'))
+
+    def test_missing_route_rechecks_content_and_syntax_before_one_signal(self):
+        """내용 대조와 문법 검사가 같은 횟수 한도를 공유하고 쓰기와 적용은 반복하지 않는다."""
+        self.prepare_reload()
+        self.run.side_effect = [self.absent, self.match, self.missing_include, self.absent,
+                                self.match, self.ok, self.ok]
+        with patch.object(routes, "atomic", wraps=routes.atomic) as publish:
+            self.router.reload(self.old)
+        publish.assert_called_once_with(self.router.peers, routes.upstreams(self.old), 0o644)
+        self.assertEqual([call(0.1), call(0.2), call(0.4)], self.sleep.call_args_list)
+        read = ["sha256sum", routes.ACTIVE_PATH]
+        test = ["nginx", "-t"]
+        self.assertEqual([read, read, test, read, read, test, ["nginx", "-s", "reload"]],
+                         [c.args[0][3:] for c in self.run.call_args_list])
+        self.assertEqual(3, self.log.getvalue().count("미반영"))
+
+    def test_persistent_missing_route_keeps_unconfirmed_state(self):
+        """마지막 검사까지 누락이면 신호 전송, 담당 인계와 정상 이력 갱신을 금지한다."""
+        self.prepare_reload()
+        self.router.begin("frontend", "frontend-blue", "c"*40)
+        before = self.router.read()
+        self.router.verify.reset_mock()
+        self.router.check_worker.reset_mock()
+        self.run.return_value = self.absent
+        with self.assertRaisesRegex(ValueError, "누락 지속"):
+            self.router.recover()
+        self.assertEqual(4, self.run.call_count)
+        self.assertEqual(3, self.sleep.call_count)
+        self.assertEqual(before, self.router.read())
+        self.router.verify.assert_not_called()
+        self.router.check_worker.assert_not_called()
+
+    def test_invalid_route_is_never_retried(self):
+        """경로 외 오류, 내용 차이, 문법 오류, 시간 초과와 신호 실패는 그대로 중단한다."""
+        self.prepare_reload()
+        stale = hashlib.sha256(routes.upstreams(self.old).strip().encode()).hexdigest()
+        other = self.missing_include.stderr.replace(b"active.conf", b"another.conf")
+        for results in (
+            [Mock(returncode=0, stdout=f"{stale}  {routes.ACTIVE_PATH}\n".encode())],
+            [Mock(returncode=1, stderr=self.absent.stderr.replace(b"No such file or directory", b"Permission denied"))],
+            [Mock(returncode=125, stderr=self.absent.stderr)],
+            [routes.subprocess.TimeoutExpired("docker", 10)],
+            [self.match, Mock(returncode=1, stderr=other)],
+            [self.match, Mock(returncode=1, stderr=b"syntax error")],
+            [self.match, self.ok, self.missing_include],
+        ):
+            with self.subTest(results=results):
+                self.run.reset_mock()
+                self.run.side_effect = results
+                with self.assertRaises((ValueError, routes.subprocess.TimeoutExpired)):
+                    self.router.reload(self.old)
+                self.assertEqual(len(results), self.run.call_count)
+                self.sleep.assert_not_called()
+        self.assertEqual("", self.log.getvalue())
+
+    def test_changed_route_or_proxy_blocks_reload(self):
+        """대기 중 호스트가 바뀌거나 문법 검사 후 프록시가 교체되면 신호를 보내지 않는다."""
+        self.prepare_reload()
+        self.run.return_value = self.absent
+        self.sleep.side_effect = lambda _: self.router.peers.write_text("unexpected")
+        with self.assertRaisesRegex(ValueError, "호스트 active.conf"):
+            self.router.reload(self.old)
+        self.run.assert_called_once()
+        self.router.container.side_effect = ["proxy", "proxy", "replacement"]
+        self.run.reset_mock()
+        self.run.side_effect = [self.match, self.ok]
+        with self.assertRaisesRegex(ValueError, "Nginx 교체"):
+            self.router.reload(self.old)
+        self.assertEqual(2, self.run.call_count)
+
+    def test_missing_host_route_is_not_recreated(self):
+        """컨테이너와 달리 호스트에서 사라진 파일은 재게시하지 않는다."""
+        self.prepare_reload()
+        self.run.return_value = self.absent
+        self.sleep.side_effect = lambda _: self.router.peers.unlink()
+        with self.assertRaisesRegex(ValueError, "호스트 active.conf"):
+            self.router.reload(self.old)
+        self.assertFalse(self.router.peers.exists())
+        self.run.assert_called_once()
 
     def check_read(self, responses, expected_calls):
         """가상 Docker 종료 사유를 사용한다. 한 번도 다른 컨테이너로 재시도하지 않는다."""

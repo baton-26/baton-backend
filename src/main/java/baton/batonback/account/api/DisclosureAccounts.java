@@ -12,8 +12,8 @@ public interface DisclosureAccounts {
     /** 로그인한 강사 자신이 제출한 값만 읽는다. */
     Personal own(CurrentUser user);
 
-    /** 양측의 정보 버전이다. 상대방 버전은 화면에 전송하지 않는다. */
-    record Versions(int owner, int instructor) {}
+    /** 양측의 버전과 강사 공개 항목의 입력 여부다. 원문과 내부 버전은 화면에 전송하지 않는다. */
+    record Versions(int owner, int instructor, boolean instructorComplete) {}
 
     /** 매칭에서 양측 동의를 검증한 뒤 같은 트랜잭션에서만 호출한다. */
     Personal disclosed(UUID instructor, int expectedVersion);

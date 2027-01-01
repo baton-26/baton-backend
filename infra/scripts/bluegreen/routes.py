@@ -1,5 +1,6 @@
 """공통 배포 잠금 안에서 Nginx의 실제 연결, 이미지와 마지막 정상 상태를 대조한다."""
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -12,7 +13,9 @@ import time
 APPS = ("backend", "frontend")
 SHA = r"[a-f0-9]{40}"
 SCRIPTS = Path(__file__).resolve().parent.parent
-INCLUDE = "    include /etc/nginx/baton-routes/active.conf;"
+ACTIVE_PATH = "/etc/nginx/baton-routes/active.conf"
+INCLUDE = f"    include {ACTIVE_PATH};"
+ROUTE_DELAYS = (0.1, 0.2, 0.4)
 ORIGINAL = """    upstream web {
         zone web 64k;
         server frontend:3000 resolve;
@@ -241,6 +244,10 @@ class OwnerNotVisible(ValueError):
     """호스트에 게시한 담당 파일이 컨테이너에서 아직 보이지 않는 경우만 구분한다."""
 
 
+class RouteNotVisible(ValueError):
+    """읽기 전용 검사에서 컨테이너의 active.conf만 찾지 못한 경우다."""
+
+
 def docker(*args, headers=False, timeout=10):
     """Docker의 필요한 필드만 조회한다. 앱 응답 본문이나 환경변수는 수집하지 않는다."""
     result = subprocess.run(["docker", *args], capture_output=True, timeout=timeout)
@@ -249,6 +256,14 @@ def docker(*args, headers=False, timeout=10):
         operation = args[2] if args[0] == "exec" else args[0]
         if operation == "sh" and result.returncode == 42 and b"No such file or directory" in result.stderr:
             raise OwnerNotVisible("컨테이너에서 정기 작업 담당 파일을 찾을 수 없습니다.")
+        # 다른 include·인증서의 누락이나 reload 실패를 공유 디렉터리의 반영 지연으로 오인하지 않는다.
+        if args[0] == "exec" and result.returncode == 1:
+            missing = f"sha256sum: can't open '{ACTIVE_PATH}': No such file or directory"
+            if args[2:] == ("sha256sum", ACTIVE_PATH) and result.stderr.strip() == missing.encode():
+                raise RouteNotVisible("내용 대조")
+            missing = f'open() "{ACTIVE_PATH}" failed (2: No such file or directory)'
+            if args[2:] == ("nginx", "-t") and missing.encode() in result.stderr:
+                raise RouteNotVisible("nginx -t")
         raise ValueError(f"Docker {operation} 실패 (종료 {result.returncode})")
     return (result.stderr if headers else result.stdout).decode().strip()
 
@@ -653,11 +668,34 @@ class Routes:
         self.endpoints(state["active"] | pending)
         self.save(change)
 
+    def check_route_source(self, proxy, expected):
+        """대기 중에 프록시가 교체되거나 호스트 파일이 달라지면 재시도와 적용을 중단한다."""
+        require(self.container("nginx") == proxy, "경로 검사 중 Nginx 교체")
+        require(not self.peers.is_symlink() and self.peers.is_file() and self.peers.read_bytes() == expected,
+                "호스트 active.conf 누락 또는 내용 불일치")
+
     def reload(self, pair):
-        """프록시를 재생성하지 않고 승인된 쌍을 한 번에 게시한다."""
+        """승인된 경로를 한 번 게시하고 같은 프록시에서 내용과 문법을 확인한 뒤 한 번만 적용한다."""
         proxy = self.container("nginx")
-        atomic(self.peers, upstreams(pair), 0o644)
-        docker("exec", proxy, "nginx", "-t")
+        config = upstreams(pair)
+        expected = config.encode()
+        checksum = f"{hashlib.sha256(expected).hexdigest()}  {ACTIVE_PATH}"
+        atomic(self.peers, config, 0o644)
+        # 호스트의 원자적 교체 직후 컨테이너에서는 같은 이름이 잠시 보이지 않을 수 있다.
+        for attempt, delay in enumerate((0, *ROUTE_DELAYS)):
+            if delay:
+                time.sleep(delay)
+            self.check_route_source(proxy, expected)
+            try:
+                require(docker("exec", proxy, "sha256sum", ACTIVE_PATH) == checksum,
+                        "Nginx active.conf 내용 불일치")
+                docker("exec", proxy, "nginx", "-t")
+                break
+            except RouteNotVisible as stage:
+                if attempt == len(ROUTE_DELAYS):
+                    raise ValueError(f"Nginx active.conf 누락 지속 ({stage}, 재확인 {attempt}회)") from None
+                print(f"Nginx active.conf 미반영 ({stage}), 재확인 {attempt + 1}회", file=sys.stderr)
+        self.check_route_source(proxy, expected)
         docker("exec", proxy, "nginx", "-s", "reload")
 
     def switch(self):
