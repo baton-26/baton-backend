@@ -40,12 +40,13 @@ class PrivateInformationTests extends DisclosureSupport {
         var left = read(owner.id(), PATH).andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(jsonPath("$.name").value(NAME)).andExpect(jsonPath("$.phone").value(PHONE))
                 .andReturn().getResponse().getContentAsByteArray();
-        assertThat(json.readTree(left).size()).isEqualTo(2);
+        assertThat(json.readTree(left).propertyNames()).containsExactlyInAnyOrder("name", "phone", "disclosureVersion");
         var right = read(teacher, PATH).andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(jsonPath("$.academyName").value("은하미술학원"))
                 .andExpect(jsonPath("$.academyContact").value("054-111-2222")).andExpect(jsonPath("$.venue").value(VENUE))
                 .andReturn().getResponse().getContentAsByteArray();
-        assertThat(json.readTree(right).size()).isEqualTo(3);
+        assertThat(json.readTree(right).propertyNames()).containsExactlyInAnyOrder(
+                "academyName", "academyContact", "venue", "disclosureVersion", "venueRevision");
         assertThat(audits("SUCCESS")).isEqualTo(2);
         disclosure.relocate(owner, id, 1, preview(owner).slotId(), preview(owner).venueVersion(), 1, "");
         read(teacher, PATH).andExpect(jsonPath("$.venue").value(ADDRESS));

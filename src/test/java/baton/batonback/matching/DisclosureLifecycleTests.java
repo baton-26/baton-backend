@@ -50,6 +50,7 @@ class DisclosureLifecycleTests extends DisclosureSupport {
     @Test
     void renewsOnlyTheAffectedSide() throws Exception {
         agreed();
+        var before = disclosure.status(instructor(), id);
         var oldTeacher = preview(instructor());
         db.update("update account set phone_verified_at=now() where id=?", teacher);
         edit(teacher, 2, "010-0000-0003").andExpect(status().isOk()).andExpect(jsonPath("$.infoVersion").value(3));
@@ -69,6 +70,9 @@ class DisclosureLifecycleTests extends DisclosureSupport {
         assertThat(disclosure.status(owner, id).myConsent()).isFalse();
         agree(owner.id(), oldOwner).andExpect(status().isConflict());
         agree(owner.id(), preview(owner)).andExpect(status().isOk()).andExpect(jsonPath("$.bothConsented").value(true));
+        var after = disclosure.status(instructor(), id);
+        assertThat(after.disclosureVersion()).isNotEqualTo(before.disclosureVersion());
+        assertThat(after.venueRevision()).isEqualTo(before.venueRevision());
         assertThat(count("select count(*) from disclosure_consent where case_id=? and end_reason='INFO_CHANGED'")).isEqualTo(2);
         assertThat(endedAudits()).isEqualTo(2);
     }
@@ -85,6 +89,7 @@ class DisclosureLifecycleTests extends DisclosureSupport {
         assertThat(active()).isZero();
         assertThat(count("select count(*) from disclosure_consent where case_id=? and end_reason='REVERIFICATION'")).isEqualTo(2);
         read(teacher, "").andExpect(status().isNotFound());
+        read(teacher, "/status").andExpect(status().isNotFound());
         db.update("update academy set verification_status='APPROVED' where id=?", academy);
         agree(teacher, old).andExpect(status().isConflict());
         assertThat(disclosure.status(instructor(), id).myConsent()).isFalse();

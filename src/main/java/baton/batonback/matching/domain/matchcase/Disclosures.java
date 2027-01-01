@@ -5,10 +5,23 @@ import baton.batonback.matching.domain.matchcase.Disclosure.End;
 import baton.batonback.matching.domain.matchcase.Disclosure.Side;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /** 매칭 행을 잠근 뒤 그 안의 동의를 조회·추가·종료한다. */
 public interface Disclosures {
+
+    /** 원문 없이 같은 회차에 양측이 확정한 후보와 실제 면접 진행 여부를 확인한다. */
+    Optional<Disclosure.Schedule> schedule(UUID caseId);
+
+    /** 권한이 확인된 강사의 명시적인 요청에서만 현재 면접의 별도 장소를 읽는다. */
+    String venue(UUID caseId);
+
+    /** 현재 후보의 확정 이력과 장소 변경 횟수다. 원문과 이력 번호를 화면에 노출하지 않는다. */
+    record VenueHistory(String confirmation, long changes) {}
+
+    /** 다른 일정의 장소 변경 이력은 비교 대상에서 뺀다. */
+    VenueHistory venueHistory(UUID caseId, UUID slotId);
 
     /** 아직 종료하지 않은 동의만 반환한다. */
     List<Consent> active(UUID id);

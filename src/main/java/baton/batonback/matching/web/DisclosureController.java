@@ -3,6 +3,7 @@ package baton.batonback.matching.web;
 import baton.batonback.matching.application.command.DisclosureService;
 import baton.batonback.matching.application.command.DisclosureService.Review;
 import baton.batonback.matching.application.command.PrivateInformation;
+import baton.batonback.matching.application.query.DisclosureStatus;
 import baton.batonback.matching.domain.matchcase.Disclosure.Preview;
 import baton.batonback.matching.domain.matchcase.Disclosure.Status;
 import baton.batonback.platform.CurrentUser;
@@ -77,10 +78,10 @@ class DisclosureController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.preview(user, id));
     }
 
-    /** 양측의 유효한 동의가 있는지만 조회한다. */
+    /** 원문 없이 면접·채용 결과의 현재 열람 가능 여부와 비교 값을 확인한다. */
     @GetMapping("/disclosure/status")
-    Status status(@AuthenticationPrincipal CurrentUser user, @PathVariable UUID id) {
-        return service.status(user, id);
+    ResponseEntity<DisclosureStatus> status(@AuthenticationPrincipal CurrentUser user, @PathVariable UUID id) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.status(user, id));
     }
 
     /** 동의 저장 후에도 내 동의 여부와 공개 가능 여부만 반환한다. */
@@ -99,7 +100,7 @@ class DisclosureController {
 
     /** 양측 동의와 자격을 확인한 이 요청에서만 상대 정보를 표시한다. */
     @GetMapping("/disclosure/counterpart")
-    ResponseEntity<DisclosureService.Information> counterpart(@AuthenticationPrincipal CurrentUser user,
+    ResponseEntity<PrivateInformation.Information> counterpart(@AuthenticationPrincipal CurrentUser user,
             @PathVariable UUID id) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(information.read(user, id));
     }

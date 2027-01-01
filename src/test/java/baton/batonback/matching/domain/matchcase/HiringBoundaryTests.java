@@ -17,6 +17,18 @@ class HiringBoundaryTests {
     private final Hiring pending = new Hiring(Outcome.HIRED, UUID.randomUUID(), due.minusSeconds(172800),
             due, null, null, null);
 
+    /** 수동 확인과 아직 처리되지 않은 무응답 확정에 각각 정확한 열람 기한을 적용한다. */
+    @Test
+    void contactDeadlineUsesEffectiveConfirmation() {
+        var early = due.minusSeconds(3600);
+        assertThat(MatchPrivacy.contactUntil(pending, early)).isNull();
+        assertThat(MatchPrivacy.contactUntil(pending.respond(Answer.CONFIRM, early), due))
+                .isEqualTo(early.plusSeconds(7 * 86400));
+        assertThat(MatchPrivacy.contactUntil(pending, due)).isEqualTo(due.plusSeconds(7 * 86400));
+        assertThat(MatchPrivacy.contactUntil(pending.expire(due), due.plusSeconds(60)))
+                .isEqualTo(MatchPrivacy.contactUntil(pending, due));
+    }
+
     /** 마감 직전 이의가 접수되면 기한을 지나도 확정하지 않는다. */
     @Test
     void disputeWinsBeforeDeadline() {

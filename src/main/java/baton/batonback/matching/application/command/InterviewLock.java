@@ -31,6 +31,9 @@ class InterviewLock {
     /** 같은 트랜잭션에서만 사용할 현재 일정과 소유 학원이다. */
     record Locked(Current current, InterviewSchedule schedule, UUID academy) {}
 
+    /** 원문 없이 자격을 검사할 수 있도록 매칭 잠금과 전체 일정 조회를 구분한다. */
+    record Authorized(Current current, UUID academy) {}
+
     /** 일정 조율과 정보 공개는 현재 승인된 학원에만 허용한다. */
     public Locked acquire(CurrentUser user, UUID id) {
         return acquire(user, id, false);
@@ -48,17 +51,32 @@ class InterviewLock {
         }
         var teacher = matches.participantInstructor(id, user.id())
                 .orElseThrow(() -> new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND));
+        var authorized = authorize(user, id, teacher, cancellation);
+        var schedule = schedules.current(id)
+                .orElseThrow(() -> new BusinessException(CommonErrorCode.STATE_CONFLICT));
+        return new Locked(authorized.current(), schedule, authorized.academy());
+    }
+
+    /** 이미 당사자를 확인한 공개 조회에서는 강사 번호를 다시 읽지 않는다. */
+    public Authorized forDisclosure(CurrentUser user, InterviewAccess.Parties parties) {
+        return authorize(user, parties.caseId(), parties.instructor(), false);
+    }
+
+    /** 강사와 매칭 잠금 후 소속과 역할, 현재 접근 자격을 다시 검사한다. */
+    private Authorized authorize(CurrentUser user, UUID id, UUID teacher, boolean cancellation) {
         if (!instructors.lock(teacher)) throw new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND);
         var current = matches.lockCurrent(id)
                 .orElseThrow(() -> new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND));
         var match = current.match();
+        if (!teacher.equals(match.instructor())
+                || (!user.id().equals(match.owner()) && !user.id().equals(match.instructor()))) {
+            throw new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND);
+        }
         user.require(user.id().equals(match.owner()) ? "OWNER" : "INSTRUCTOR");
         var permission = access.scheduleAccess(match, clock.instant());
         if (permission == null || (permission.underReview() && !cancellation)) {
             throw new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND);
         }
-        var schedule = schedules.current(id)
-                .orElseThrow(() -> new BusinessException(CommonErrorCode.STATE_CONFLICT));
-        return new Locked(current, schedule, permission.academyId());
+        return new Authorized(current, permission.academyId());
     }
 }
