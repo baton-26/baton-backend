@@ -10,6 +10,8 @@
 python3 -B infra/scripts/bluegreen/test_routes.py
 python3 -B infra/scripts/monitoring/test_collector.py
 bash infra/scripts/tests/check-https.sh "$BACKEND_IMAGE" "$FRONTEND_IMAGE" --blue-green
+# 같은 격리 프로젝트에서 강제 종료와 전체 컨테이너 재기동을 10회 반복한다. 기본 1회, 최대 10회다.
+BATON_RECOVERY_ROUNDS=10 bash infra/scripts/tests/check-https.sh "$BACKEND_IMAGE" "$FRONTEND_IMAGE" --blue-green
 bash infra/scripts/tests/check-https.sh "$BACKEND_IMAGE" "$FRONTEND_IMAGE" --backend-blue-green
 # 인계 기능이 있고 SQL이 같은 서로 다른 로컬 이미지를 비교할 때
 bash infra/scripts/tests/check-https.sh "$BACKEND_IMAGE" "$FRONTEND_IMAGE" --backend-blue-green "$CANDIDATE_IMAGE"
@@ -82,6 +84,14 @@ bash infra/scripts/tests/check-https.sh "$BACKEND_IMAGE" "$FRONTEND_IMAGE" --fro
 - [상태 도구](routes.py)는 `/opt/baton/deploy.lock`을 보유한 호출에서만 실행한다. 운영자는 내부 명령을 직접 조합하지 않는다. 활성 쌍, 앱별 직전 정상 버전, 변경 대상과 단계는 `state/bluegreen.json` 한 파일에 저장한다. 같은 SHA로 다시 배포해도 직전의 다른 버전을 보존한다. 기존 `state/backend`와 `state/frontend`는 첫 이전 전의 복구 기준으로 유지한다.
 - `state/routes/nginx.conf`는 기존 HTTPS 파일에서 upstream을 include로 교체하고 정적 파일과 화면 요청의 버전 선택을 추가한 고정 파일이다. `state/routes/peers` 디렉터리를 읽기 전용으로 연결하고 그 안의 `active.conf`만 호스트에서 원자적으로 바꾼다. 새 연결 대상은 두 앱을 합쳐 한 번에 기록한다. 인증서 갱신이 미확정 설정을 다시 읽지 않게 한다.
 - Nginx 내부 `127.0.0.1:8083`은 호스트에 공개하지 않는다. 새 연결로 조회한 서비스 이름과 실제 연결한 IP·포트, Docker의 해당 서비스·건강 상태·SHA 태그·이미지 ID가 일치해야 한다. [기존 HTTPS 검사](../https/probe.sh)까지 통과해야 확정한다. [수집기](../monitoring/README.md)는 미완료 전환 중에도 실행 중인 프록시의 응답으로 감시 대상을 고른다.
+
+### Nginx가 경로 파일을 읽지 못할 때
+
+호스트에서 `active.conf`를 교체한 직후 컨테이너에서는 파일이 잠시 보이지 않을 수 있다. 전환과 복구 모두 배포 잠금 안에서 한 번만 파일을 쓴다. 호스트 파일을 기대한 내용과 대조하고, 같은 Nginx 컨테이너의 `sha256sum` 결과까지 일치해야 `nginx -t`를 실행한다.
+
+- 내용 대조 또는 문법 검사에서 정확히 `/etc/nginx/baton-routes/active.conf`를 찾지 못한 경우에만 0.1초, 0.2초, 0.4초 뒤 내용 대조부터 다시 한다. 두 검사 합계로 최대 세 번 재확인하며 로그에는 실패한 검사와 횟수만 남긴다.
+- 호스트 파일 누락, 내용 불일치, 컨테이너 교체, 다른 파일 누락, 접근 권한 또는 문법 오류는 즉시 중단한다. 검사 직후에도 호스트와 컨테이너 ID를 확인한다. `nginx -s reload`는 한 번만 보내고 실패해도 신호를 반복하지 않는다.
+- 누락이 계속되면 호스트의 `state/routes/peers`와 해당 Nginx에 연결한 디렉터리, 파일 읽기 권한을 확인한다. 상태 파일을 임의로 고치지 않고 아래 절차로 복구한다. 반복 시험은 매회 마지막 정상 쌍과 직전 이력 보존, 후보 해제, `ready` 상태 및 실제 감시 대상을 확인한다.
 
 ## 최초 이전과 복구 절차
 

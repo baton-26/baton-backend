@@ -126,6 +126,24 @@ restart_test_stack() {
     slot_app --profile slots start --wait --wait-timeout 130 "${apps[@]}"
 }
 
+# 매회 새 전환 명령을 강제 종료한다. 복구가 직전 이력까지 보존해야 다음 회차를 시작한다.
+check_interrupted_recovery() {
+    local rounds=${BATON_RECOVERY_ROUNDS-1} round before
+    [[ $rounds =~ ^([1-9]|10)$ ]] || { echo '복구 반복 횟수는 1~10만 허용합니다.' >&2; return 1; }
+    before=$(jq -cS '{active, previous}' "$home/state/bluegreen.json")
+    for ((round=1; round<=rounds; round++)); do
+        interrupt_transition
+        restart_test_stack
+        check_monitor backend-blue frontend-blue
+        recover_proxy
+        check_monitor backend-blue frontend-green
+        jq -e --argjson before "$before" '
+            .phase == "ready" and .pending == null and ({active, previous} == $before)
+        ' "$home/state/bluegreen.json" >/dev/null
+        echo "명령 강제 종료와 전체 컨테이너 재기동 후 마지막 정상 쌍 복원 확인 ($round/$rounds)"
+    done
+}
+
 # 최초 이전을 검증하고, 같은 이미지 재배포와 서로 독립적인 두 슬롯의 실제 IP까지 확인한다.
 check_bluegreen() {
     check_lock
@@ -186,12 +204,7 @@ check_bluegreen() {
     route_state begin frontend frontend-blue "$first"
     recover_proxy
     check_monitor backend-blue frontend-green
-    interrupt_transition
-    restart_test_stack
-    check_monitor backend-blue frontend-blue
-    recover_proxy
-    check_monitor backend-blue frontend-green
-    echo '명령 강제 종료와 전체 컨테이너 재기동 후 마지막 정상 쌍 복원 확인'
+    check_interrupted_recovery
     # 기존 두 서비스로 먼저 되돌린 뒤에만 단일 서비스 배포를 허용한다.
     local service
     for service in backend frontend; do
