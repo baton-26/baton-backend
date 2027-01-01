@@ -16,9 +16,9 @@
 | 10 | `PATCH /api/v1/accounts/me/contact` | 강사 | `200` 본인 성명·연락처 저장 |
 | 11 | `GET /api/v1/interviews/{id}/disclosure` | 원장·강사 | `200` 본인 미리보기 |
 | 12 | `POST /api/v1/interviews/{id}/disclosure/consent` | 원장·강사 | `200` 본인 동의와 공개 가능 여부 |
-| 13 | `GET /api/v1/interviews/{id}/disclosure/status` | 원장·강사 | `200` 현재 유효한 동의 상태 |
+| 13 | `GET /api/v1/interviews/{id}/disclosure/status` | 원장·강사 | `200` 동의·열람 가능 여부, 기한과 변경 식별 값 |
 | 14 | `PATCH /api/v1/interviews/{id}/venue` | 원장 | `200` 변경 후 원장 미리보기 |
-| 15 | `GET /api/v1/interviews/{id}/disclosure/counterpart` | 원장·강사 | `200` 상대가 공개한 항목만 반환 |
+| 15 | `GET /api/v1/interviews/{id}/disclosure/counterpart` | 원장·강사 | `200` 상대가 공개한 항목과 해당 시점의 변경 식별 값 |
 | 16 | `POST /api/v1/interviews/{id}/attendance` | 해당 원장 | `200` 현재 일정의 진행 여부 기록 |
 | 17 | `POST /api/v1/admin/interviews/{id}/attendance` | 운영자 | `200` 원장 대신 기록 |
 | 18 | `POST /api/v1/interviews/{id}/hiring-result` | 해당 원장 | `200` 채용 결과 보고 |
@@ -252,7 +252,7 @@
 
 1. **본인 미리보기**에서 `own`의 실제 값과 `notice`를 표시한다. `counterpartFields`는 상대가 공개할 항목의 종류다. 원장의 `own`에는 `academyName`, `academyContact`, `venue`만, 강사에게는 `name`, `phone`만 있다. 학원 연락처는 담당자 번호다. `complete`가 거짓이면 본인 정보를 먼저 채운다.
 2. **동의 제출**은 본인이 체크한 뒤 아래처럼 `agree`와 미리보기의 `preview` 객체만 보낸다. 연락처나 장소 원문은 보내지 않는다. 아래는 성명과 연락처를 처음 저장한 강사의 예다.
-3. **상태 조회**와 제출 결과는 `myConsent`와 `bothConsented`뿐이다. 두 번째 동의가 성립할 때 두 사람에게 `DISCLOSURE_READY`를 한 번씩 남긴다. 이 API에서는 양측이 동의해도 상대 원문이 나오지 않는다. 실제 열람은 [7-6의 별도 절차](sequence/05-interviews/06-private-info-read.md)에서 다룬다.
+3. **미리보기 안의 `status`와 동의 제출 결과**는 `myConsent`와 `bothConsented`만 담는다. 두 번째 동의가 성립할 때 두 사람에게 `DISCLOSURE_READY`를 한 번씩 남긴다. 열람 버튼을 표시할 때는 [공개 상태 조회](#공개-상태-조회)로 현재 자격을 확인한다.
 
 ```json
 {
@@ -306,14 +306,47 @@
 
 [기능 요구사항](functional-requirements.md) · [처리 흐름](sequence/05-interviews/01-slots-propose.md) · [ERD](erd.md)
 
+## 공개 상태 조회
+
+`GET /api/v1/interviews/{id}/disclosure/status`에 면접 또는 채용 결과의 매칭 `id`를 사용한다. 확정한 면접과 실제 진행을 기록한 면접 모두 조회할 수 있다. 진행 후에는 기존 면접 상세와 본인 미리보기를 거치지 않는다. 종료된 면접에서는 새로 동의할 수 없다.
+
+강사가 채용 확정 후 조회한 예시다. 비교 값은 설명을 위해 줄였다.
+
+```json
+{
+  "myConsent": true,
+  "bothConsented": true,
+  "canViewCounterpart": true,
+  "viewableUntil": "2027-01-08T06:00:00Z",
+  "disclosureVersion": "fH4R0q1p",
+  "venueRevision": "F6v_L77b"
+}
+```
+
+| 필드 | 사용 기준 |
+| --- | --- |
+| `myConsent`, `bothConsented` | 본인과 양측의 현재 유효한 동의다. 두 동의가 있어도 상대방의 필수 항목이 비어 있으면 열람할 수 없다. |
+| `canViewCounterpart` | 서버가 현재 열람을 허용할 때만 참이다. 원문 요청 때도 다시 판단한다. |
+| `viewableUntil` | 열람이 허용되고 확정 시각이 정해졌을 때만 반환하는 UTC 만료 시각이다. 이 시각부터 열람을 중단한다. 그 외에는 `null`이다. |
+| `disclosureVersion` | 열람 가능한 공개 묶음의 비교용 문자열이다. 재동의나 강사에게 보이는 장소 변경을 감지한다. 열람 불가 시 `null`이다. |
+| `venueRevision` | 강사가 열람할 수 있을 때만 제공하는 장소 비교용 문자열이다. 원장 또는 열람 불가 시 `null`이다. 장소 편집 요청의 숫자 `venueVersion`과 구분한다. |
+
+- 결과가 `PENDING`, `UNDECIDED`, `AWAITING_CONFIRMATION`이면 양측 동의와 자격을 검사한다. 자동 확정 기한이 지났다면 작업 처리 전이라도 원래 기한부터 7일을 센다. 화면에서 7일을 따로 더하지 않는다.
+- 결과를 볼 수 있는 당사자도 미채용, 이의 접수 또는 기한 만료 시 상태는 `200`과 `canViewCounterpart: false`, 원문은 `404`다. 차단·학원 제외·재검수 등으로 접근할 수 없거나 다른 회원의 매칭이면 상태도 `404`다. 일반 운영자는 `403`이다.
+- 상태 응답에는 개인정보 원문이 없고 `VIEW_PRIVATE` 감사가 추가되지 않는다. 상태와 원문은 모두 `Cache-Control: no-store`다. 결과 목록의 모든 항목을 반복 호출하지 않고 사용자가 선택한 건만 확인한다.
+
 ## 상대 정보 열람
 
 양쪽이 동의한 뒤에만 `GET /api/v1/interviews/{id}/disclosure/counterpart`를 호출한다. 이 주소는 읽기 전용이다. 동의 상태나 면접 목록의 응답으로 연락처를 대신 표시할 수 없다.
 
 | 요청자 | 응답 필드 |
 | --- | --- |
-| 해당 원장 | `name`, `phone` |
-| 해당 강사 | `academyName`, `academyContact`, `venue` (별도 장소가 없으면 학원 주소) |
+| 해당 원장 | `name`, `phone`, `disclosureVersion` |
+| 해당 강사 | `academyName`, `academyContact`, `venue` (별도 장소가 없으면 학원 주소), `disclosureVersion`, `venueRevision` |
+
+원문 응답 자체의 비교 값을 기준으로 삼는다. 조회 직전 받은 상태와 다르면 기존 응답을 폐기하고 상태를 다시 확인한다. 원문을 표시하는 동안에는 약 4초마다 상태만 확인한다. 기한 도달, 열람 불가, 조회 실패 또는 버전 변경 시 즉시 화면과 메모리에서 원문을 지운다. 두 버전은 같은 매칭·같은 계정 안에서 일치 여부만 비교한다.
+
+강사의 `venueRevision`이 바뀌었다면 장소 변경을 안내한다. 그 외 공개 정보가 바뀌었다면 일반 변경 안내를 표시한다. 원문은 사용자가 다시 눌러야 요청한다. 화면을 닫거나 매칭이 달라지면 처리 중인 요청을 취소하고 뒤늦게 도착한 응답도 무시한다.
 
 - 매번 현재 회차·확정 후보·양측 동의·원본 버전과 접근 자격을 다시 검사한다. 기존 동의가 유효하더라도 채용 확정 시각부터 7일이 되는 순간 양측 모두 `404`다. 무응답 확정은 원래 확인 기한부터 센다. 작업이 늦어져도 열람 기간은 늘지 않는다. 일반 운영자는 `403`, 제3자·한쪽만 동의·자격 상실·이의 접수는 `404`다.
 - 인증한 요청의 허용과 거부를 `VIEW_PRIVATE`로 감사한다. 감사 저장 실패 시 값을 반환하지 않는다. 응답은 `Cache-Control: no-store`로 보낸다. 화면을 벗어나거나 다시 조회할 때 이전 원문을 지운다.

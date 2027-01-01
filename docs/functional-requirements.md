@@ -141,7 +141,7 @@
 | DISC-01 | 면접 일정이 확정된 뒤 원장과 강사가 각각 정보 공개에 동의합니다. 가입 약관 동의와 별개이며 운영자가 대신할 수 없습니다 | 모두 | [공개 동의](sequence/05-interviews/05-disclosure-consent.md) |
 | DISC-02 | 공개하는 정보는 정해진 묶음입니다. 원장은 학원명, 담당자 연락처, 면접 장소를, 강사는 이름과 연락처를 공개합니다. 항목을 골라서 동의하지 않습니다 | 모두 | [공개 동의](sequence/05-interviews/05-disclosure-consent.md) |
 | DISC-03 | 동의 전에 공개할 내 정보를 확인합니다. 강사 성명·연락처 저장과 공개 동의는 별도 요청입니다 | 모두 | [공개 동의](sequence/05-interviews/05-disclosure-consent.md) |
-| DISC-04 | 양쪽이 모두 동의한 뒤에만 상대의 정보를 볼 수 있습니다. 볼 때마다 자격을 다시 확인합니다 | 모두 | [공개 정보 열람](sequence/05-interviews/06-private-info-read.md) |
+| DISC-04 | 면접과 채용 결과 화면에서 열람 가능 여부와 기한을 확인합니다. 양측 동의와 자격을 실제 열람 때 다시 검사합니다. 정보가 변경되면 기존 원문을 닫고 사용자가 다시 요청할 때만 조회합니다 | 모두 | [공개 정보 열람](sequence/05-interviews/06-private-info-read.md) |
 | DISC-05 | 원장은 면접 시간 전까지 면접 장소를 바꿀 수 있습니다. 동의한 뒤에 바꾸면 강사에게 알림만 가고 동의는 다시 받지 않습니다 | 원장 | [공개 동의](sequence/05-interviews/05-disclosure-consent.md) |
 | DISC-06 | 미채용·면접 취소·미진행 종료 또는 채용 이의 접수 시 즉시 양측 동의를 종료합니다. 결과 대기 중에는 유효한 동의가 필요하고 채용 확정 후에는 최대 7일 동안만 열람합니다. 이의 처리 후 채용이 확정돼도 종료한 동의는 복구하지 않습니다 | 서버 | [공개 정보 열람](sequence/05-interviews/06-private-info-read.md) |
 | DISC-07 | 차단, 정지, 탈퇴, 정보 변경, 학원 재검수, 일정 변경, 강사의 학원 제외가 생기면 관련 동의를 끝냅니다. 끝난 동의는 되살리지 않고 다시 동의받습니다 | 서버 | [공개 정보 열람](sequence/05-interviews/06-private-info-read.md) |

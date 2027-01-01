@@ -22,11 +22,14 @@ class JpaDisclosureAcademies implements DisclosureAcademies {
 
     /** {@inheritDoc} */
     @Override
-    public int lockVersion(UUID owner, UUID academy) {
+    public Version lockVersion(UUID owner, UUID academy) {
         var version = em.createQuery("""
-                select a.infoVersion from AcademyJpaEntity a
+                select a.infoVersion,
+                       (length(trim(coalesce(a.name, ''))) > 0 and length(trim(coalesce(a.contact, ''))) > 0),
+                       length(trim(coalesce(a.address, ''))) > 0
+                from AcademyJpaEntity a
                 where a.id=:id and a.ownerId=:owner and a.verificationStatus=APPROVED
-                """, Integer.class).setParameter("id", academy).setParameter("owner", owner)
+                """, Version.class).setParameter("id", academy).setParameter("owner", owner)
                 .setLockMode(LockModeType.PESSIMISTIC_READ).getSingleResultOrNull();
         if (version == null) throw new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND);
         return version;

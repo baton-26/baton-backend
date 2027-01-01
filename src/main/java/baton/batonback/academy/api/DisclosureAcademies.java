@@ -6,8 +6,11 @@ import java.util.UUID;
 /** 공개 동의 과정에서 학원명·연락처 원문과 정보 버전의 조회 범위를 구분한다. */
 public interface DisclosureAcademies {
 
-    /** 승인과 소유권을 고정하고 공개 정보 버전만 반환한다. */
-    int lockVersion(UUID owner, UUID academy);
+    /** 승인과 소유권을 고정하고 원문 없이 공개 항목의 입력 여부도 확인한다. */
+    Version lockVersion(UUID owner, UUID academy);
+
+    /** 면접 장소가 따로 지정된 경우 학원 기본 주소는 필수가 아니다. */
+    record Version(int value, boolean contactComplete, boolean hasAddress) {}
 
     /** 원장이 본인의 학원 정보를 미리 확인한다. */
     Details own(CurrentUser user, UUID academy);

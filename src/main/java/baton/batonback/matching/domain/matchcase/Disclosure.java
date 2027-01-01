@@ -51,6 +51,25 @@ public record Disclosure(UUID caseId, int scheduleVersion, UUID slotId, int owne
     /** 상대의 동의 시각과 정보 원문은 반환하지 않는다. */
     public record Status(boolean myConsent, boolean bothConsented) {}
 
+    /** 주소나 전체 후보 목록 없이 현재 회차의 확정 여부와 장소 입력 여부만 확인한다. */
+    public record Schedule(String state, int version, UUID confirmedSlot, Attendance.Status attendance,
+            boolean hasVenue) {
+
+        /** 실제로 진행한 면접만 채용 결과 화면에서 다룬다. */
+        public boolean held() {
+            return "CLOSED".equals(state) && attendance == Attendance.Status.HELD;
+        }
+    }
+
+    /** 동의와 실제 열람 자격을 구분한다. 거부된 경우 열람 기한이나 비교 값을 내주지 않는다. */
+    public record Reading(Status consent, boolean canView, Instant until) {
+
+        /** 기한 경과 또는 결과 확정으로 효력을 잃은 동의를 배치 처리 전에 가린다. */
+        static Reading ended() {
+            return new Reading(new Status(false, false), false, null);
+        }
+    }
+
     /** 공개 값이 있는 원장에게만 해당 학원과 장소의 버전을 제공한다. */
     public Preview preview(Side side, long revision, Long venueVersion) {
         return new Preview(scheduleVersion, slotId, side.fields, NOTICE, version(side),
@@ -74,12 +93,22 @@ public record Disclosure(UUID caseId, int scheduleVersion, UUID slotId, int owne
                 version(side), current.academyInfoVersion(), now));
     }
 
+    /** 양측 동의가 확인된 경우에만 버전 생성에 사용하는 내부 번호다. */
+    public UUID consentId(Side side) {
+        return current(side).orElseThrow().id();
+    }
+
     /** 장소만 바뀌어도 제출 전 확인은 다시 받지만 이미 성립한 동의는 유지한다. */
     private boolean valid(Side side) {
+        return current(side).isPresent();
+    }
+
+    /** 동의 상태와 버전 생성에서 동일한 유효 동의만 선택한다. */
+    private Optional<Consent> current(Side side) {
         Integer school = side == Side.OWNER ? academyVersion : null;
-        return active.stream().anyMatch(c -> c.side() == side && caseId.equals(c.caseId())
+        return active.stream().filter(c -> c.side() == side && caseId.equals(c.caseId())
                 && slotId.equals(c.slotId()) && c.fields().equals(side.fields) && NOTICE.equals(c.noticeVersion())
-                && c.accountInfoVersion() == version(side) && Objects.equals(school, c.academyInfoVersion()));
+                && c.accountInfoVersion() == version(side) && Objects.equals(school, c.academyInfoVersion())).findFirst();
     }
 
     /** 본인의 버전만 동의 증거로 보관한다. */

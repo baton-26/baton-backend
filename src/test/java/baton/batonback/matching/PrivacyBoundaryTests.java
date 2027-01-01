@@ -37,7 +37,7 @@ class PrivacyBoundaryTests extends SanctionSupport {
         var other = member(role);
         String token = bearer(other);
         var missing = UUID.randomUUID();
-        for (String suffix : List.of("", "/disclosure" + COUNTERPART)) {
+        for (String suffix : List.of("", "/disclosure/status", "/disclosure" + COUNTERPART)) {
             String path = INTERVIEWS + id + suffix;
             mvc.perform(get(path)).andExpect(status().isUnauthorized());
             var denied = notFound(token, path);
@@ -60,11 +60,12 @@ class PrivacyBoundaryTests extends SanctionSupport {
 
         assertAnonymousViews();
         var original = contact(owner.id());
-        assertThat(original.size()).isEqualTo(2);
+        assertThat(original.propertyNames()).containsExactlyInAnyOrder("name", "phone", "disclosureVersion");
         assertThat(original.get("name").asString()).isEqualTo(NAME);
         assertThat(original.get("phone").asString()).isEqualTo(PHONE);
         var school = contact(teacher);
-        assertThat(school.size()).isEqualTo(3);
+        assertThat(school.propertyNames()).containsExactlyInAnyOrder(
+                "academyName", "academyContact", "venue", "disclosureVersion", "venueRevision");
         assertThat(school.get("academyName").asString()).isEqualTo(SCHOOL);
         assertThat(school.get("academyContact").asString()).isEqualTo(SCHOOL_PHONE);
         assertThat(school.get("venue").asString()).isEqualTo(VENUE);
@@ -78,6 +79,7 @@ class PrivacyBoundaryTests extends SanctionSupport {
 
         agree(teacher, preview(instructor())).andExpect(status().isOk());
         var updated = contact(owner.id());
+        assertThat(updated.get("disclosureVersion")).isNotEqualTo(original.get("disclosureVersion"));
         assertThat(updated.get("phone").asString()).isEqualTo(NEW_PHONE);
         assertThat(updated.toString()).doesNotContain(PHONE);
         assertThat(auditCount(owner.id(), id, "SUCCESS")).isEqualTo(2);

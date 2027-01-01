@@ -4,6 +4,7 @@ import baton.batonback.academy.api.DisclosureAcademies;
 import baton.batonback.account.api.DisclosureAccounts;
 import baton.batonback.audit.api.AuditTrail;
 import baton.batonback.job.api.RecommendationJobs;
+import baton.batonback.matching.application.query.DisclosureStatus;
 import baton.batonback.matching.application.query.InterviewViews;
 import baton.batonback.matching.application.query.RecommendationViews.Viewer;
 import baton.batonback.matching.domain.matchcase.Disclosure;
@@ -41,6 +42,7 @@ public class DisclosureService {
     private final DisclosureAcademies schools;
     private final DisclosureAccounts accounts;
     private final InterviewLock lock;
+    private final DisclosureAccess access;
     private final InterviewSchedules schedules;
     private final Disclosures disclosures;
     private final AuditTrail audit;
@@ -82,10 +84,9 @@ public class DisclosureService {
         return review(user, acquire(user, id));
     }
 
-    /** 원문을 조회하지 않고 양쪽의 유효 동의 여부만 판단한다. */
-    public Status status(CurrentUser user, UUID id) {
-        var context = acquire(user, id);
-        return context.disclosure().status(context.side());
+    /** 면접 진행 후에는 원문 열람 자격만 확인하며 새 동의나 원문 열람 감사를 만들지 않는다. */
+    public DisclosureStatus status(CurrentUser user, UUID id) {
+        return access.check(user, id).status();
     }
 
     /** 같은 일정과 입력을 다시 확인하고, 두 번째 동의에서만 공개 가능 알림을 만든다. */
@@ -151,7 +152,7 @@ public class DisclosureService {
             throw new BusinessException(CommonErrorCode.STATE_CONFLICT);
         }
         var disclosure = locked.current().disclosure(locked.schedule(), versions.owner(), versions.instructor(),
-                schoolVersion, disclosures.active(id));
+                schoolVersion.value(), disclosures.active(id));
         return new Context(locked, viewer.owner() ? Side.OWNER : Side.INSTRUCTOR, disclosure);
     }
 
