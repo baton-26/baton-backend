@@ -9,7 +9,7 @@ import jakarta.persistence.Table;
 import java.time.Instant;
 import java.util.UUID;
 
-/** 사건 키는 발송 시 유효성 검사에만 사용한다. 알림함 조회 DTO에는 넣지 않는다. */
+/** 사건 키는 발송 자격 검사와 정리 실패 작업 구분에만 사용하고 응답에는 넣지 않는다. */
 @Entity
 @Table(name = "notification")
 class NotificationJpaEntity {

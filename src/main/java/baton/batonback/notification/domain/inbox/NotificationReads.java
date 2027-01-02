@@ -1,5 +1,6 @@
 package baton.batonback.notification.domain.inbox;
 
+import baton.batonback.platform.CurrentUser;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -8,8 +9,8 @@ import java.util.UUID;
 public interface NotificationReads {
 
     /** 본인 알림일 때만 최초 읽음 결과를 돌려준다. */
-    Optional<NotificationRead> read(UUID recipient, UUID id, Instant at);
+    Optional<NotificationRead> read(CurrentUser recipient, UUID id, Instant at);
 
     /** 본인에게 남아 있는 미읽음 알림을 한 번에 처리한다. */
-    void readAll(UUID recipient, Instant at);
+    void readAll(CurrentUser recipient, Instant at);
 }

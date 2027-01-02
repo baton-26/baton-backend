@@ -22,12 +22,12 @@ public class ReadNotifications {
 
     /** 다른 사람의 알림과 존재하지 않는 알림을 구분하지 않는다. */
     public NotificationRead one(CurrentUser user, UUID id) {
-        return reads.read(user.id(), id, clock.instant())
+        return reads.read(user, id, clock.instant())
                 .orElseThrow(() -> new BusinessException(CommonErrorCode.RESOURCE_NOT_FOUND));
     }
 
     /** 현재 표시 중인 탭에 관계없이 본인의 알림 전체를 처리한다. */
     public void all(CurrentUser user) {
-        reads.readAll(user.id(), clock.instant());
+        reads.readAll(user, clock.instant());
     }
 }

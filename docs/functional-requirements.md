@@ -1,6 +1,6 @@
 # 바톤 기능 요구사항
 
-최종 수정 2026-12-30 · 첫 버전(웹) 기준입니다. 서비스 소개와 전체 흐름은 [프로젝트 개요](project-overview.md)를 먼저 봅니다.
+최종 수정 2027-01-02 · 첫 버전(웹) 기준입니다. 서비스 소개와 전체 흐름은 [프로젝트 개요](project-overview.md)를 먼저 봅니다.
 
 [기능별 API 목차](convention/api-convention.md) · [이메일 가입과 로그인](account-api.md) · [지역 선택](region-api.md)
 
@@ -167,6 +167,7 @@
 | NOTI-04 | 중요한 알림은 이메일로도 보냅니다. 서비스 안 알림은 항상 만들고 이메일은 [발송 대상과 수신 설정](notification-settings-api.md)을 따릅니다 | 서버 | [이메일 발송](sequence/08-notifications/02-external-delivery.md) |
 | NOTI-05 | 회원이 추천·면접 이메일 수신 여부를 정합니다. 학원 검수 결과는 활성 회원의 인증된 주소로 설정과 무관하게 보냅니다. 가입·재설정 메일은 별도 절차입니다 | 모두 | [이메일 발송](sequence/08-notifications/02-external-delivery.md) |
 | NOTI-06 | 확인된 일시 실패만 기본 1분·5분·30분 간격으로 재시도합니다. 운영자는 [최종 실패 목록](notification-email-admin-api.md)에서 한도 소진 건에 한해 한 번씩 재발송을 예약할 수 있습니다. 미열람·영구 거부·접수 불명은 재전송하지 않습니다 | 서버, 운영자 | [이메일 발송](sequence/08-notifications/02-external-delivery.md) |
+| NOTI-07 | 개인정보 정리에 실패하면 활성 운영자에게 서비스 안에서만 알립니다. 운영자는 본인이 받은 실패 목록과 미읽음 수를 조회하고 한 건씩 확인할 수 있습니다. 읽어도 정리 작업을 다시 실행하지 않습니다 | 서버, 운영자 | [실패 알림](notification-api.md#운영자-홈의-개인정보-정리-실패-알림) |
 
 ## 11. 첫 버전에서 제외한 기능
 
