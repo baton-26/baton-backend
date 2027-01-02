@@ -14,9 +14,10 @@
 
 | 매개변수 | 의미 |
 | --- | --- |
+| `scope` | `ALL` 본인 알림함(기본값), `PRIVACY_CLEANUP` 본인의 개인정보 정리 실패 알림만(운영자 전용) |
 | `filter` | `ALL` 전체(기본값), `UNREAD` 안 읽음, `RECOMMENDATION` 추천, `INTERVIEW` 면접, `ACCOUNT` 계정 |
 | `size` | 한 페이지 1~50건. 기본 10건 |
-| `cursor` | 첫 요청에는 생략한다. 다음 요청에는 직전 응답의 `nextCursor`를 그대로 넣는다. 필터를 바꾸면 처음부터 조회한다 |
+| `cursor` | 첫 요청에는 생략한다. 다음 요청에는 직전 응답의 `nextCursor`를 그대로 넣는다. 범위나 필터를 바꾸면 처음부터 조회한다 |
 
 ```json
 {
@@ -37,12 +38,12 @@
 
 - `id`는 알림 번호다. `readAt`이 `null`이면 안 읽은 알림이다. 조회만으로 읽음 상태가 바뀌지 않는다.
 - `category`로 탭을 구분하고 `kind`로 사건 종류를 구분한다. 모집 자동 중지는 추천, 면접 조율부터 채용 결과까지는 면접, 검수·신고 결과와 이용 안내는 계정 탭에 표시한다. 미등록 종류는 `ACCOUNT`의 `SERVICE_NOTICE`로 보여 준다.
-- `PRIVACY_CLEANUP_FAILED`는 [개인정보 정리](privacy-retention.md) 실행이 실패했을 때 활성 운영자에게만 보낸다. `ACCOUNT` 탭에 고정 문구로 표시하고 읽을 때 `destination`은 `null`이다. 대상 회원과 오류 내용은 전달하지 않으며 이메일 발송 내역도 만들지 않는다.
+- `PRIVACY_CLEANUP_FAILED`는 [개인정보 정리](privacy-retention.md) 실행이 실패했을 때 활성 운영자에게만 보낸다. `ACCOUNT` 탭에 표시하며 이메일 발송 내역을 만들지 않는다.
 - 생성 시각이 최신인 순서로 조회하고 시각이 같으면 ID 오름차순으로 정렬한다. 앞 페이지의 알림을 읽어도 해당 알림의 위치를 기준으로 이어 읽는다.
 - 마지막 페이지의 `nextCursor`는 `null`이다. 없거나 본인 소유가 아닌 커서는 빈 목록을 반환한다. 잘못된 필터, 크기, UUID 형식에는 400 `REQUEST_INVALID`로 응답한다.
 - 알림의 제목과 요약은 고정 문구다. 상대방 이름, 학원명, 주소, 연락처, 내부 메모, 사건 키와 외부 발송 상태는 포함하지 않는다.
 
-## 전체 미읽음 수
+## 미읽음 수
 
 `GET /api/v1/notifications/unread-count`
 
@@ -50,7 +51,39 @@
 { "unreadCount": 3 }
 ```
 
-현재 탭이나 페이지 크기와 관계없이 본인이 아직 읽지 않은 알림을 모두 센다. 알림이 없으면 0이다.
+현재 탭이나 페이지 크기와 관계없이 본인이 아직 읽지 않은 알림을 센다. 목록과 같은 `scope`를 받는다. 생략하면 기존처럼 전체 미읽음 수를 반환하고 알림이 없으면 0이다.
+
+## 운영자 홈의 개인정보 정리 실패 알림
+
+| 화면 동작 | 요청 |
+| --- | --- |
+| 실패 알림만 집계 | `GET /api/v1/notifications/unread-count?scope=PRIVACY_CLEANUP` |
+| 안 읽은 실패 목록 | `GET /api/v1/notifications?scope=PRIVACY_CLEANUP&filter=UNREAD&size=10` |
+| 읽은 항목을 포함한 이력 | `GET /api/v1/notifications?scope=PRIVACY_CLEANUP` |
+| 선택한 한 건만 확인 | `POST /api/v1/notifications/{id}/read` |
+
+```json
+{
+  "items": [
+    {
+      "id": "ef40f65e-9c67-428f-af09-ef9192f50b74",
+      "kind": "PRIVACY_CLEANUP_FAILED",
+      "category": "ACCOUNT",
+      "title": "개인정보 정리에 실패했어요",
+      "summary": "신고 자료 정리 중 오류가 발생했어요. 발생 시각의 서버 기록을 확인해 주세요.",
+      "createdAt": "2027-01-01T18:00:01Z",
+      "readAt": null
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+- 현재 역할이 `OPERATOR`일 때만 이 범위를 요청할 수 있다. 목록과 건수 모두 비로그인은 401, 원장·강사는 403 `AUTH_FORBIDDEN`, 알 수 없는 범위는 400 `REQUEST_INVALID`다. 다른 운영자의 알림 번호로 읽으면 404다.
+- 서버가 범위와 필터를 적용한 뒤 페이지를 나눈다. 일반 알림이 더 최신이어도 실패 알림을 찾을 수 있다. 현재 범위 밖의 커서는 빈 목록을 반환한다.
+- 화면은 `kind`를 확인하고 서버가 준 `title`, `summary`, `createdAt`을 표시한다. 작업 종류를 알 수 없는 예전 알림에는 공통 문구가 표시된다. 회원 정보, 사건 키, 예외 원문은 보내지 않는다.
+- 조회만으로 읽음 처리하지 않는다. 운영자가 확인한 건만 개별 읽음으로 처리하고 목록과 건수를 갱신한다. `destination`은 `null`이다. `read-all`은 다른 종류까지 읽음 처리하므로 이 화면에서는 사용하지 않는다.
+- 읽음은 해당 운영자가 알림을 확인한 기록이다. 정리 재실행이나 장애 해결을 뜻하지 않는다. 미읽음 0건만으로 작업 성공을 판단할 수 없다.
 
 ## 알림 한 건 읽기
 

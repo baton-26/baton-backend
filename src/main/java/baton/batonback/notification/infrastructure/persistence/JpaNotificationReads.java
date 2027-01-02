@@ -3,6 +3,8 @@ package baton.batonback.notification.infrastructure.persistence;
 import baton.batonback.notification.domain.inbox.NotificationKind;
 import baton.batonback.notification.domain.inbox.NotificationRead;
 import baton.batonback.notification.domain.inbox.NotificationReads;
+import baton.batonback.notification.infrastructure.InboxVisibility;
+import baton.batonback.platform.CurrentUser;
 import jakarta.persistence.EntityManager;
 import java.time.Instant;
 import java.util.Optional;
@@ -36,21 +38,24 @@ class JpaNotificationReads implements NotificationReads {
 
     /** 이미 읽은 행은 갱신하지 않는다. 재요청에도 최초 처리자가 저장한 시각을 그대로 반환한다. */
     @Override
-    public Optional<NotificationRead> read(UUID recipient, UUID id, Instant at) {
-        em.createQuery(MARK_AS_READ + " and n.id = :id")
-                .setParameter("recipient", recipient).setParameter("at", at).setParameter("id", id).executeUpdate();
+    public Optional<NotificationRead> read(CurrentUser recipient, UUID id, Instant at) {
+        var visibility = InboxVisibility.personal(recipient);
+        em.createQuery(MARK_AS_READ + " and n.id = :id" + visibility.condition())
+                .setParameter("recipient", recipient.id()).setParameter("at", at).setParameter("id", id).executeUpdate();
 
         var row = em.createQuery("""
                 select n.id, n.readAt, n.kind, n.caseId, n.jobRequestId, n.verificationId
                 from NotificationJpaEntity n
                 where n.id = :id and n.recipientId = :recipient and n.readAt is not null
-                """, Row.class).setParameter("id", id).setParameter("recipient", recipient).getSingleResultOrNull();
+                """ + visibility.condition(), Row.class)
+                .setParameter("id", id).setParameter("recipient", recipient.id()).getSingleResultOrNull();
         return Optional.ofNullable(row).map(Row::receipt);
     }
 
     /** 먼저 ID 목록을 가져오는 과정 없이 한 번의 UPDATE로 처리한다. */
     @Override
-    public void readAll(UUID recipient, Instant at) {
-        em.createQuery(MARK_AS_READ).setParameter("recipient", recipient).setParameter("at", at).executeUpdate();
+    public void readAll(CurrentUser recipient, Instant at) {
+        em.createQuery(MARK_AS_READ + InboxVisibility.personal(recipient).condition())
+                .setParameter("recipient", recipient.id()).setParameter("at", at).executeUpdate();
     }
 }

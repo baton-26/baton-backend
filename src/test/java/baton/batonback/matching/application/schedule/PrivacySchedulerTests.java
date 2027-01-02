@@ -4,6 +4,7 @@ import baton.batonback.account.api.PastWithdrawals;
 import baton.batonback.matching.application.command.MatchRetention;
 import baton.batonback.matching.application.command.MatchRetention.ResultPage;
 import baton.batonback.notification.api.OperatorNotifications;
+import baton.batonback.notification.api.OperatorNotifications.CleanupJob;
 import baton.batonback.platform.ScheduledWork;
 import baton.batonback.safety.api.ReportRetention;
 import java.time.Clock;
@@ -101,15 +102,32 @@ class PrivacySchedulerTests {
     @Test
     void isolatesFailureAndDoesNotLogPrivateValues(CapturedOutput output) {
         when(matches.expire()).thenReturn(100).thenThrow(new IllegalStateException("sensitive-account-value"));
-        when(notifications.privacyCleanupFailed(NOW)).thenThrow(new IllegalStateException("sensitive-error-text"));
+        when(notifications.privacyCleanupFailed(CleanupJob.DISCLOSURES_AND_CONDITIONS, NOW))
+                .thenThrow(new IllegalStateException("sensitive-error-text"));
         when(matches.expireResults(null)).thenReturn(new ResultPage(0, null));
         scheduler.expireDaily();
-        verify(notifications).privacyCleanupFailed(NOW);
+        verify(notifications).privacyCleanupFailed(CleanupJob.DISCLOSURES_AND_CONDITIONS, NOW);
         verifyNoMoreInteractions(notifications);
         verify(reports).expire();
         verify(matches).expireResults(null);
         assertThat(output.getAll()).contains("실패 job=disclosures-and-conditions", "processed=100",
                 "알림 저장 실패", "성공 job=reports", "성공 job=match-results")
                 .doesNotContain("sensitive-account-value", "sensitive-error-text", "성공 job=disclosures-and-conditions");
+    }
+
+    /** 같은 시각에 여러 작업이 실패해도 각 작업을 한 번씩 알리고 수신자 부재는 로그에 남긴다. */
+    @Test
+    void distinguishesFailuresEvenWithoutRecipients(CapturedOutput output) {
+        when(withdrawals.erasePending()).thenThrow(new IllegalStateException());
+        when(reports.expire()).thenThrow(new IllegalStateException());
+        when(matches.expireResults(null)).thenThrow(new IllegalStateException());
+        scheduler.eraseWithdrawals();
+        scheduler.expireDaily();
+        verify(notifications).privacyCleanupFailed(CleanupJob.WITHDRAWALS, NOW);
+        verify(notifications).privacyCleanupFailed(CleanupJob.REPORTS, NOW);
+        verify(notifications).privacyCleanupFailed(CleanupJob.MATCH_RESULTS, NOW);
+        verifyNoMoreInteractions(notifications);
+        assertThat(output.getAll()).contains("활성 운영자가 없습니다. job=withdrawals",
+                "활성 운영자가 없습니다. job=reports", "활성 운영자가 없습니다. job=match-results");
     }
 }

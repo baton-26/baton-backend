@@ -2,6 +2,7 @@ package baton.batonback.notification.infrastructure.persistence;
 
 import baton.batonback.account.api.AccountContact;
 import baton.batonback.notification.api.OperatorNotifications;
+import baton.batonback.notification.infrastructure.PrivacyFailureKey;
 import jakarta.persistence.EntityManager;
 import java.time.Instant;
 import java.util.UUID;
@@ -21,9 +22,9 @@ class JpaOperatorNotifications implements OperatorNotifications {
     /** 파기 트랜잭션이 취소돼도 고정 문구 알림은 독립적으로 저장한다. 예외와 회원 정보는 받지 않는다. */
     @Override
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public int privacyCleanupFailed(Instant occurredAt) {
+    public int privacyCleanupFailed(CleanupJob job, Instant occurredAt) {
         var operators = accounts.activeOperators();
-        String key = "PRIVACY_CLEANUP_FAILED:" + UUID.randomUUID();
+        String key = PrivacyFailureKey.create(job);
         for (var operator : operators) {
             em.createNativeQuery("""
                     insert into notification(id, recipient_id, event_key, kind, created_at)

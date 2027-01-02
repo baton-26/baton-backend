@@ -1,6 +1,7 @@
 package baton.batonback.matching.application.schedule;
 
 import baton.batonback.notification.api.OperatorNotifications;
+import baton.batonback.notification.api.OperatorNotifications.CleanupJob;
 import java.time.Clock;
 import java.util.function.Consumer;
 import java.util.function.IntSupplier;
@@ -28,7 +29,7 @@ class PrivacyMonitor {
     }
 
     /** 파기하면 조회 대상에서 빠지는 작업은 한 묶음씩 트랜잭션을 끝내고 다음 묶음을 조회한다. */
-    void drain(String job, IntSupplier batch) {
+    void drain(CleanupJob job, IntSupplier batch) {
         run(job, progress -> {
             int changed;
             while ((changed = batch.getAsInt()) > 0) {
@@ -38,24 +39,24 @@ class PrivacyMonitor {
     }
 
     /** 다른 작업의 실행을 막지 않도록 실패한 작업만 기록하고 알린다. */
-    void run(String job, Consumer<Progress> work) {
+    void run(CleanupJob job, Consumer<Progress> work) {
         var progress = new Progress();
         var started = clock.instant();
         try {
             work.accept(progress);
             log.info("개인정보 정리 성공 job={} started={} finished={} processed={}",
-                    job, started, clock.instant(), progress.count);
+                    job.code(), started, clock.instant(), progress.count);
         } catch (RuntimeException failure) {
             var failed = clock.instant();
             log.error("개인정보 정리 실패 job={} started={} failed={} processed={} cause={}",
-                    job, started, failed, progress.count, failure.getClass().getSimpleName());
+                    job.code(), started, failed, progress.count, failure.getClass().getSimpleName());
             try {
-                if (notifications.privacyCleanupFailed(failed) == 0) {
-                    log.error("개인정보 정리 실패 알림을 받을 활성 운영자가 없습니다. job={}", job);
+                if (notifications.privacyCleanupFailed(job, failed) == 0) {
+                    log.error("개인정보 정리 실패 알림을 받을 활성 운영자가 없습니다. job={}", job.code());
                 }
             } catch (RuntimeException unavailable) {
                 log.error("개인정보 정리 실패 알림 저장 실패 job={} cause={}",
-                        job, unavailable.getClass().getSimpleName());
+                        job.code(), unavailable.getClass().getSimpleName());
             }
         }
     }
